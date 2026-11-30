@@ -887,6 +887,7 @@ def ejecutar_paso1(
     # INTERNO: NC/ND con PV=0, movimientos internos del ERP (auto-anulaciones,
     # traslados entre cuentas). No se facturan a ARCA, no son errores.
     interno = [r for r in conciliacion if r["estado"] == "INTERNO"]
+    pvs_no_electronicos = resumen_pv_no_electronicos(conciliacion)
 
     resumen = {
         "total_arca": len(registros_arca),
@@ -897,6 +898,9 @@ def ejecutar_paso1(
         "solo_arca": len(solo_arca),
         "solo_gestion": len(solo_gestion),
         "interno": len(interno),
+        "pv_no_electronico": sum(p["comprobantes"] for p in pvs_no_electronicos),
+        "monto_pv_no_electronico_usd": round(sum(p["monto_usd"] for p in pvs_no_electronicos), 2),
+        "pvs_no_electronicos": pvs_no_electronicos,
         "con_diferencia": len(diferencia),
         "monto_total_arca_usd": sum(r["monto_usd_arca"] for r in registros_arca),
         "monto_total_gestion_usd": sum(r["monto_usd"] for r in registros_gestion),
@@ -1086,7 +1090,8 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict) -> dict:
             "sugerencia": "Es un error interno del cálculo. No uses estos totales para el informe y avisá a soporte técnico.",
         })
 
-    suma_gestion = resumen["ok"] + resumen["con_diferencia"] + resumen["solo_gestion"]
+    suma_gestion = (resumen["ok"] + resumen["con_diferencia"] + resumen["solo_gestion"]
+                    + resumen.get("interno", 0) + resumen.get("pv_no_electronico", 0))
     if suma_gestion != resumen["total_gestion"]:
         criticas.append({
             "nivel": "error",
@@ -1894,8 +1899,81 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
                 "estado": estado,
             })
 
+    _marcar_pv_no_electronicos(conciliacion, arca)
     conciliacion.sort(key=lambda x: x["fecha"])
     return conciliacion
+
+
+# Mínimo de comprobantes de un PV ausente en ARCA para tratarlo como PV no
+# electrónico (por debajo siguen siendo SOLO_GESTION: pocos comprobantes
+# sueltos de un PV desconocido son un hallazgo, no un patrón de facturación).
+_MIN_COMPROBANTES_PV_NO_ELECTRONICO = 20
+
+
+def _marcar_pv_no_electronicos(conciliacion: list, arca: list) -> None:
+    """
+    SOLO_GESTION → PV_NO_ELECTRONICO cuando el punto de venta no tiene NINGÚN
+    comprobante en ARCA y en gestión tiene al menos 20. Caso típico (LUJAN):
+    ventas del local con controlador fiscal (ticket / ticket factura) o
+    facturas manuales con CAI, que "Mis Comprobantes Emitidos" no lista
+    porque solo trae comprobantes electrónicos. Siguen sumando en ventas y en
+    el Paso 2; lo que no se puede es validarlas contra ARCA en este cruce.
+    """
+    from collections import Counter
+    pvs_arca = {r["numero"].split("-", 1)[0] for r in arca if "-" in r.get("numero", "")}
+    candidatos = Counter(
+        r["numero"].split("-", 1)[0]
+        for r in conciliacion
+        if r["estado"] == "SOLO_GESTION" and "-" in r.get("numero", "")
+    )
+    pvs = {pv for pv, n in candidatos.items()
+           if pv not in pvs_arca and pv.strip("0") and n >= _MIN_COMPROBANTES_PV_NO_ELECTRONICO}
+    for r in conciliacion:
+        if r["estado"] == "SOLO_GESTION" and r["numero"].split("-", 1)[0] in pvs:
+            r["estado"] = "PV_NO_ELECTRONICO"
+
+
+def resumen_pv_no_electronicos(conciliacion: list) -> list:
+    """[{pv, comprobantes, monto_usd}] de los comprobantes PV_NO_ELECTRONICO."""
+    from collections import defaultdict
+    acc = defaultdict(lambda: [0, 0.0])
+    for r in conciliacion:
+        if r.get("estado") == "PV_NO_ELECTRONICO":
+            pv = str(int(r["numero"].split("-", 1)[0]))
+            acc[pv][0] += 1
+            acc[pv][1] += r.get("monto_usd_gestion") or 0
+    return [{"pv": pv, "comprobantes": n, "monto_usd": round(m, 2)}
+            for pv, (n, m) in sorted(acc.items(), key=lambda x: -x[1][0])]
+
+
+def alerta_pv_no_electronicos(pvs: list) -> dict | None:
+    """Aviso explicativo para el auditor (se muestra en el resultado del Paso 1)."""
+    if not pvs:
+        return None
+    n = sum(p["comprobantes"] for p in pvs)
+    monto = sum(p["monto_usd"] for p in pvs)
+    lista = ", ".join(f"PV {p['pv']} ({p['comprobantes']:,} comp.)" for p in pvs[:8])
+    return {
+        "nivel": "warning",
+        "titulo": (f"{n:,} comprobantes de puntos de venta sin factura electrónica "
+                   f"(US$ {monto:,.2f})"),
+        "detalle": (
+            f"Estos puntos de venta no tienen NINGÚN comprobante en el archivo de ARCA, "
+            f"pero en el sistema del distribuidor sí tienen ventas: {lista}. "
+            f"Lo más probable es que sean ventas con controlador fiscal (tickets o "
+            f"tickets factura del local) o facturas manuales con CAI. ARCA no las "
+            f"incluye en \"Mis Comprobantes Emitidos\" porque ese listado solo trae "
+            f"comprobantes electrónicos. Por eso no se marcan como error: se suman al "
+            f"total de ventas y al análisis de productos (Paso 2), pero en este cruce "
+            f"no se pueden validar contra ARCA."
+        ),
+        "sugerencia": (
+            "Confirmá con el distribuidor que esos puntos de venta son de controlador "
+            "fiscal o de facturas manuales, y pedí el respaldo (reportes Z o Libro IVA "
+            "Ventas de esos puntos de venta). Si alguno debería emitir factura "
+            "electrónica, esas ventas no estarían declaradas en ARCA."
+        ),
+    }
 
 
 # Marcador de reportes ERP agrupados por producto: filas tipo "Producto: ACURON ..."

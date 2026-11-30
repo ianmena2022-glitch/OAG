@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { ChevronUp, ChevronDown, ChevronsUpDown, Search } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { cn, formatUSD, formatNumber } from '../../lib/utils'
 
 export interface Column<T> {
@@ -19,6 +19,8 @@ interface DataTableProps<T> {
   maxHeight?: string
   emptyMessage?: string
   rowClassName?: (row: T, index: number) => string
+  /** Filas por página. Dibujar decenas de miles de filas congela la app (LUJAN: 111k). */
+  pageSize?: number
 }
 
 export default function DataTable<T extends Record<string, any>>({
@@ -29,10 +31,12 @@ export default function DataTable<T extends Record<string, any>>({
   maxHeight = '400px',
   emptyMessage = 'Sin datos para mostrar',
   rowClassName,
+  pageSize = 200,
 }: DataTableProps<T>) {
   const [search, setSearch] = useState('')
   const [sortKey, setSortKey] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+  const [page, setPage] = useState(0)
 
   const handleSort = (key: string) => {
     if (sortKey === key) {
@@ -43,26 +47,38 @@ export default function DataTable<T extends Record<string, any>>({
     }
   }
 
-  let filtered = data
-  if (search && searchKeys.length > 0) {
-    const q = search.toLowerCase()
-    filtered = data.filter((row) =>
-      searchKeys.some((k) => String(row[k] ?? '').toLowerCase().includes(q))
-    )
-  }
+  const filtered = useMemo(() => {
+    let rows = data
+    if (search && searchKeys.length > 0) {
+      const q = search.toLowerCase()
+      rows = data.filter((row) =>
+        searchKeys.some((k) => String(row[k] ?? '').toLowerCase().includes(q))
+      )
+    }
+    if (sortKey) {
+      rows = [...rows].sort((a, b) => {
+        const av = a[sortKey]
+        const bv = b[sortKey]
+        if (typeof av === 'number' && typeof bv === 'number') {
+          return sortDir === 'asc' ? av - bv : bv - av
+        }
+        return sortDir === 'asc'
+          ? String(av ?? '').localeCompare(String(bv ?? ''))
+          : String(bv ?? '').localeCompare(String(av ?? ''))
+      })
+    }
+    return rows
+    // searchKeys suele venir como literal nuevo en cada render: se compara por contenido
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, search, sortKey, sortDir, searchKeys.join('|')])
 
-  if (sortKey) {
-    filtered = [...filtered].sort((a, b) => {
-      const av = a[sortKey]
-      const bv = b[sortKey]
-      if (typeof av === 'number' && typeof bv === 'number') {
-        return sortDir === 'asc' ? av - bv : bv - av
-      }
-      return sortDir === 'asc'
-        ? String(av ?? '').localeCompare(String(bv ?? ''))
-        : String(bv ?? '').localeCompare(String(av ?? ''))
-    })
-  }
+  // Volver a la primera página cuando cambia el filtro, el orden o los datos
+  useEffect(() => setPage(0), [data, search, sortKey, sortDir])
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const currentPage = Math.min(page, totalPages - 1)
+  const offset = currentPage * pageSize
+  const visibles = filtered.slice(offset, offset + pageSize)
 
   const renderCell = (col: Column<T>, row: T) => {
     const val = row[col.key as string]
@@ -130,7 +146,9 @@ export default function DataTable<T extends Record<string, any>>({
                 </td>
               </tr>
             ) : (
-              filtered.map((row, i) => (
+              visibles.map((row, j) => {
+                const i = offset + j
+                return (
                 <tr
                   key={i}
                   className={cn(
@@ -152,15 +170,45 @@ export default function DataTable<T extends Record<string, any>>({
                     </td>
                   ))}
                 </tr>
-              ))
+                )
+              })
             )}
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-oag-muted text-right">
-        {filtered.length} {filtered.length === 1 ? 'registro' : 'registros'}
-        {search && data.length !== filtered.length && ` de ${data.length}`}
-      </p>
+      <div className="flex items-center justify-between gap-2 text-xs text-oag-muted">
+        {totalPages > 1 ? (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              className="p-1 rounded hover:bg-oag-zebra disabled:opacity-30"
+              onClick={() => setPage(currentPage - 1)}
+              disabled={currentPage === 0}
+              title="Página anterior"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span>
+              Página {currentPage + 1} de {totalPages.toLocaleString('es-AR')}
+              {' '}({(offset + 1).toLocaleString('es-AR')}–
+              {Math.min(offset + pageSize, filtered.length).toLocaleString('es-AR')})
+            </span>
+            <button
+              type="button"
+              className="p-1 rounded hover:bg-oag-zebra disabled:opacity-30"
+              onClick={() => setPage(currentPage + 1)}
+              disabled={currentPage >= totalPages - 1}
+              title="Página siguiente"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        ) : <span />}
+        <p>
+          {filtered.length.toLocaleString('es-AR')} {filtered.length === 1 ? 'registro' : 'registros'}
+          {search && data.length !== filtered.length && ` de ${data.length.toLocaleString('es-AR')}`}
+        </p>
+      </div>
     </div>
   )
 }

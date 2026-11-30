@@ -318,8 +318,9 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
     solo_gestion    = sum(1 for r in conciliacion if r.get("estado") == "SOLO_GESTION")
     # INTERNO: NC/ND internas del ERP (no van a ARCA). No son OK ni diferencia.
     interno         = sum(1 for r in conciliacion if r.get("estado") == "INTERNO")
-    # OK: diferencia ≤ 1 USD y no es SOLO_* ni INTERNO (incluye MANUAL)
-    _sin_par = ("SOLO_ARCA", "SOLO_GESTION", "INTERNO")
+    pvs_no_elec     = paso1_service.resumen_pv_no_electronicos(conciliacion)
+    # OK: diferencia ≤ 1 USD y no es SOLO_*, INTERNO ni PV no electrónico (incluye MANUAL)
+    _sin_par = ("SOLO_ARCA", "SOLO_GESTION", "INTERNO", "PV_NO_ELECTRONICO")
     ok              = sum(1 for r in conciliacion
                          if r.get("estado") not in _sin_par
                          and abs(r.get("diferencia_usd") or 0) <= 1)
@@ -338,6 +339,9 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
         "solo_arca":                solo_arca,
         "solo_gestion":             solo_gestion,
         "interno":                  interno,
+        "pv_no_electronico":        sum(p["comprobantes"] for p in pvs_no_elec),
+        "monto_pv_no_electronico_usd": round(sum(p["monto_usd"] for p in pvs_no_elec), 2),
+        "pvs_no_electronicos":      pvs_no_elec,
         "monto_total_arca_usd":     monto_arca,
         "monto_total_gestion_usd":  monto_gestion,
     }
@@ -359,6 +363,10 @@ def _recalcular_alertas(conciliacion: list) -> list:
                 "Esto no debería ocurrir: verificá que el archivo ARCA cubra el mismo período."
             ),
         })
+    aviso_pv = paso1_service.alerta_pv_no_electronicos(
+        paso1_service.resumen_pv_no_electronicos(conciliacion))
+    if aviso_pv:
+        alertas.append(aviso_pv)
     return alertas
 
 

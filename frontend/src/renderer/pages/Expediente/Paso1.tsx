@@ -20,6 +20,27 @@ const ESTADO_COLORS: Record<string, string> = {
   MANUAL: 'text-blue-700 bg-blue-50',
   // NC/ND con PV=0: movimientos internos del ERP, no van a ARCA por diseño.
   INTERNO: 'text-slate-700 bg-slate-100',
+  // Punto de venta sin ningún comprobante en ARCA (controlador fiscal /
+  // facturas manuales): cuenta como venta pero no se valida contra ARCA.
+  PV_NO_ELECTRONICO: 'text-purple-700 bg-purple-50',
+}
+
+const ESTADO_LABELS: Record<string, string> = {
+  PV_NO_ELECTRONICO: 'PV NO ELECTR.',
+}
+
+const ESTADO_TITULOS: Record<string, string> = {
+  PV_NO_ELECTRONICO:
+    'Punto de venta sin ningún comprobante en ARCA. Probablemente controlador fiscal ' +
+    '(tickets) o facturas manuales: se cuenta como venta pero no se puede validar contra ARCA.',
+  INTERNO: 'NC/ND interna del ERP: no se informa a ARCA.',
+}
+
+// Estilo de los avisos según su nivel (antes todos se mostraban como error)
+const ALERTA_ESTILOS: Record<string, { box: string; icon: string; title: string; text: string }> = {
+  error:   { box: 'border-red-300 bg-red-50',       icon: 'text-red-600',    title: 'text-red-800',    text: 'text-red-700' },
+  warning: { box: 'border-amber-300 bg-amber-50',   icon: 'text-amber-600',  title: 'text-amber-900',  text: 'text-amber-800' },
+  info:    { box: 'border-blue-200 bg-blue-50',     icon: 'text-blue-600',   title: 'text-blue-900',   text: 'text-blue-800' },
 }
 
 function formatSize(bytes?: number) {
@@ -135,8 +156,11 @@ export default function Paso1({ expediente }: Props) {
             (row?.anotacion?.es_agroquimico === true && !row?.anotacion?.producto))
         return (
           <div className="flex flex-col items-center gap-0.5">
-            <span className={cn('text-xs px-2 py-0.5 rounded font-medium', ESTADO_COLORS[v] || '')}>
-              {v}
+            <span
+              className={cn('text-xs px-2 py-0.5 rounded font-medium', ESTADO_COLORS[v] || '')}
+              title={ESTADO_TITULOS[v]}
+            >
+              {ESTADO_LABELS[v] || v}
             </span>
             {incompleta && (
               <span
@@ -330,15 +354,23 @@ export default function Paso1({ expediente }: Props) {
           />
 
           {/* Alertas estructurales (SOLO_GESTION, etc.) */}
-          {(resultado.alertas || []).map((alerta: any, i: number) => (
-            <div key={i} className="card p-4 border-red-300 bg-red-50 flex items-start gap-3">
-              <AlertTriangle size={16} className="text-red-600 flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="text-sm font-semibold text-red-800">{alerta.titulo}</p>
-                <p className="text-xs text-red-700 mt-0.5 leading-relaxed">{alerta.detalle}</p>
+          {(resultado.alertas || []).map((alerta: any, i: number) => {
+            const est = ALERTA_ESTILOS[alerta.nivel] || ALERTA_ESTILOS.error
+            return (
+              <div key={i} className={cn('card p-4 flex items-start gap-3', est.box)}>
+                <AlertTriangle size={16} className={cn('flex-shrink-0 mt-0.5', est.icon)} />
+                <div>
+                  <p className={cn('text-sm font-semibold', est.title)}>{alerta.titulo}</p>
+                  <p className={cn('text-xs mt-0.5 leading-relaxed', est.text)}>{alerta.detalle}</p>
+                  {alerta.sugerencia && (
+                    <p className={cn('text-xs mt-1.5 leading-relaxed', est.text)}>
+                      <strong>Qué hacer:</strong> {alerta.sugerencia}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
 
           {/* Resumen */}
           {resumen.archivos_gestion > 1 && (
@@ -349,7 +381,7 @@ export default function Paso1({ expediente }: Props) {
               </p>
             </div>
           )}
-          <div className="grid grid-cols-7 gap-3">
+          <div className={cn('grid gap-3', (resumen.pv_no_electronico ?? 0) > 0 ? 'grid-cols-8' : 'grid-cols-7')}>
             {[
               { label: 'Total ARCA', value: resumen.total_arca, color: '' },
               { label: 'Total Gestión', value: resumen.total_gestion, color: '' },
@@ -359,6 +391,10 @@ export default function Paso1({ expediente }: Props) {
               { label: 'Solo Gestión', value: resumen.solo_gestion, color: resumen.solo_gestion > 0 ? 'text-red-700 font-extrabold' : '' },
               { label: 'Internos*', value: resumen.interno ?? 0, color: 'text-slate-700',
                 title: 'NC/ND con PV=0: movimientos internos del ERP (auto-anulaciones, traslados). No van a ARCA.' },
+              ...((resumen.pv_no_electronico ?? 0) > 0 ? [{
+                label: 'PV no electrónico', value: resumen.pv_no_electronico, color: 'text-purple-700',
+                title: ESTADO_TITULOS.PV_NO_ELECTRONICO,
+              }] : []),
             ].map((s: any, i) => (
               <div key={i} className="card p-3" title={s.title || undefined}>
                 <p className="text-xs text-oag-muted">{s.label}</p>
@@ -403,7 +439,8 @@ export default function Paso1({ expediente }: Props) {
                 row.estado === 'SOLO_ARCA' ? 'bg-red-50/40' :
                 row.estado === 'SOLO_GESTION' ? 'bg-orange-50/40' :
                 row.estado === 'MANUAL' ? 'bg-blue-50/40' :
-                row.estado === 'INTERNO' ? 'bg-slate-50/60' : ''
+                row.estado === 'INTERNO' ? 'bg-slate-50/60' :
+                row.estado === 'PV_NO_ELECTRONICO' ? 'bg-purple-50/40' : ''
               }
             />
           </div>
