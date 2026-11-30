@@ -272,7 +272,7 @@ GESTION_SCHEMA = {
         "fecha comprobante", "fecha de comprobante", "fecha emision", "fecha emisión",
         "fecha de emision", "fecha de emisión", "fecha factura", "fecha fc",
         "fecha doc", "fecha documento", "fecha operacion", "fecha operación",
-        "fecha venta", "fecha movimiento", "fecha", "fec comp", "fec. comp",
+        "fecha venta", "fecha movimiento", "emision", "emisión", "fecha", "fec comp", "fec. comp",
         "fec comprobante", "fec. comprobante", "date", "fec", "fecha registro",
     ],
     "articulo": [
@@ -312,18 +312,20 @@ GESTION_SCHEMA = {
         # Último recurso: columna llamada solo "Comprobante" que trae tipo +
         # número juntos (ej. "FC A 3-395"). Las exclusiones evitan que tome
         # "Tipo de comprobante" o "Comprobante asociado".
+        "nro cbte", "numero cbte", "número cbte", "cbte",
         "comprobante",
     ],
     "cliente": [
-        "razon social", "razón social", "nombre cliente", "cliente",
+        "razon social", "razón social", "comprador", "nombre cliente", "cliente",
         "denominacion cliente", "denominación cliente", "denominacion",
         "denominación", "nombre receptor", "receptor", "nombre",
         "empresa cliente", "rs cliente", "rs", "nombre rs",
         "nombre empresa", "empresa", "comprador", "nombre comprador",
+        "tercero",
     ],
     "cuit_cliente": [
         "cuit cliente", "cuit del cliente", "cuit receptor", "cuit comprador",
-        "cuit", "cuil", "cuit/cuil", "nro cuit", "número cuit",
+        "cuit cdor", "cuit cdor.", "cuit", "cuil", "cuit/cuil", "nro cuit", "número cuit",
         "documento receptor", "doc. receptor", "nro doc receptor",
         "cuit_cliente", "id fiscal", "rut", "identificacion fiscal",
     ],
@@ -345,6 +347,11 @@ GESTION_SCHEMA = {
         "monto", "importe", "total",
     ],
     "monto_neto": [
+        # Importe por RENGLÓN primero: en reportes por renglón, las columnas
+        # "total factura"/"subtotal cbte" repiten el total en cada línea.
+        "linea pesificado", "línea pesificado", "linea en pesos",
+        "importe linea", "importe de linea", "importe línea",
+        "total por linea", "total por línea", "total linea", "total línea",
         "importe neto gravado", "neto gravado", "importe neto",
         "monto neto", "base imponible", "subtotal", "gravado",
         "neto sin iva", "importe sin iva", "sin iva",
@@ -380,9 +387,17 @@ GESTION_EXCLUSIONES = {
         "cuit", "cuil", "receptor", "comprador", "doc receptor",
         "denominacion", "denominación", "nombre", "cliente", "razon",
         "tipo", "clase", "letra", "asociado", "origen",
+        "generador", "interno", "int", "ref", "contrato", "lote",
+        "serie", "articulo", "artículo",
     ],
     # El total CON IVA no debe tomar una columna "sin IVA"
-    "monto_total": ["s/iva", "s.iva", "sin iva", "s/ iva"],
+    "monto_total": ["s/iva", "s.iva", "sin iva", "s/ iva", "linea", "línea"],
+    # El neto por renglón no debe tomar el subtotal del comprobante entero
+    # (se repite en cada renglón y multiplicaría el monto)
+    "monto_neto": ["cbte", "comprobante"],
+    # Cliente = comprador: no mails/teléfonos ni datos del vendedor
+    "cliente": ["mail", "tel", "vendedor", "vdor", "cod.", "codigo", "código"],
+    "cuit_cliente": ["vendedor", "vdor"],
     # tipo_cambio NO debe confundirse con tipo de comprobante
     "tipo_cambio": [
         "tipo comprobante", "tipo doc", "tcomp", "tipo de comprobante",
@@ -391,7 +406,8 @@ GESTION_EXCLUSIONES = {
     # punto_venta NO debe confundirse con cuit, moneda, etc.
     "punto_venta": ["cuit", "cuil", "tipo", "moneda", "divisa", "cliente"],
     # fecha del comprobante, no de vencimiento
-    "fecha": ["vencimiento", "vto", "venc", "pago", "cobro"],
+    "fecha": ["vencimiento", "vto", "venc", "pago", "cobro",
+              "elab", "entrega", "proceso"],
     # articulo NO debe confundirse con cliente, CUIT, número de comprobante, fechas, montos
     # NI con "Código de Artículo" (que tiene un número, no la descripción).
     # Si el ERP exporta tanto "Código de Artículo" como "Detalle/Categoría",
@@ -796,6 +812,15 @@ def ejecutar_paso1(
             "filas_en_archivo": len(df_gestion),
         })
 
+    # 3. Cargar comprobantes ARCA (smart_parser) — antes de cerrar la gestión,
+    #    porque se usan para reconocer los códigos de documento del ERP.
+    df_arca_raw, arca_mapping, arca_info = leer_comprobantes_emitidos_arca(path_emitidos)
+    registros_arca = _procesar_arca(df_arca_raw, tc_map, mapping=arca_mapping)
+
+    all_registros_gestion = _clasificar_tipos_con_arca(all_registros_gestion, registros_arca, diag_gestion)
+    all_registros_gestion = _calibrar_moneda_con_arca(all_registros_gestion, registros_arca, diag_gestion)
+    all_registros_gestion = _normalizar_signos(all_registros_gestion)
+
     if not all_registros_gestion:
         detalle = "; ".join(
             f"{d['archivo']}: {d['filas_en_archivo']} filas, faltan columnas "
@@ -819,9 +844,6 @@ def ejecutar_paso1(
         print(f"[GESTION] Agregación: {filas_gestion_raw} líneas → "
               f"{len(registros_gestion)} comprobantes únicos")
 
-    # 3. Cargar comprobantes ARCA (smart_parser)
-    df_arca_raw, arca_mapping, arca_info = leer_comprobantes_emitidos_arca(path_emitidos)
-    registros_arca = _procesar_arca(df_arca_raw, tc_map, mapping=arca_mapping)
 
     if arca_info:
         parser_diagnostico.append({
@@ -898,6 +920,145 @@ def ejecutar_paso1(
         "parser_diagnostico": parser_diagnostico,
         "validacion": validacion,
     }
+
+
+def _clasificar_tipos_con_arca(registros: list, registros_arca: list, diag: dict) -> list:
+    """
+    Cada ERP usa sus propios códigos de documento ("FVD8", "CVD8", "OPP",
+    "RCD", "FCGT"...). Un mayor contable completo (caso EL GUAYABO) mezcla
+    facturas de venta con órdenes de pago, recibos, compras, etc., y antes
+    todo lo que no decía NC/ND se contaba como FC.
+
+    Por cada código crudo de tipo se mira qué proporción de sus números
+    (PV-NUM) está en ARCA:
+      - >= 50%: es un comprobante de venta → toma el tipo que dice ARCA
+        (mayoría). Ej.: FVD8 → FC, CVD8 → NC, DVD8 → ND.
+      - < 50%: documento no fiscal → se excluye y se informa en el aviso
+        (código, renglones, monto).
+    Los códigos que ya son un tipo fiscal explícito (FC, NC, ND, FA,
+    "Factura", "Nota de crédito"…) NO pasan por esta regla: se respetan,
+    así una venta que no está en ARCA sigue apareciendo como hallazgo.
+    Solo aplica si el archivo tiene columna de tipo (tipo_raw).
+    """
+    from collections import Counter, defaultdict
+    if not any(r.get("tipo_raw") for r in registros):
+        return registros
+    arca_tipo_por_num = defaultdict(Counter)
+    for r in registros_arca:
+        arca_tipo_por_num[r["numero"]][r["tipo"]] += 1
+
+    por_codigo = defaultdict(list)
+    for r in registros:
+        por_codigo[r.get("tipo_raw") or ""].append(r)
+
+    conocidos = TIPOS_FC | TIPOS_NC | TIPOS_ND | TIPOS_RM | {"FA", "FACT"}
+    frases = ("FACTURA", "NOTA DE CREDITO", "NOTA DE CRÉDITO", "NOTA DE DEBITO",
+              "NOTA DE DÉBITO", "REMITO")
+
+    def _es_tipo_fiscal_explicito(cod: str) -> bool:
+        base = re.sub(r"\s+[A-EM]$", "", cod)
+        return base in conocidos or any(f in cod for f in frases)
+
+    resultado, excluidos = [], []
+    for codigo, regs in por_codigo.items():
+        # Sin código, o código que ya ES un tipo fiscal (FC/NC/ND/Factura…):
+        # se respeta. Importante: hay ERP que reusan el mismo PV-NUM para una
+        # ND y una NC (GERMINARE), así que no se puede "votar" por número.
+        if not codigo or _es_tipo_fiscal_explicito(codigo):
+            resultado.extend(regs)
+            continue
+        numeros = {r["numero"] for r in regs}
+        en_arca = [n for n in numeros if n in arca_tipo_por_num]
+        tasa = len(en_arca) / len(numeros) if numeros else 0
+        if tasa >= 0.5:
+            votos = Counter()
+            for n in en_arca:
+                votos.update(arca_tipo_por_num[n])
+            tipo_arca = votos.most_common(1)[0][0]
+            for r in regs:
+                r["tipo"] = tipo_arca
+                r["key"] = f"{tipo_arca}-{r['numero']}"
+            resultado.extend(regs)
+        else:
+            excluidos.append({
+                "codigo": codigo,
+                "renglones": len(regs),
+                "comprobantes": len(numeros),
+                "monto_usd": round(sum(r["monto_usd"] for r in regs), 2),
+            })
+    if excluidos:
+        excluidos.sort(key=lambda x: -x["renglones"])
+        diag["tipos_excluidos"] = excluidos
+        print(f"[GESTION] Documentos no fiscales excluidos (no están en ARCA): "
+              f"{[(e['codigo'], e['renglones']) for e in excluidos[:10]]}")
+    return resultado
+
+
+def _calibrar_moneda_con_arca(registros: list, registros_arca: list, diag: dict) -> list:
+    """
+    Filas con moneda "Dólar/U$S" y cotización > 1 son ambiguas:
+      - GERMINARE: la moneda indica en qué se NOMINÓ, el monto está en ARS.
+      - EL GUAYABO: el monto está realmente en USD.
+    _procesar_gestion usa por defecto la lectura ARS y guarda la otra en
+    "_usd_alternativo". Acá, por archivo, se comparan las dos contra ARCA
+    (comprobantes que están en ambos) y se queda la que más coincide.
+    """
+    from collections import defaultdict
+    arca_por_key = defaultdict(float)
+    for r in registros_arca:
+        arca_por_key[r["key"]] += r["monto_usd_arca"]
+
+    por_archivo = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, False]))
+    for r in registros:
+        alt = r.get("_usd_alternativo")
+        acc = por_archivo[r.get("archivo")][r["key"]]
+        acc[0] += r["monto_usd"]
+        acc[1] += alt if alt is not None else r["monto_usd"]
+        acc[2] = acc[2] or alt is not None
+
+    usar_alt = set()
+    for archivo, comps in por_archivo.items():
+        votos_def = votos_alt = 0
+        for key, (v_def, v_alt, ambiguo) in comps.items():
+            arca = arca_por_key.get(key)
+            if not ambiguo or not arca:
+                continue
+            e_def = abs(abs(v_def) - abs(arca))
+            e_alt = abs(abs(v_alt) - abs(arca))
+            if e_alt < e_def:
+                votos_alt += 1
+            elif e_def < e_alt:
+                votos_def += 1
+        if votos_alt >= 5 and votos_alt > 2 * votos_def:
+            usar_alt.add(archivo)
+            print(f"[GESTION] '{archivo}': los montos en U$S ya están en dólares "
+                  f"(coincide con ARCA en {votos_alt} comprobantes vs {votos_def})")
+            diag.setdefault("moneda_usd_directa", []).append(archivo)
+
+    for r in registros:
+        alt = r.pop("_usd_alternativo", None)
+        if alt is not None and r.get("archivo") in usar_alt:
+            r["monto_usd"] = round(alt, 2)
+            r["moneda"] = "USD"
+    return registros
+
+
+def _normalizar_signos(registros: list) -> list:
+    """
+    Signo por COMPROBANTE: NC suma negativo, FC/ND positivo. Si el ERP ya
+    exporta las NC en negativo se respeta; si las exporta en positivo se
+    invierte el comprobante entero (y con él sus renglones de descuento).
+    """
+    from collections import defaultdict
+    suma = defaultdict(float)
+    for r in registros:
+        suma[(r.get("archivo"), r["key"])] += r["monto_usd"]
+    for r in registros:
+        total = suma[(r.get("archivo"), r["key"])]
+        invertir = (r["tipo"] == "NC" and total > 0) or (r["tipo"] != "NC" and total < 0)
+        if invertir:
+            r["monto_usd"] = -r["monto_usd"]
+    return registros
 
 
 def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict) -> dict:
@@ -1006,6 +1167,26 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict) -> dict:
                 "(suelen aparecer después de un salto de página). Si son ventas, corregí el archivo "
                 "y volvé a ejecutar." if con_monto else
                 "Es normal si son filas de totales o encabezados."
+            ),
+        })
+
+    # 5. Documentos del ERP excluidos por no ser comprobantes de venta
+    excluidos = diag.get("tipos_excluidos") or []
+    if excluidos:
+        lista = ", ".join(
+            f"{e['codigo']} ({e['renglones']:,} renglones)" for e in excluidos[:8]
+        ) + ("…" if len(excluidos) > 8 else "")
+        revision.append({
+            "nivel": "info",
+            "titulo": f"Se excluyeron {len(excluidos)} tipo(s) de documento que no son ventas",
+            "detalle": (
+                f"El archivo de gestión trae documentos cuyos números no aparecen en ARCA "
+                f"(órdenes de pago, recibos, compras, asientos, etc.): {lista}. "
+                f"No se usan en el cruce ni en el análisis de ventas."
+            ),
+            "sugerencia": (
+                "Revisá la lista: si algún código SÍ es una factura o nota de venta, puede ser "
+                "una venta no declarada en ARCA. Avisá a soporte para incluirlo."
             ),
         })
 
@@ -1256,6 +1437,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 continue
 
             # Tipo de comprobante: prioridad → columna > título del reporte > FC por defecto
+            usd_alternativo = None
             numero_raw = row.get(col_num) if col_num else ""
             if col_num_extra:
                 partes = [row.get(col_num), row.get(col_num_extra)]
@@ -1318,8 +1500,13 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                     "USD", "U$S", "DOLAR", "DÓLAR", "DOL", "$U", "USD$",
                 )
                 if moneda_dice_usd and tc_row > 1:
-                    # Monto en ARS, convertir con la cotización del comprobante
+                    # Ambiguo: por defecto el monto está en ARS (caso
+                    # GERMINARE) y se divide por la cotización del
+                    # comprobante. Se guarda la otra lectura (monto ya en USD,
+                    # caso EL GUAYABO); _calibrar_moneda_con_arca elige por
+                    # archivo la que coincide con ARCA.
                     monto_usd = monto_original / tc_row
+                    usd_alternativo = monto_original
                 else:
                     # Caso normal: tc_row=0 fuerza a _convertir_a_usd a usar
                     # el maestro del usuario.
@@ -1364,11 +1551,9 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                         "moneda": moneda,
                     })
 
-            # Signo por tipo de comprobante
-            if tipo == "NC":
-                monto_usd = -abs(monto_usd)
-            else:
-                monto_usd = abs(monto_usd)
+            # El signo se resuelve por COMPROBANTE en _normalizar_signos (no
+            # por renglón: un renglón de descuento negativo dentro de una FC
+            # tiene que seguir restando).
 
             cliente_raw = str(row.get(col_cliente, "") if col_cliente else "")
 
@@ -1393,6 +1578,9 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
 
             registros.append({
                 "tipo": tipo,
+                "_usd_alternativo": usd_alternativo,
+                "tipo_raw": (str(row.get(col_tipo)).strip().upper()
+                             if col_tipo and not pd.isna(row.get(col_tipo)) else None),
                 "numero": numero,
                 "fecha": fecha.strftime("%Y-%m-%d"),
                 "cliente": cliente_raw,

@@ -27,7 +27,9 @@ def _strip_accents(s: str) -> str:
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", _strip_accents(str(s)).lower()).strip()
+    # "_" cuenta como espacio: columnas tipo "precio_total_por_linea" tienen
+    # que matchear keywords como "por linea".
+    return re.sub(r"[\s_]+", " ", _strip_accents(str(s)).lower()).strip()
 
 
 # ─── Detección de header rows ──────────────────────────────────────────────────
