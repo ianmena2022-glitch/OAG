@@ -53,14 +53,39 @@ interface Notification {
 
 interface NotificationState {
   notifications: Notification[]
-  push: (type: Notification['type'], message: string) => void
+  push: (type: Notification['type'], message: unknown) => void
   remove: (id: string) => void
+}
+
+/**
+ * Convierte cualquier cosa a texto mostrable. FastAPI devuelve los errores de
+ * validación (422) como lista de objetos {loc, msg, ...}; si eso llega a React
+ * como hijo, la app entera queda en blanco.
+ */
+export function mensajeLegible(valor: unknown): string {
+  if (valor == null) return ''
+  if (typeof valor === 'string') return valor
+  if (Array.isArray(valor)) {
+    return valor.map((v) => mensajeLegible(v)).filter(Boolean).join(' · ')
+  }
+  if (typeof valor === 'object') {
+    const o = valor as Record<string, unknown>
+    if (typeof o.msg === 'string') {
+      const campo = Array.isArray(o.loc) ? o.loc.filter((x) => x !== 'body').join('.') : ''
+      return campo ? `${campo}: ${o.msg}` : o.msg
+    }
+    if (typeof o.message === 'string') return o.message
+    if ('detail' in o) return mensajeLegible(o.detail)
+    try { return JSON.stringify(valor) } catch { return String(valor) }
+  }
+  return String(valor)
 }
 
 export const useNotificationStore = create<NotificationState>((set) => ({
   notifications: [],
-  push: (type, message) => {
+  push: (type, raw) => {
     const id = Math.random().toString(36).slice(2)
+    const message = mensajeLegible(raw) || 'Error inesperado'
     set((s) => ({ notifications: [...s.notifications, { id, type, message }] }))
     setTimeout(() => {
       set((s) => ({ notifications: s.notifications.filter((n) => n.id !== id) }))

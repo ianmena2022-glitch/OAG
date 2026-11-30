@@ -1,7 +1,11 @@
 import axios from 'axios'
 
 // URL del backend
-const BACKEND_URL = localStorage.getItem('oag_backend_url') || 'https://ogsa.up.railway.app'
+// Prioridad: URL guardada en la app > VITE_BACKEND_URL (entorno local) > producción
+const BACKEND_URL =
+  localStorage.getItem('oag_backend_url') ||
+  import.meta.env.VITE_BACKEND_URL ||
+  'https://ogsa.up.railway.app'
 
 export const api = axios.create({
   baseURL: BACKEND_URL,

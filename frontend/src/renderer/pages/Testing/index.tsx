@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { cn } from '../../lib/utils'
+import { mensajeLegible } from '../../store'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -917,7 +918,7 @@ export default function TestingPage() {
       setPasoResult(expId, paso, { status: 'ok', data, elapsed: (performance.now() - t0) / 1000 })
       return true
     } catch (err: any) {
-      const msg = err.response?.data?.detail ?? err.message ?? 'Error'
+      const msg = mensajeLegible(err.response?.data?.detail ?? err.message) || 'Error'
       setPasoResult(expId, paso, { status: 'error', error: msg, elapsed: (performance.now() - t0) / 1000 })
       return false
     }
@@ -933,7 +934,7 @@ export default function TestingPage() {
       setPasoResult(expId, paso, { status: 'ok', data, elapsed: (performance.now() - t0) / 1000 })
       return true
     } catch (err: any) {
-      const msg = err.response?.data?.detail ?? err.message ?? 'Sin datos'
+      const msg = mensajeLegible(err.response?.data?.detail ?? err.message) || 'Sin datos'
       setPasoResult(expId, paso, { status: 'error', error: msg, elapsed: (performance.now() - t0) / 1000 })
       return false
     }

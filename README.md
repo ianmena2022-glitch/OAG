@@ -30,6 +30,31 @@ Sistema para auditar distribuidores (DS) de Syngenta Argentina.
    - `ADMIN_INITIAL_PASSWORD` (opcional, solo para crear el primer admin)
 4. Deploy desde GitHub conectando el repo
 
+## Entorno local de pruebas
+
+Backend con SQLite + interfaz en el navegador, sin tocar producción.
+
+```bash
+# Backend
+cd backend
+python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
+cp .env.example .env        # completar rutas absolutas, JWT y ADMIN_INITIAL_PASSWORD
+.venv/Scripts/python -m uvicorn app.main:app --env-file .env --port 8000
+
+# Interfaz (otra terminal) → http://localhost:5173
+cd frontend
+npx vite --config vite.web.config.ts
+```
+
+- La base y los archivos subidos quedan en `backend/local/` (no se versiona).
+- El admin de prueba se crea al primer arranque con `ADMIN_EMAIL` /
+  `ADMIN_INITIAL_PASSWORD` del `.env`. Para empezar de cero, borrar
+  `backend/local/ogsa_local.db`.
+- La interfaz web apunta a `VITE_BACKEND_URL` de `frontend/.env.web`. El build
+  del .exe no usa ese archivo.
+- Con `DEBUG=true` la documentación de la API queda en http://localhost:8000/docs.
+- Las funciones de IA necesitan `ANTHROPIC_API_KEY` en el `.env`.
+
 ## Infraestructura Railway (IaC)
 
 La configuración del servicio en Railway (Dockerfile, healthcheck, reintentos,

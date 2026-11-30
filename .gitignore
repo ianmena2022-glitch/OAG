@@ -34,3 +34,10 @@ Thumbs.db
 # Electron build
 frontend/release/
 frontend/out/
+
+# Entorno local de pruebas (SQLite + uploads)
+backend/local/
+
+# Config local de Claude Code (rutas absolutas de esta máquina)
+.claude/
+*.tsbuildinfo
