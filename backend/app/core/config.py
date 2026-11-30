@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     CLAUDE_PRICE_IN_PER_M: float = 4.0
     CLAUDE_PRICE_OUT_PER_M: float = 20.0
 
+    # Proveedor de IA:
+    #   "api"        → API de Anthropic con ANTHROPIC_API_KEY (producción).
+    #   "claude_cli" → SOLO desarrollo local (requiere DEBUG=true): las
+    #                  llamadas van a la CLI de Claude Code (`claude -p`) con
+    #                  la sesión del plan de Claude de quien desarrolla.
+    AI_PROVIDER: str = "api"
+    CLAUDE_CLI_PATH: str = ""   # vacío = buscar `claude` automáticamente
+
     # Admin inicial: solo se usa para CREAR el primer admin si no existe
     # ninguno. Nunca se pisa la contraseña de un admin existente.
     ADMIN_EMAIL: str = "admin@ogsa.com"

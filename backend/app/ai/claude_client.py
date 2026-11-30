@@ -37,7 +37,87 @@ def _texto(response) -> str:
     return "".join(partes)
 
 
+def _usar_claude_cli() -> bool:
+    if settings.AI_PROVIDER == "api":
+        return False
+    if settings.AI_PROVIDER != "claude_cli":
+        raise RuntimeError(f"AI_PROVIDER inválido: {settings.AI_PROVIDER!r} (usar 'api' o 'claude_cli')")
+    if not settings.DEBUG:
+        raise RuntimeError("AI_PROVIDER=claude_cli solo está permitido en desarrollo (DEBUG=true)")
+    return True
+
+
+def _claude_cli_path() -> str:
+    import os
+    import shutil
+    if settings.CLAUDE_CLI_PATH:
+        return settings.CLAUDE_CLI_PATH
+    # En Windows el shim de npm es un .cmd: se prefiere el .exe nativo del
+    # paquete, que recibe los argumentos sin pasar por cmd.exe.
+    npm_exe = os.path.join(os.environ.get("APPDATA", ""), "npm", "node_modules",
+                           "@anthropic-ai", "claude-code", "bin", "claude.exe")
+    if os.path.exists(npm_exe):
+        return npm_exe
+    encontrado = shutil.which("claude")
+    if not encontrado:
+        raise RuntimeError("No se encontró la CLI `claude`. Instalar con "
+                           "`npm i -g @anthropic-ai/claude-code` e iniciar sesión con `claude`.")
+    return encontrado
+
+
+def _create_via_cli(model: str, system: str, user_message: str, effort: str):
+    """
+    Desarrollo local: misma interfaz que messages.create pero usando
+    `claude -p`. Sin herramientas, sin MCP, sin sesión guardada y con el
+    system prompt propio (reemplaza el de Claude Code). Corre en una carpeta
+    temporal para no levantar ningún CLAUDE.md del proyecto.
+    """
+    import json
+    import subprocess
+    import tempfile
+    from types import SimpleNamespace
+
+    cmd = [
+        _claude_cli_path(), "-p",
+        "--model", model,
+        "--effort", effort,
+        "--output-format", "json",
+        "--system-prompt", system,
+        "--tools", "",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+    ]
+    import os
+    # Sin credenciales de API en el entorno: si no, la CLI las usa en vez
+    # de la sesión del plan.
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")}
+    with tempfile.TemporaryDirectory(prefix="ogsa_cli_") as cwd:
+        proc = subprocess.run(cmd, input=user_message, capture_output=True, text=True,
+                              encoding="utf-8", cwd=cwd, env=env, timeout=900)
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        raise RuntimeError(f"claude -p falló (código {proc.returncode}): "
+                           f"{(proc.stderr or proc.stdout)[:500]}")
+    if data.get("is_error"):
+        raise RuntimeError(f"claude -p devolvió error: {str(data.get('result'))[:500]}")
+
+    usage = data.get("usage") or {}
+    print(f"[CLAUDE_CLI] model={model} effort={effort} "
+          f"tokens in={usage.get('input_tokens')} out={usage.get('output_tokens')}")
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="text", text=data.get("result") or "")],
+        stop_reason="end_turn",
+        model=model,
+        usage=SimpleNamespace(input_tokens=usage.get("input_tokens") or 0,
+                              output_tokens=usage.get("output_tokens") or 0),
+    )
+
+
 def _create(model: str, system: str, user_message: str, max_tokens: int, effort: str):
+    if _usar_claude_cli():
+        return _create_via_cli(model, system, user_message, effort)
     client = get_client()
     response = client.messages.create(
         model=model,
