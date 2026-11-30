@@ -23,6 +23,7 @@ from ...models.expediente import (
     Expediente, Archivo, ResultadoPaso, TipoArchivo, AprendizajeIA,
 )
 from ...ai.claude_client import chat_opus
+from .expedientes import _get_exp
 
 router = APIRouter(prefix="/expedientes", tags=["revision"])
 
@@ -204,9 +205,8 @@ def revisar_con_ia(
     montos absurdos, clasificaciones obvias mal hechas, mappings de
     columnas mal detectados.
     """
-    exp = db.query(Expediente).filter(Expediente.id == exp_id).first()
-    if not exp:
-        raise HTTPException(404, "Expediente no encontrado")
+    # Solo dueño, admin o colaborador del expediente
+    exp = _get_exp(exp_id, db, current_user)
     if paso not in PASO_INPUTS:
         raise HTTPException(400, f"Paso {paso} no soportado")
 
@@ -255,7 +255,7 @@ def revisar_con_ia(
 
         try:
             resp = chat_opus(SYSTEM_OPUS_REVISION, user_msg,
-                              max_tokens=16384, thinking_budget=8000)
+                              max_tokens=16384)
         except Exception as e:
             raise HTTPException(500, f"Error llamando a Opus: {type(e).__name__}: {e}")
 
@@ -312,9 +312,8 @@ def aplicar_fix(
       "confianza": 0.95
     }
     """
-    exp = db.query(Expediente).filter(Expediente.id == exp_id).first()
-    if not exp:
-        raise HTTPException(404, "Expediente no encontrado")
+    # Solo dueño, admin o colaborador del expediente
+    exp = _get_exp(exp_id, db, current_user)
 
     fix = payload.get("fix_inmediato") or {}
     tipo_fix = fix.get("tipo")

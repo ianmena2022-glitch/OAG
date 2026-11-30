@@ -29,12 +29,9 @@ router = APIRouter(prefix="/expedientes/{exp_id}/pasos", tags=["pasos"])
 
 
 def _get_exp(exp_id, db, user):
-    exp = db.query(Expediente).filter(Expediente.id == exp_id).first()
-    if not exp:
-        raise HTTPException(404, "Expediente no encontrado")
-    if exp.user_id != user.id and user.role.value != "ADMIN":
-        raise HTTPException(403, "Sin acceso")
-    return exp
+    # Misma regla que el resto de la app: dueño, admin o colaborador invitado.
+    from .expedientes import _get_exp as _get_exp_con_acceso
+    return _get_exp_con_acceso(exp_id, db, user)
 
 
 def _get_archivo_path(exp_id, tipo, db) -> str:
@@ -149,7 +146,9 @@ def _safe_validar(db, exp_id: int, paso: int, build_validacion):
 
 def _get_resumen_paso(db: Session, exp_id: int, paso: int) -> dict:
     """Lee el subtipo 'resumen' o 'totales' del paso indicado. {} si no existe."""
-    sub = "resumen" if paso == 1 else "totales"
+    # Paso 1 y 3 guardan su resumen como dict en "resumen"; los demás en
+    # "totales" (el "resumen" del Paso 4 es una lista por proveedor).
+    sub = "resumen" if paso in (1, 3) else "totales"
     rp = db.query(ResultadoPaso).filter(
         ResultadoPaso.expediente_id == exp_id,
         ResultadoPaso.paso == paso,
@@ -317,12 +316,15 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
     total_gestion   = sum(1 for r in conciliacion if (r.get("monto_usd_gestion")  or 0) != 0)
     solo_arca       = sum(1 for r in conciliacion if r.get("estado") == "SOLO_ARCA")
     solo_gestion    = sum(1 for r in conciliacion if r.get("estado") == "SOLO_GESTION")
-    # OK: diferencia ≤ 1 USD y no es SOLO_*
+    # INTERNO: NC/ND internas del ERP (no van a ARCA). No son OK ni diferencia.
+    interno         = sum(1 for r in conciliacion if r.get("estado") == "INTERNO")
+    # OK: diferencia ≤ 1 USD y no es SOLO_* ni INTERNO (incluye MANUAL)
+    _sin_par = ("SOLO_ARCA", "SOLO_GESTION", "INTERNO")
     ok              = sum(1 for r in conciliacion
-                         if r.get("estado") not in ("SOLO_ARCA", "SOLO_GESTION")
+                         if r.get("estado") not in _sin_par
                          and abs(r.get("diferencia_usd") or 0) <= 1)
     con_diferencia  = sum(1 for r in conciliacion
-                         if r.get("estado") not in ("SOLO_ARCA", "SOLO_GESTION")
+                         if r.get("estado") not in _sin_par
                          and abs(r.get("diferencia_usd") or 0) > 1)
     monto_arca      = round(sum(r.get("monto_usd_arca")    or 0 for r in conciliacion), 2)
     monto_gestion   = round(sum(r.get("monto_usd_gestion") or 0 for r in conciliacion), 2)
@@ -335,6 +337,7 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
         "con_diferencia":           con_diferencia,
         "solo_arca":                solo_arca,
         "solo_gestion":             solo_gestion,
+        "interno":                  interno,
         "monto_total_arca_usd":     monto_arca,
         "monto_total_gestion_usd":  monto_gestion,
     }

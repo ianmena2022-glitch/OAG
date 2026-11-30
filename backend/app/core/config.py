@@ -17,11 +17,20 @@ class Settings(BaseSettings):
 
     # Anthropic
     ANTHROPIC_API_KEY: str = ""
-    CLAUDE_MODEL: str = "claude-opus-4-5"
+    CLAUDE_MODEL: str = "claude-opus-5-5"
     # Modelo barato para tareas de clasificación simple (agroquímico SI/NO,
     # justificaciones categóricas). Si la llamada con este modelo falla
     # (ej: nombre inválido o no disponible), automáticamente cae al CLAUDE_MODEL.
-    CLAUDE_MODEL_CHEAP: str = "claude-sonnet-4-5"
+    CLAUDE_MODEL_CHEAP: str = "claude-sonnet-5-5"
+    # Precio USD por millón de tokens del CLAUDE_MODEL (para estimar costos
+    # del botón "Revisar con IA"). Opus 5.5: $4 in / $20 out.
+    CLAUDE_PRICE_IN_PER_M: float = 4.0
+    CLAUDE_PRICE_OUT_PER_M: float = 20.0
+
+    # Admin inicial: solo se usa para CREAR el primer admin si no existe
+    # ninguno. Nunca se pisa la contraseña de un admin existente.
+    ADMIN_EMAIL: str = "admin@ogsa.com"
+    ADMIN_INITIAL_PASSWORD: str = ""
 
     # Files — usar /data en producción (Railway Volume) o /tmp en local
     UPLOAD_DIR: str = "/data/ogsa_uploads"

@@ -649,6 +649,15 @@ def ejecutar_paso3(
         "con_diferencia": sum(1 for r in conciliacion if r.get("estado") == "DIFERENCIA"),
         "solo_gestion": sum(1 for r in conciliacion if r.get("estado") == "SOLO_GESTION"),
         "solo_crm": sum(1 for r in conciliacion if r.get("estado") == "SOLO_CRM"),
+        # Alias que leen la pantalla de Testing, tests/ogsa_test.py y el Excel
+        # de exportación completa
+        "total": len(conciliacion),
+        "ok": sum(1 for r in conciliacion if r.get("estado") == "OK"),
+        # Totales en USD (los usan el chequeo cruzado Paso 3 vs Paso 2 y el
+        # Excel de exportación completa)
+        "monto_gestion_total_usd": round(sum(r.get("monto_gestion_usd") or 0 for r in conciliacion), 2),
+        "monto_crm_total_usd": round(sum(r.get("monto_crm_usd") or 0 for r in conciliacion), 2),
+        "diferencia_total_usd": round(sum(r.get("diferencia_monto") or 0 for r in conciliacion), 2),
     }
 
     # Sumar el diagnóstico del filtro de distribuidor a los warnings del parser

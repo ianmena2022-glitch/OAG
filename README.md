@@ -6,7 +6,7 @@ Sistema para auditar distribuidores (DS) de Syngenta Argentina.
 
 - **Backend**: FastAPI + PostgreSQL (Railway)
 - **Frontend**: Electron + React (distribuible como .exe)
-- **IA**: Claude Opus (Anthropic) para clasificación, normalización y justificaciones
+- **IA**: Claude Opus 5.5 / Sonnet 5.5 (Anthropic) para clasificación, normalización y justificaciones
 
 ## Pasos de auditoría
 
@@ -27,6 +27,7 @@ Sistema para auditar distribuidores (DS) de Syngenta Argentina.
    - `DATABASE_URL` (automático desde PostgreSQL plugin)
    - `JWT_SECRET_KEY` (string aleatorio largo)
    - `ANTHROPIC_API_KEY` (de console.anthropic.com)
+   - `ADMIN_INITIAL_PASSWORD` (opcional, solo para crear el primer admin)
 4. Deploy desde GitHub conectando el repo
 
 ## Setup Frontend (.exe)
@@ -42,11 +43,18 @@ El .exe resultante estará en `frontend/release/`.
 
 ## Credenciales iniciales
 
-Al primer deploy se crea automáticamente:
-- Email: `admin@oag.com`
-- Contraseña: `oag2024`
+Si la base no tiene ningún admin, el primer arranque crea uno:
+- Email: `ADMIN_EMAIL` (default `admin@ogsa.com`)
+- Contraseña: `ADMIN_INITIAL_PASSWORD`. Si no está seteada, se genera una
+  aleatoria y se imprime **una sola vez** en los logs del deploy.
 
+Si ya existe un admin, el arranque no toca su contraseña.
 **Cambiar la contraseña en el primer ingreso.**
+
+## Modelos de IA
+
+- `CLAUDE_MODEL` (default `claude-opus-5-5`): validación, parser de columnas y "Revisar con IA".
+- `CLAUDE_MODEL_CHEAP` (default `claude-sonnet-5-5`): clasificación de agroquímicos y justificaciones. Si falla, cae a `CLAUDE_MODEL`.
 
 ## Configuración del backend URL en el .exe
 

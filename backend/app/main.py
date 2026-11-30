@@ -1,4 +1,4 @@
-﻿import os
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -63,17 +63,41 @@ app.add_middleware(
 )
 
 app.include_router(auth.router, prefix="/api")
+# revision va ANTES que expedientes: si no, GET /api/expedientes/aprendizajes
+# lo captura la ruta /api/expedientes/{exp_id} y responde 422.
+app.include_router(revision.router, prefix="/api")
 app.include_router(expedientes.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(pasos.router, prefix="/api")
 app.include_router(logs.router, prefix="/api")
-app.include_router(revision.router, prefix="/api")
 
 
-GITHUB_RELEASE_URL = (
-    "https://github.com/ianmena2022-glitch/OAG/releases/latest/download/"
-    "ogsa-auditoria-setup-1.0.0.exe"
-)
+GITHUB_REPO = "ianmena2022-glitch/OAG"
+GITHUB_RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases/latest"
+
+
+def _url_instalador_latest() -> str:
+    """
+    URL del .exe de la última release. El nombre del instalador incluye la
+    versión (ogsa-auditoria-setup-X.Y.Z.exe), así que se resuelve vía API de
+    GitHub. Si falla, se manda a la página de la última release.
+    """
+    import httpx
+    try:
+        r = httpx.get(
+            f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+            headers={"Accept": "application/vnd.github+json"},
+            timeout=5.0,
+        )
+        r.raise_for_status()
+        for asset in r.json().get("assets", []):
+            name = asset.get("name", "")
+            if name.endswith(".exe") and "setup" in name:
+                return asset["browser_download_url"]
+    except Exception as e:
+        print(f"[download] No se pudo resolver el instalador: {e}")
+    return GITHUB_RELEASES_PAGE
+
 
 LANDING_HTML = """<!DOCTYPE html>
 <html lang="es">
@@ -373,7 +397,7 @@ LANDING_HTML = """<!DOCTYPE html>
   <div class="stats">
     <div class="stat"><div class="stat-num">6</div><div class="stat-lbl">Pasos de auditoría</div></div>
     <div class="stat"><div class="stat-num">100%</div><div class="stat-lbl">Proceso automatizado</div></div>
-    <div class="stat"><div class="stat-num">IA</div><div class="stat-lbl">Claude Opus 4.5</div></div>
+    <div class="stat"><div class="stat-num">IA</div><div class="stat-lbl">Claude Opus 5.5</div></div>
     <div class="stat"><div class="stat-num">ARS/USD</div><div class="stat-lbl">Multi-moneda</div></div>
     <div class="stat"><div class="stat-num">Cloud</div><div class="stat-lbl">Datos centralizados</div></div>
   </div>
@@ -395,7 +419,7 @@ LANDING_HTML = """<!DOCTYPE html>
       <div class="feature-card">
         <div class="feature-icon">🤖</div>
         <h3>Clasificación con IA</h3>
-        <p>Claude Opus 4.5 clasifica productos como Agroquímico y Syngenta, y genera justificaciones de diferencias CRM.</p>
+        <p>Claude Opus 5.5 clasifica productos como Agroquímico y Syngenta, y genera justificaciones de diferencias CRM.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon">📁</div>
@@ -494,7 +518,7 @@ def landing():
 
 @app.get("/download")
 def download():
-    return RedirectResponse(url=GITHUB_RELEASE_URL)
+    return RedirectResponse(url=_url_instalador_latest())
 
 
 @app.get("/health")
@@ -509,27 +533,35 @@ from .models.user import User, UserRole
 
 
 def create_initial_admin():
+    """
+    Crea el primer admin SOLO si no existe ninguno. Nunca toca la contraseña
+    de un admin existente (antes se reseteaba en cada deploy a una clave
+    fija que estaba escrita en el repo público).
+
+    La contraseña sale de ADMIN_INITIAL_PASSWORD; si no está seteada se
+    genera una aleatoria y se imprime una única vez en los logs del deploy.
+    """
+    import secrets
     db = SessionLocal()
     try:
         existing = db.query(User).filter(User.role == UserRole.ADMIN).first()
         if existing:
-            # Siempre re-hashear por si el hash anterior estaba roto (ej: bcrypt version mismatch)
-            existing.hashed_password = get_password_hash("ogsa2024")
-            existing.email = "admin@ogsa.com"
-            existing.is_active = True
-            db.commit()
-            print(f"✓ Admin actualizado: {existing.email}")
+            return
+        password = settings.ADMIN_INITIAL_PASSWORD or secrets.token_urlsafe(12)
+        admin = User(
+            email=settings.ADMIN_EMAIL.strip().lower(),
+            nombre="Administrador OGSA",
+            hashed_password=get_password_hash(password),
+            role=UserRole.ADMIN,
+            is_active=True,
+        )
+        db.add(admin)
+        db.commit()
+        if settings.ADMIN_INITIAL_PASSWORD:
+            print(f"✓ Usuario admin creado: {admin.email} (contraseña de ADMIN_INITIAL_PASSWORD)")
         else:
-            admin = User(
-                email="admin@ogsa.com",
-                nombre="Administrador OGSA",
-                hashed_password=get_password_hash("ogsa2024"),
-                role=UserRole.ADMIN,
-                is_active=True,
-            )
-            db.add(admin)
-            db.commit()
-            print("✓ Usuario admin creado: admin@ogsa.com / ogsa2024")
+            print(f"✓ Usuario admin creado: {admin.email} / contraseña generada: {password} "
+                  f"— cambiala en el primer ingreso")
     except Exception as e:
         print(f"✗ Error creando admin: {e}")
         import traceback
