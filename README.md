@@ -55,6 +55,23 @@ npx vite --config vite.web.config.ts
 - Con `DEBUG=true` la documentación de la API queda en http://localhost:8000/docs.
 - Las funciones de IA necesitan `ANTHROPIC_API_KEY` en el `.env`.
 
+## Regresión del Paso 1
+
+Antes de commitear cambios en el parser o en los pasos, correr el Paso 1 de
+todos los expedientes locales y compararlo con la referencia:
+
+```bash
+backend/.venv/Scripts/python tests/regresion_paso1.py            # comparar
+backend/.venv/Scripts/python tests/regresion_paso1.py --guardar  # nueva referencia (tras verificar)
+```
+
+- Usa los expedientes del entorno local (`backend/local/`). La referencia
+  queda en `backend/local/golden_paso1.json`: no se versiona porque el repo es
+  público y son datos de clientes.
+- Sin IA (gratis y determinístico). Sale con código 1 si algún conteo cambia o
+  si un monto se mueve más de 0,01 %.
+- Si cambian los archivos de un expediente, avisa en lugar de comparar.
+
 ## Infraestructura Railway (IaC)
 
 La configuración del servicio en Railway (Dockerfile, healthcheck, reintentos,
