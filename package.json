@@ -1,0 +1,24 @@
+{
+  "name": "oag-railway-iac",
+  "version": "1.0.0",
+  "description": "Infraestructura Railway (IaC) del backend OGSA",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "railway:plan": "railway config plan"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ianmena2022-glitch/OAG.git"
+  },
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/ianmena2022-glitch/OAG/issues"
+  },
+  "homepage": "https://github.com/ianmena2022-glitch/OAG#readme",
+  "devDependencies": {
+    "railway": "^3.20.1"
+  },
+  "private": true
+}

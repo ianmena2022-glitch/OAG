@@ -30,6 +30,27 @@ Sistema para auditar distribuidores (DS) de Syngenta Argentina.
    - `ADMIN_INITIAL_PASSWORD` (opcional, solo para crear el primer admin)
 4. Deploy desde GitHub conectando el repo
 
+## Infraestructura Railway (IaC)
+
+La configuración del servicio en Railway (Dockerfile, healthcheck, reintentos,
+volumen `/data`) vive en `.railway/railway.ts`. Las variables de entorno NO se
+manejan ahí (quedan en Railway).
+
+```bash
+npm install                 # instala el SDK `railway`
+railway config plan         # ver diferencias contra Railway
+railway config apply        # aplicar
+```
+
+En Windows, `railway config plan` falla con "requires Railway CLI 5.42.1 or
+newer" aunque la CLI sea más nueva: el SDK no encuentra el ejecutable. Desde Git
+Bash, pasarle la ruta del .exe en la variable `_`:
+
+```bash
+EXE="$APPDATA/npm/node_modules/@railway/cli/bin/railway.exe"
+_="$EXE" "$EXE" config plan
+```
+
 ## Setup Frontend (.exe)
 
 ```bash
