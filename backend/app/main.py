@@ -76,24 +76,31 @@ GITHUB_REPO = "ianmena2022-glitch/OAG"
 GITHUB_RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases/latest"
 
 
+_cache_instalador = {"url": None, "t": 0.0}
+
+
 def _url_instalador_latest() -> str:
     """
-    URL del .exe de la última release. El nombre del instalador incluye la
-    versión (ogsa-auditoria-setup-X.Y.Z.exe), así que se resuelve vía API de
-    GitHub. Si falla, se manda a la página de la última release.
+    URL del .exe de la última release. El nombre incluye la versión
+    (ogsa-auditoria-setup-X.Y.Z.exe), así que se lee de latest.yml (el mismo
+    archivo que usa el auto-updater). Es una descarga directa de GitHub, sin
+    el límite de 60 pedidos/hora de la API (la IP de Railway es compartida).
+    Se cachea 10 minutos. Si falla, se manda a la página de la release.
     """
+    import time
     import httpx
+    if _cache_instalador["url"] and time.time() - _cache_instalador["t"] < 600:
+        return _cache_instalador["url"]
     try:
-        r = httpx.get(
-            f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
-            headers={"Accept": "application/vnd.github+json"},
-            timeout=5.0,
-        )
+        r = httpx.get(f"https://github.com/{GITHUB_REPO}/releases/latest/download/latest.yml",
+                      follow_redirects=True, timeout=5.0)
         r.raise_for_status()
-        for asset in r.json().get("assets", []):
-            name = asset.get("name", "")
-            if name.endswith(".exe") and "setup" in name:
-                return asset["browser_download_url"]
+        for linea in r.text.splitlines():
+            if linea.startswith("path:"):
+                exe = linea.split(":", 1)[1].strip()
+                url = f"https://github.com/{GITHUB_REPO}/releases/latest/download/{exe}"
+                _cache_instalador.update(url=url, t=time.time())
+                return url
     except Exception as e:
         print(f"[download] No se pudo resolver el instalador: {e}")
     return GITHUB_RELEASES_PAGE
