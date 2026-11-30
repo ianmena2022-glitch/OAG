@@ -97,6 +97,61 @@ def normalizar_tipo_comprobante(tipo) -> str:
     return "FC"
 
 
+_FECHA_ISO_RE = re.compile(r"^\s*\d{4}[-/]\d{1,2}[-/]\d{1,2}")
+
+
+def parse_fecha(valor):
+    """
+    Fecha → pd.Timestamp (NaT si no se puede). Formato argentino por defecto:
+      - "09/01/2025", "9-1-2025"        → 9 de enero (día primero)
+      - "2025-01-09", "2025-01-09 00:00" → ISO (año primero)
+      - Timestamp/datetime               → sin cambios
+    pd.to_datetime a secas lee "09/01/2025" como 1 de septiembre (formato
+    EE.UU.), y con dayfirst=True rompe las ISO ("2025-01-09" → 1/9). Por eso
+    se decide según el formato del texto.
+    """
+    if valor is None:
+        return pd.NaT
+    if isinstance(valor, (pd.Timestamp, date)):
+        return pd.Timestamp(valor)
+    if isinstance(valor, float) and pd.isna(valor):
+        return pd.NaT
+    txt = str(valor).strip()
+    if not txt:
+        return pd.NaT
+    es_iso = bool(_FECHA_ISO_RE.match(txt))
+    return pd.to_datetime(txt, errors="coerce", dayfirst=not es_iso, yearfirst=es_iso)
+
+
+def parse_fechas(serie: pd.Series) -> pd.Series:
+    """parse_fecha aplicado a una Serie (devuelve dtype datetime64)."""
+    return pd.to_datetime(serie.map(parse_fecha), errors="coerce")
+
+
+# Abreviaturas de comprobantes MiPyME (Factura de Crédito Electrónica) que
+# usan algunos ERP. Verificado contra ARCA en AGROSEMILLAS 2025:
+# "CR A 3-22" = código 201 (FCE A), "CD A 3-1" = código 202 (ND FCE A).
+_ABREV_FCE = {"FCE": "FC", "CR": "FC", "CD": "ND", "NCE": "NC", "NDE": "ND"}
+_PREFIJO_TIPO_RE = re.compile(r"^\s*([A-Za-z][A-Za-z/.]*)")
+
+
+def tipo_desde_comprobante(texto) -> str | None:
+    """
+    Para ERPs que exportan tipo y número en una sola columna ("FC A 3-395",
+    "NC A 3-51", "CR A 3-22"): devuelve FC/NC/ND/RM según el prefijo, o None
+    si el valor no empieza con letras.
+    """
+    if texto is None or (isinstance(texto, float) and pd.isna(texto)):
+        return None
+    m = _PREFIJO_TIPO_RE.match(str(texto))
+    if not m:
+        return None
+    prefijo = m.group(1).upper().rstrip(".")
+    if prefijo in _ABREV_FCE:
+        return _ABREV_FCE[prefijo]
+    return normalizar_tipo_comprobante(prefijo)
+
+
 def normalizar_numero_comprobante(valor_combinado=None, pv=None, num=None) -> str:
     """
     Normaliza al formato PPPPP-NNNNNNNN (5 dígitos PV, 8 dígitos número).
@@ -254,6 +309,10 @@ GESTION_SCHEMA = {
         "doc nro", "nro doc", "numero doc", "número doc",
         "documento", "id doc", "numero de documento",
         "fc nro", "nro fc", "fact nro", "nro fact",
+        # Último recurso: columna llamada solo "Comprobante" que trae tipo +
+        # número juntos (ej. "FC A 3-395"). Las exclusiones evitan que tome
+        # "Tipo de comprobante" o "Comprobante asociado".
+        "comprobante",
     ],
     "cliente": [
         "razon social", "razón social", "nombre cliente", "cliente",
@@ -291,6 +350,7 @@ GESTION_SCHEMA = {
         "neto sin iva", "importe sin iva", "sin iva",
         "neto", "imp neto", "base", "importe base",
         "neto+nograv", "neto + nograv", "neto+no grav",
+        "s/iva", "s.iva", "s/ iva", "total s/iva", "tot.s.iva",
     ],
     # Columna explícita en USD (algunos ERP exportan total ARS y total USD por separado)
     "monto_total_usd": [
@@ -319,7 +379,10 @@ GESTION_EXCLUSIONES = {
     "numero_comprobante": [
         "cuit", "cuil", "receptor", "comprador", "doc receptor",
         "denominacion", "denominación", "nombre", "cliente", "razon",
+        "tipo", "clase", "letra", "asociado", "origen",
     ],
+    # El total CON IVA no debe tomar una columna "sin IVA"
+    "monto_total": ["s/iva", "s.iva", "sin iva", "s/ iva"],
     # tipo_cambio NO debe confundirse con tipo de comprobante
     "tipo_cambio": [
         "tipo comprobante", "tipo doc", "tcomp", "tipo de comprobante",
@@ -388,7 +451,7 @@ def leer_tipos_cambio(path: str | None = None, db=None) -> dict:
     tc_map = {}
     for _, row in df.iterrows():
         try:
-            fecha = pd.to_datetime(row[col_fecha])
+            fecha = parse_fecha(row[col_fecha])
             tc = normalizar_monto(row[col_tc])
             if tc <= 0:
                 continue
@@ -733,6 +796,19 @@ def ejecutar_paso1(
             "filas_en_archivo": len(df_gestion),
         })
 
+    if not all_registros_gestion:
+        detalle = "; ".join(
+            f"{d['archivo']}: {d['filas_en_archivo']} filas, faltan columnas "
+            f"{d.get('columnas_faltantes') or '—'} (columnas del archivo: "
+            f"{', '.join(map(str, d.get('columnas_archivo', [])[:12]))})"
+            for d in parser_diagnostico
+        )
+        raise ValueError(
+            "No se pudo leer ningún comprobante de los archivos de gestión, así que "
+            "el cruce no tendría sentido. " + detalle + ". Revisá que el archivo tenga "
+            "columnas de fecha y número de comprobante, o avisá a soporte técnico."
+        )
+
     # Deduplicar registros inter-archivo (mismo comprobante en Facturas + NC/ND separados)
     all_registros_gestion = _deduplicar_gestion(all_registros_gestion)
 
@@ -905,20 +981,31 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict) -> dict:
     sin_fecha = diag.get("sin_fecha", [])
     if sin_fecha:
         archivos = sorted({r["archivo"] for r in sin_fecha if r.get("archivo")})
+        total_sf = diag.get("sin_fecha_total", len(sin_fecha))
+        con_monto = diag.get("sin_fecha_con_monto", 0)
+        monto_sf = diag.get("sin_fecha_monto_original", 0)
         ejemplos = ", ".join(
             f'"{r["cliente"]}"' for r in sin_fecha[:3] if r.get("cliente")
         )
         revision.append({
-            "nivel": "info",
-            "titulo": f"Se saltearon {len(sin_fecha)} fila(s) sin fecha",
+            # Con monto puede ser venta real perdida (ej. renglones partidos
+            # por un salto de página del reporte) → warning, no info.
+            "nivel": "warning" if con_monto else "info",
+            "titulo": f"Se saltearon {total_sf:,} fila(s) sin fecha"
+                      + (f" ({con_monto} con importe)" if con_monto else ""),
             "detalle": (
-                f"No se procesaron porque no tienen fecha (suelen ser filas de totales o subtotales). "
-                f"Archivo(s): {', '.join(archivos) if archivos else 'gestión'}."
+                f"No se procesaron porque no tienen fecha (suelen ser filas de totales, "
+                f"subtotales o encabezados repetidos). "
+                + (f"{con_monto} de ellas tienen importe, por un total de {monto_sf:,.2f} "
+                   f"en la moneda del archivo: pueden ser ventas reales. " if con_monto else "")
+                + f"Archivo(s): {', '.join(archivos) if archivos else 'gestión'}."
                 + (f" Ejemplos (columna cliente): {ejemplos}." if ejemplos else "")
             ),
             "sugerencia": (
-                "Es normal si son filas de totales. Si fueran ventas reales, "
-                "revisá que tengan fecha en el archivo original."
+                "Abrí el archivo original y buscá filas con importe pero sin fecha ni comprobante "
+                "(suelen aparecer después de un salto de página). Si son ventas, corregí el archivo "
+                "y volvé a ejecutar." if con_monto else
+                "Es normal si son filas de totales o encabezados."
             ),
         })
 
@@ -940,6 +1027,128 @@ def _inferir_moneda_por_valor(montos: list) -> str:
     mediana = sorted(montos_validos)[len(montos_validos) // 2]
     # Umbral: si la mediana > 100.000 → ARS (ningún producto agroquímico vale 100k USD)
     return "ARS" if mediana > 100_000 else "USD"
+
+
+_NUM_RE = re.compile(r"^\s*-?[\d.,]+\s*$")
+_IVA_RATIOS = (1.0, 1.105, 1.21, 1.27)
+
+
+def _num_estricto(v):
+    """Número si la celda es SOLO un número (sin letras); si no, None."""
+    if v is None or (isinstance(v, float) and pd.isna(v)):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if not _NUM_RE.match(str(v)):
+        return None
+    n = normalizar_monto(v)
+    return n if n else None
+
+
+def _relacion_iva_ok(neto, total) -> bool:
+    if not neto or not total or (neto > 0) != (total > 0):
+        return False
+    ratio = total / neto
+    return any(abs(ratio - r) <= 0.006 * r for r in _IVA_RATIOS)
+
+
+def _reparar_filas_corridas(df: pd.DataFrame, mapping: dict, diag: dict = None) -> pd.DataFrame:
+    """
+    Algunos reportes de ERP (ej. "Listado de Facturación" de AGROSEMILLAS)
+    traen renglones desalineados una columna:
+      - A la DERECHA: la descripción ocupa dos celdas ("Cotiz. Actual $1292.5"
+        | "Por diferencia de cambio Factura A") y el neto cae en la columna
+        del total → se realinea.
+      - A la IZQUIERDA, sin comprobante ni fecha, al principio de cada página:
+        es el "transporte" (el reporte repite la última línea de la página
+        anterior). Verificado contra ARCA: el comprobante ya cierra sin ese
+        renglón → se descarta como duplicado.
+    Regla (genérica, no depende del ERP): se toca un renglón SOLO si tal cual
+    viene, neto y total NO guardan relación de IVA (x1 / x1,105 / x1,21 /
+    x1,27) y corrido una columna SÍ.
+    """
+    col_art, col_neto, col_total = (mapping.get("articulo"), mapping.get("monto_neto"),
+                                    mapping.get("monto_total"))
+    col_num, col_fecha = mapping.get("numero_comprobante"), mapping.get("fecha")
+    cols = list(df.columns)
+    if not all(c in cols for c in (col_art, col_neto, col_total)):
+        return df
+    pos = {c: i for i, c in enumerate(cols)}
+    i_art, i_neto, i_total = pos[col_art], pos[col_neto], pos[col_total]
+    if not (i_art < i_neto < i_total):
+        return df
+
+    def _vacia(fila, col):
+        return col not in pos or pd.isna(fila[pos[col]])
+
+    vals = df.to_numpy(dtype=object, copy=True)
+    descartar = []
+    corridas_der = 0
+    ultima = None   # (neto, total) de la última línea con comprobante y fecha
+    for r in range(len(vals)):
+        fila = vals[r]
+        neto, total = _num_estricto(fila[i_neto]), _num_estricto(fila[i_total])
+        if _relacion_iva_ok(neto, total):
+            if not _vacia(fila, col_num) and not _vacia(fila, col_fecha):
+                ultima = (neto, total)
+            continue
+        # Corrido a la derecha → realinear
+        if i_total + 1 < len(cols) and _relacion_iva_ok(
+                _num_estricto(fila[i_neto + 1]), _num_estricto(fila[i_total + 1])):
+            nueva = fila.copy()
+            extra = fila[i_art + 1]
+            nueva[i_art] = " ".join(str(x) for x in (fila[i_art], extra)
+                                    if x is not None and not pd.isna(x))
+            for c in range(i_art + 1, len(cols) - 1):
+                nueva[c] = fila[c + 1]
+            nueva[len(cols) - 1] = None
+            vals[r] = nueva
+            corridas_der += 1
+            if not _vacia(nueva, col_num) and not _vacia(nueva, col_fecha):
+                ultima = (_num_estricto(nueva[i_neto]), _num_estricto(nueva[i_total]))
+            continue
+        # Corrido a la izquierda, sin comprobante ni fecha, y repite la última
+        # línea → transporte de página: descartar
+        n_izq, t_izq = _num_estricto(fila[i_neto - 1]), _num_estricto(fila[i_total - 1])
+        if (_vacia(fila, col_num) and _vacia(fila, col_fecha) and ultima
+                and _relacion_iva_ok(n_izq, t_izq)
+                and abs(n_izq - ultima[0]) < 1 and abs(t_izq - ultima[1]) < 1):
+            descartar.append(r)
+
+    if not corridas_der and not descartar:
+        return df
+    print(f"[GESTION] Renglones corridos realineados: {corridas_der} | "
+          f"transportes de página descartados (repiten la línea anterior): {len(descartar)}")
+    if diag is not None:
+        diag["realineadas"] = diag.get("realineadas", 0) + corridas_der
+        diag["transportes_descartados"] = diag.get("transportes_descartados", 0) + len(descartar)
+    out = pd.DataFrame(vals, columns=cols, index=df.index)
+    return out.drop(index=out.index[descartar])
+
+
+_NUM_COMP_RE = re.compile(r"\d")
+
+
+def _columna_numero_partida(df: pd.DataFrame, col_num: str):
+    """
+    Encabezado "Comprobante" combinado sobre dos celdas (ej. FELICE): la
+    columna mapeada trae solo el tipo ("ND A") y el número está en la
+    columna sin nombre de al lado ("0003-00001165"). Devuelve el nombre de
+    esa columna vecina, o None si no aplica.
+    """
+    if not col_num or col_num not in df.columns:
+        return None
+    cols = list(df.columns)
+    i = cols.index(col_num)
+    if i + 1 >= len(cols) or not str(cols[i + 1]).lower().startswith("unnamed"):
+        return None
+    actual = df[col_num].dropna().astype(str).head(200)
+    vecina = df[cols[i + 1]].dropna().astype(str).head(200)
+    if len(actual) < 3 or len(vecina) < 3:
+        return None
+    con_digitos = actual.str.contains(_NUM_COMP_RE).mean()
+    vecina_num = vecina.str.match(r"^\s*\d[\d\s-]*$").mean()
+    return cols[i + 1] if con_digitos < 0.2 and vecina_num > 0.8 else None
 
 
 def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
@@ -988,6 +1197,15 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
         df = df[~_header_mask]
         col_articulo = "__articulo__"
 
+    # Número de comprobante partido en dos celdas (tipo | número)
+    col_num_extra = _columna_numero_partida(df, col_num)
+    if col_num_extra:
+        print(f"[GESTION] '{col_num}' trae solo el tipo; el número está en "
+              f"'{col_num_extra}' → se combinan")
+
+    # Renglones desalineados una columna (descripción partida, saltos de página)
+    df = _reparar_filas_corridas(df, {**mapping, "articulo": col_articulo}, diag)
+
     # Columna de monto a usar: neto > total > total_usd
     # Neto es la base de comparación correcta para auditoría (excluye IVA)
     col_monto_base = col_neto or col_total
@@ -1020,11 +1238,16 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
         try:
             # Fecha — columna crítica
             fecha_raw = row.get(col_fecha) if col_fecha else None
-            fecha = pd.to_datetime(fecha_raw, errors="coerce")
+            fecha = parse_fecha(fecha_raw)
             if pd.isna(fecha):
+                if diag is not None:
+                    _mon = normalizar_monto(row.get(col_monto_base)) if col_monto_base else 0
+                    diag["sin_fecha_total"] = diag.get("sin_fecha_total", 0) + 1
+                    if _mon:
+                        diag["sin_fecha_con_monto"] = diag.get("sin_fecha_con_monto", 0) + 1
+                        diag["sin_fecha_monto_original"] = diag.get("sin_fecha_monto_original", 0) + _mon
                 if diag is not None and len(diag["sin_fecha"]) < 20:
                     _cli = str(row.get(col_cliente, "") if col_cliente else "").strip()
-                    _mon = normalizar_monto(row.get(col_monto_base)) if col_monto_base else 0
                     diag["sin_fecha"].append({
                         "archivo": archivo,
                         "cliente": _cli or "(vacío)",
@@ -1033,14 +1256,20 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 continue
 
             # Tipo de comprobante: prioridad → columna > título del reporte > FC por defecto
+            numero_raw = row.get(col_num) if col_num else ""
+            if col_num_extra:
+                partes = [row.get(col_num), row.get(col_num_extra)]
+                numero_raw = " ".join(str(x).strip() for x in partes
+                                      if x is not None and not pd.isna(x))
             if col_tipo:
                 tipo = normalizar_tipo_comprobante(row.get(col_tipo))
             elif tipo_inferido:
                 tipo = tipo_inferido
             else:
-                tipo = "FC"
+                # Sin columna de tipo: probar el prefijo del número combinado
+                # ("NC A 3-51" → NC). Si no hay prefijo, FC.
+                tipo = tipo_desde_comprobante(numero_raw) or "FC"
 
-            numero_raw = row.get(col_num) if col_num else ""
             pv_raw = row.get(col_pv) if col_pv else None
 
             if pv_raw is not None and not pd.isna(pv_raw) and str(pv_raw).strip():
@@ -1207,7 +1436,7 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
         try:
             tipo = normalizar_tipo_comprobante(row.get(col_tipo, "FC"))
             fecha_raw = row.get(col_fecha)
-            fecha = pd.to_datetime(fecha_raw, errors="coerce")
+            fecha = parse_fecha(fecha_raw)
             if pd.isna(fecha):
                 continue
 

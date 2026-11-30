@@ -18,7 +18,7 @@ from ...models.user import User
 from ...models.expediente import MaestroSyngenta, Glosario, TipoCambioMaestro
 from ...schemas.auth import UserCreate, UserResponse
 from ...ai.smart_parser import parsear_excel
-from ...services.paso1_service import normalizar_monto
+from ...services.paso1_service import normalizar_monto, parse_fecha
 
 
 MAESTRO_SCHEMA = {
@@ -304,7 +304,7 @@ def cargar_tipos_cambio(
         descartados = 0
         for _, row in df.iterrows():
             try:
-                fecha = pd.to_datetime(row[col_fecha])
+                fecha = parse_fecha(row[col_fecha])
                 tc = normalizar_monto(row[col_tc])
                 if tc <= 0 or pd.isna(fecha):
                     descartados += 1

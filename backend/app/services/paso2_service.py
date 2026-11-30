@@ -11,7 +11,7 @@ from typing import List, Dict, Optional
 
 from ..ai.clasificador import clasificar_productos
 from ..core.config import settings
-from .paso1_service import normalizar_tipo_comprobante, normalizar_monto, es_articulo_no_producto
+from .paso1_service import normalizar_tipo_comprobante, normalizar_monto, es_articulo_no_producto, parse_fechas
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
          "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -298,7 +298,7 @@ def _preparar_df(df: pd.DataFrame, anio: int) -> pd.DataFrame:
             f"Columnas disponibles: {list(df.columns)}. "
             "Re-ejecutá el Paso 1 para regenerar el archivo normalizado."
         )
-    df["fecha"] = pd.to_datetime(df[col_fecha], errors="coerce")
+    df["fecha"] = parse_fechas(df[col_fecha])
 
     # Años efectivamente presentes (descarta NaT)
     anios_presentes = sorted(

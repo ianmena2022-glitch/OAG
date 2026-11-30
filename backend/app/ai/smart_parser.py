@@ -479,17 +479,22 @@ def parsear_excel(
             warnings.extend(ia_result_t.get("warnings", []))
 
             if ia_confianza_t > ia_confianza:
-                mapping = ia_mapping_t
-                confianza = ia_confianza_t
-                metodo = "ia_thinking"
+                ia_final, confianza, metodo = ia_mapping_t, ia_confianza_t, "ia_thinking"
             else:
-                mapping = ia_mapping_validado
-                confianza = ia_confianza
-                metodo = "ia"
+                ia_final, confianza, metodo = ia_mapping_validado, ia_confianza, "ia"
         else:
-            mapping = ia_mapping_validado
-            confianza = ia_confianza
-            metodo = "ia"
+            ia_final, confianza, metodo = ia_mapping_validado, ia_confianza, "ia"
+
+        # Combinar: la IA completa/corrige, pero NO borra lo que las keywords
+        # encontraron. Antes, si la IA fallaba (sin crédito, red, JSON roto)
+        # su mapping vacío reemplazaba entero al de keywords y el archivo
+        # quedaba sin ninguna columna (caso AGROSEMILLAS: 0 registros).
+        # Las columnas marcadas como sospechosas por contenido sí se descartan.
+        mapping = {
+            k: (ia_final.get(k)
+                or (mapping.get(k) if k not in contenido_sospechoso else None))
+            for k in schema
+        }
 
         faltantes_finales = [c for c in criticas if not mapping.get(c)]
         if faltantes_finales:
@@ -513,8 +518,10 @@ def parsear_excel(
         "metadata_reporte": metadata,  # título, tipo_inferido, empresa
     }
 
-    # Persistir en cache (sin el DataFrame)
-    if use_cache:
+    # Persistir en cache (sin el DataFrame). NO se cachea un resultado con
+    # columnas críticas faltantes: si la IA estaba caída, el próximo intento
+    # tiene que volver a detectar en vez de repetir el mapping roto.
+    if use_cache and not columnas_faltantes:
         cache.put(cache_k, resultado)
 
     resultado["df"] = df

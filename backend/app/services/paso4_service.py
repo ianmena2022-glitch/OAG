@@ -7,6 +7,7 @@ import numpy as np
 from typing import List, Dict
 
 from .paso1_service import (
+    parse_fecha,
     normalizar_tipo_comprobante,
     normalizar_monto,
     leer_tipos_cambio,
@@ -288,7 +289,7 @@ def _procesar_recibidos(df: pd.DataFrame, tc_map: dict, anio: int, mapping: dict
     for _, row in df.iterrows():
         try:
             tipo = normalizar_tipo_comprobante(row.get(col_tipo, "FC"))
-            fecha = pd.to_datetime(row.get(col_fecha, ""), errors="coerce")
+            fecha = parse_fecha(row.get(col_fecha, ""))
             if pd.isna(fecha):
                 continue
 

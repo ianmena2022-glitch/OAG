@@ -12,6 +12,7 @@ from ..ai.justificador import generar_justificaciones
 from ..ai.smart_parser import parsear_excel
 from ..core.config import settings
 from .paso1_service import (
+    parse_fechas,
     normalizar_tipo_comprobante,
     normalizar_monto,
     normalizar_numero_comprobante,
@@ -710,7 +711,7 @@ def _preparar_gestion(df: pd.DataFrame) -> pd.DataFrame:
                 return df[n]
         return pd.Series([default] * len(df), index=df.index)
 
-    df["fecha"] = pd.to_datetime(_col_or_default("fecha", default=""), errors="coerce")
+    df["fecha"] = parse_fechas(_col_or_default("fecha", default=""))
 
     # tipo_comprobante: nuevo "tipo" o viejo "tipo_comprobante"
     tipo_series = _col_or_default("tipo_comprobante", "tipo", default="FC")
@@ -747,7 +748,7 @@ def _preparar_crm(df: pd.DataFrame) -> pd.DataFrame:
                 return df[n]
         return pd.Series([default] * len(df), index=df.index)
 
-    df["fecha_crm"] = pd.to_datetime(_serie("fecha_crm", default=""), errors="coerce")
+    df["fecha_crm"] = parse_fechas(_serie("fecha_crm", default=""))
     # Normalizar el "Numero de factura" del CRM (formato "AXXX|FC|A000600020954")
     # al mismo formato que usa Paso 1 (PPPPP-NNNNNNNN), sino el cruce nunca matchea.
     df["numero_crm"] = _serie("numero_crm", default="").astype(str).apply(_numero_crm_a_estandar)
