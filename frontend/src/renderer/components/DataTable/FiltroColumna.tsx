@@ -54,7 +54,7 @@ function Menu({ anchor, col, label, numerica, obtenerFilas, filtro, orden, forma
   formato?: (v: any) => string; onCerrar: () => void; onAplicar: (f?: FiltroCol) => void; onOrden: (o: Orden) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState({ top: 0, left: 0 })
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; alto: number }>({ top: 0, left: 0, alto: 400 })
   const [buscar, setBuscar] = useState('')
   const [cond, setCond] = useState(filtro?.cond ?? null)
   const [verCond, setVerCond] = useState(!!filtro?.cond)
@@ -80,9 +80,15 @@ function Menu({ anchor, col, label, numerica, obtenerFilas, filtro, orden, forma
   const todosVisiblesSel = visibles.every((v) => sel.has(v.t))
 
   useLayoutEffect(() => {
+    // Que el menú nunca quede cortado: abre hacia donde haya más lugar y se
+    // achica (la lista de valores hace scroll) si no entra entero.
     const r = anchor.getBoundingClientRect()
     const ancho = 280
-    setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - ancho - 8)) })
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - ancho - 8))
+    const abajo = window.innerHeight - r.bottom - 12
+    const arriba = r.top - 12
+    if (abajo >= 420 || abajo >= arriba) setPos({ top: r.bottom + 4, left, alto: abajo })
+    else setPos({ bottom: window.innerHeight - r.top + 4, left, alto: arriba })
   }, [anchor])
   useEffect(() => {
     const fuera = (e: MouseEvent) => {
@@ -108,11 +114,12 @@ function Menu({ anchor, col, label, numerica, obtenerFilas, filtro, orden, forma
   const item = 'w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-oag-zebra'
 
   return (
-    <div ref={ref} style={{ top: pos.top, left: pos.left, width: 280 }}
+    <div ref={ref} style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: 280, maxHeight: pos.alto }}
       // El menú está en un portal pero React propaga los eventos al árbol: que no lleguen a la grilla
       onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
       onPaste={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
-      className="fixed z-[70] bg-white border border-oag-border rounded shadow-xl text-oag-text font-normal normal-case tracking-normal">
+      className="fixed z-[70] bg-white border border-oag-border rounded shadow-xl text-oag-text font-normal normal-case tracking-normal flex flex-col">
+      <div className="flex-shrink-0">
       <button className={item} onClick={() => onOrden({ col, dir: 'asc' })}>
         {numerica ? <ArrowDown01 size={13} /> : <ArrowDownAZ size={13} />}
         {numerica ? 'Ordenar de menor a mayor' : 'Ordenar de A a Z'}
@@ -152,13 +159,14 @@ function Menu({ anchor, col, label, numerica, obtenerFilas, filtro, orden, forma
         </div>
       )}
       <div className="border-t border-oag-border my-1" />
-      <div className="px-3 pb-2">
-        <div className="relative mb-1.5">
+      </div>
+      <div className="px-3 pb-2 flex flex-col min-h-0 flex-1">
+        <div className="relative mb-1.5 flex-shrink-0">
           <Search size={12} className="absolute left-2 top-2 text-oag-muted" />
           <input className="input-field !py-1 !pl-6 !text-xs" placeholder="Buscar" value={buscar}
             onChange={(e) => setBuscar(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && aceptar()} />
         </div>
-        <div className="border border-oag-border rounded max-h-56 overflow-y-auto py-1">
+        <div className="border border-oag-border rounded max-h-72 min-h-[72px] flex-1 overflow-y-auto py-1">
           <label className="flex items-center gap-2 px-2 py-0.5 text-xs cursor-pointer hover:bg-oag-zebra font-medium">
             <input type="checkbox" checked={todosVisiblesSel}
               onChange={() => setSel((s) => {
@@ -182,7 +190,7 @@ function Menu({ anchor, col, label, numerica, obtenerFilas, filtro, orden, forma
           )}
         </div>
       </div>
-      <div className="flex justify-end gap-2 px-3 py-2 border-t border-oag-border">
+      <div className="flex justify-end gap-2 px-3 py-2 border-t border-oag-border flex-shrink-0">
         <button className="btn-secondary !text-xs !py-1" onClick={onCerrar}>Cancelar</button>
         <button className="btn-primary !text-xs !py-1" onClick={aceptar}>Aceptar</button>
       </div>
