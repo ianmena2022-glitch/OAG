@@ -23,7 +23,7 @@ export function useEtapas() {
 export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa: string | null; className?: string }) {
   const etapas = useEtapas()
   const qc = useQueryClient()
-  const { addNotification } = useNotificationStore()
+  const { push } = useNotificationStore()
   const mut = useMutation({
     mutationFn: (e: string) => crmAPI.moverEtapa(expId, e),
     onSuccess: () => {
@@ -32,7 +32,7 @@ export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa:
       qc.invalidateQueries({ queryKey: ['crm-ds'] })
       qc.invalidateQueries({ queryKey: ['expediente', String(expId)] })
     },
-    onError: () => addNotification({ type: 'error', title: 'No se pudo cambiar la etapa' } as any),
+    onError: () => push('error', 'No se pudo cambiar la etapa'),
   })
   return (
     <select

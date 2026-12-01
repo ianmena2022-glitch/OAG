@@ -2,6 +2,7 @@ import React, { useCallback } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { Upload, FileSpreadsheet, CheckCircle, Loader } from 'lucide-react'
 import { cn } from '../../lib/utils'
+import DrivePicker from '../DrivePicker'
 
 interface FileUploadProps {
   label: string
@@ -11,6 +12,8 @@ interface FileUploadProps {
   isUploaded?: boolean
   uploadedName?: string
   description?: string
+  /** Si se pasa, muestra 'Elegir desde Drive' abierto en la carpeta de ese expediente */
+  expedienteId?: number
 }
 
 export default function FileUpload({
@@ -25,6 +28,7 @@ export default function FileUpload({
   isUploaded = false,
   uploadedName,
   description,
+  expedienteId,
 }: FileUploadProps) {
   const onDrop = useCallback(
     (acceptedFiles: File[]) => {
@@ -42,7 +46,10 @@ export default function FileUpload({
 
   return (
     <div className="space-y-1">
-      <p className="label">{label}</p>
+      <div className="flex items-center justify-between">
+        <p className="label">{label}</p>
+        {expedienteId && !isLoading && <DrivePicker expedienteId={expedienteId} onPick={onUpload} />}
+      </div>
       {description && <p className="text-xs text-oag-muted mb-2">{description}</p>}
       <div
         {...getRootProps()}

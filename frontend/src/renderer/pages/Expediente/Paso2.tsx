@@ -121,6 +121,7 @@ export default function Paso2({ expediente }: Props) {
         <h3 className="section-title">Archivos Opcionales</h3>
         <div className="grid grid-cols-2 gap-4">
           <FileUpload
+            expedienteId={expediente.id}
             label="Clientes Especiales (Muestreo)"
             description="Lista de clientes que deben incluirse forzosamente en el muestreo"
             onUpload={(f) => handleUpload('CLIENTES_ESPECIALES', f)}

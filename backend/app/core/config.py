@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480  # 8 hours
 
+    # Drive (Cloudflare R2, API compatible con S3)
+    R2_ACCOUNT_ID: str = ""
+    R2_ACCESS_KEY_ID: str = ""
+    R2_SECRET_ACCESS_KEY: str = ""
+    R2_BUCKET: str = ""
+
     # Anthropic
     ANTHROPIC_API_KEY: str = ""
     CLAUDE_MODEL: str = "claude-opus-5-5"

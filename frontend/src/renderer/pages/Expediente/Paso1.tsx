@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
 import { formatUSD } from '../../lib/utils'
+import DrivePicker from '../../components/DrivePicker'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
 import { Play, Loader, Info, Plus, Trash2, FileText, AlertTriangle, Pencil } from 'lucide-react'
@@ -236,6 +237,8 @@ export default function Paso1({ expediente }: Props) {
                 Reportes de ventas del ERP — podés subir varios archivos (uno por tipo de comprobante o todo junto)
               </p>
             </div>
+            <div className="flex items-center gap-3">
+            <DrivePicker expedienteId={expediente.id} onPick={handleUploadErp} />
             <label
               htmlFor="erp-file-input"
               className={cn(
@@ -253,6 +256,7 @@ export default function Paso1({ expediente }: Props) {
               {archivosGestion.length === 0 ? 'Agregar archivo ERP' : 'Agregar otro'}
               {erpUploading > 0 && ` (${erpUploading} subiendo...)`}
             </label>
+            </div>
           </div>
 
           {archivosGestion.length === 0 && erpUploading === 0 ? (
@@ -312,6 +316,7 @@ export default function Paso1({ expediente }: Props) {
         {/* ARCA — Tipos de Cambio se gestionan globalmente en Administración */}
         <div className="grid grid-cols-2 gap-4">
           <FileUpload
+            expedienteId={expediente.id}
             label="Comprobantes Emitidos (ARCA)"
             description="Descarga de mis comprobantes emitidos desde ARCA"
             onUpload={(f) => handleUpload('COMPROBANTES_EMITIDOS', f)}

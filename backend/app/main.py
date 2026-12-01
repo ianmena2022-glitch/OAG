@@ -4,8 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .core.config import settings
 from .core.database import engine, Base
-from .models import user, expediente, crm  # noqa: F401 — importar para crear tablas
-from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes
+from .models import user, expediente, crm, drive  # noqa: F401 — importar para crear tablas
+from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes
 
 # Crear tablas
 Base.metadata.create_all(bind=engine)
@@ -100,6 +100,7 @@ app.include_router(admin.router, prefix="/api")
 app.include_router(pasos.router, prefix="/api")
 app.include_router(logs.router, prefix="/api")
 app.include_router(crm_routes.router, prefix="/api")
+app.include_router(drive_routes.router, prefix="/api")
 
 
 GITHUB_REPO = "ianmena2022-glitch/OAG"

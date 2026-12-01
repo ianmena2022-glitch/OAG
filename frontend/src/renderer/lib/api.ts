@@ -185,3 +185,28 @@ export const crmAPI = {
   editarContacto: (id: number, data: any) => api.put(`/api/crm/contactos/${id}`, data),
   borrarContacto: (id: number) => api.delete(`/api/crm/contactos/${id}`),
 }
+
+// ── Drive ─────────────────────────────────────────────────────────────────────
+
+export const driveAPI = {
+  estado: () => api.get('/api/drive/estado'),
+  arbol: () => api.get('/api/drive/arbol'),
+  listar: (params: { expediente_id?: number; carpeta?: string; q?: string }) =>
+    api.get('/api/drive/archivos', { params }),
+  subir: (expedienteId: number, file: File, opts: { paso?: number | null; subcarpeta?: string }) => {
+    const form = new FormData()
+    form.append('expediente_id', String(expedienteId))
+    if (opts.paso) form.append('paso', String(opts.paso))
+    if (opts.subcarpeta) form.append('subcarpeta', opts.subcarpeta)
+    form.append('file', file)
+    return api.post('/api/drive/archivos', form, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
+  descargar: (id: number) => api.get(`/api/drive/archivos/${id}/descargar`, { responseType: 'blob' }),
+  eliminar: (id: number) => api.delete(`/api/drive/archivos/${id}`),
+  migrar: () => api.post('/api/drive/migrar'),
+  /** Baja un archivo del Drive y lo devuelve como File, para usarlo como insumo. */
+  comoFile: async (id: number, nombre: string) => {
+    const r = await api.get(`/api/drive/archivos/${id}/descargar`, { responseType: 'blob' })
+    return new File([r.data], nombre, { type: r.data.type })
+  },
+}

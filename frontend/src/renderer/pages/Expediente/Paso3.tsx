@@ -84,6 +84,7 @@ export default function Paso3({ expediente }: Props) {
         <h3 className="section-title">Archivos Requeridos</h3>
         <div className="max-w-sm">
           <FileUpload
+            expedienteId={expediente.id}
             label="Reporte CRM Syngenta"
             description="Archivo Excel con las ventas reportadas en el CRM de Syngenta"
             onUpload={handleUpload}

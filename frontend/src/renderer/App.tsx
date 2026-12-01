@@ -7,6 +7,7 @@ import ExpedientePage from './pages/Expediente'
 import AdminPage from './pages/Admin'
 import TestingPage from './pages/Testing'
 import CRMPage from './pages/CRM'
+import DrivePage from './pages/Drive'
 import Layout from './components/Layout/Layout'
 import Notifications from './components/Notifications'
 import UpdateBanner from './components/UpdateBanner'
@@ -41,6 +42,7 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="expediente/:id" element={<ExpedientePage />} />
           <Route path="crm" element={<CRMPage />} />
+          <Route path="drive" element={<DrivePage />} />
           <Route
             path="admin"
             element={

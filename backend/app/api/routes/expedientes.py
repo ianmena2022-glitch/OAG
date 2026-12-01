@@ -160,6 +160,9 @@ def subir_archivo(
         size_bytes=size,
     )
     db.add(archivo)
+    # Copia automática al Drive, en la carpeta año/DS/Paso N del expediente
+    from ...services.drive_service import respaldar_insumo
+    respaldar_insumo(db, exp, tipo, file.filename, content, current_user.id)
     db.commit()
     db.refresh(archivo)
     return {"id": archivo.id, "tipo": tipo, "nombre": file.filename, "size": size}

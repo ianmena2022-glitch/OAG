@@ -67,6 +67,7 @@ export default function Paso4({ expediente }: Props) {
         <h3 className="section-title">Archivos Requeridos</h3>
         <div className="grid grid-cols-2 gap-4">
           <FileUpload
+            expedienteId={expediente.id}
             label="Comprobantes Recibidos (ARCA)"
             description="Descarga de mis comprobantes recibidos desde ARCA"
             onUpload={(f) => handleUpload('COMPROBANTES_RECIBIDOS', f)}
@@ -75,6 +76,7 @@ export default function Paso4({ expediente }: Props) {
             uploadedName={getArchivo('COMPROBANTES_RECIBIDOS')?.nombre_original}
           />
           <FileUpload
+            expedienteId={expediente.id}
             label="Proveedores con Apertura por Tipo"
             description="Lista de proveedores que requieren desglose FC/NC/ND"
             onUpload={(f) => handleUpload('PROVEEDORES_APERTURA', f)}
