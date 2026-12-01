@@ -71,11 +71,24 @@ NO es agroquímico (categoría separada en el informe ejecutivo):
   - Packaging, envases
   - Artículos de limpieza, higiene, oficina
 
+ADEMÁS, decidí si el renglón es un PRODUCTO o un CONCEPTO:
+  - CONCEPTO = no es una mercadería vendida sino un ajuste financiero o
+    contable que el ERP factura como renglón: diferencias de cambio o de
+    cotización (en cualquier abreviatura: "DIF TC", "AJ. T/C", "DIF.
+    CAMBIARIA"…), intereses, recargos, punitorios, bonificaciones o
+    descuentos sin producto, refacturaciones, anulaciones, renglones que
+    citan otra factura ("S/FC 0003-00001234"), servicios, honorarios,
+    fletes, percepciones/retenciones.
+  - Una NC/ND que nombra un producto real (ej. "NC DEVOLUCION AMISTAR XTRA")
+    es PRODUCTO. Ante la duda, PRODUCTO (excluir una venta real es peor).
+  Un CONCEPTO siempre es agroquimico "NO".
+
 Responde ÚNICAMENTE un JSON array. Para cada producto:
 [
   {
     "producto": "nombre exacto recibido",
     "agroquimico": "SI" | "NO",
+    "concepto": true | false,
     "justificacion": "breve explicación (máx 100 chars)"
   },
   ...
@@ -161,13 +174,35 @@ Responde ÚNICAMENTE un JSON array. Para cada producto:
 
 
 def _parse_json_array(response: str) -> list:
-    """Extrae un JSON array de la respuesta de Claude, tolerante a bloques markdown."""
-    text = response.strip()
+    """
+    Extrae un JSON array de la respuesta, tolerante a bloques markdown y a
+    texto antes/después del JSON (EL GUAYABO: 2 tandas fallaban con
+    "Expecting value: line 1 column 1" y 100 productos quedaban sin clasificar).
+    """
+    text = (response or "").strip()
     if "```json" in text:
         text = text.split("```json")[1].split("```")[0].strip()
     elif "```" in text:
         text = text.split("```")[1].split("```")[0].strip()
-    return json.loads(text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        ini, fin = text.find("["), text.rfind("]")
+        if ini == -1 or fin <= ini:
+            raise
+        return json.loads(text[ini:fin + 1])
+
+
+def _llamar_tanda(system: str, user_msg: str, intentos: int = 2) -> list:
+    """Llama a la IA y parsea el array; reintenta una vez ante respuesta inválida."""
+    ultimo = None
+    for _ in range(intentos):
+        try:
+            return _parse_json_array(_chat_cheap(system, user_msg))
+        except Exception as e:
+            ultimo = e
+            print(f"[CLASIFICADOR] Tanda inválida ({type(e).__name__}: {str(e)[:80]}) — reintentando")
+    raise ultimo
 
 
 def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50) -> List[Dict]:
@@ -180,8 +215,7 @@ def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50) -> List
             f"{json.dumps(batch, ensure_ascii=False)}"
         )
         try:
-            response = _chat_cheap(SYSTEM_AGROQUIMICO, user_msg)
-            batch_results = _parse_json_array(response)
+            batch_results = _llamar_tanda(SYSTEM_AGROQUIMICO, user_msg)
             resultados.extend(batch_results)
         except Exception as e:
             print(f"[CLASIFICADOR] Etapa1 batch {i}-{i+len(batch)} fallo "
@@ -229,8 +263,7 @@ def _clasificar_syngenta(productos_agro: List[str], maestro_syngenta: List[str] 
             f"{json.dumps(batch, ensure_ascii=False)}"
         )
         try:
-            response = _chat_cheap(SYSTEM_SYNGENTA, user_msg)
-            batch_results = _parse_json_array(response)
+            batch_results = _llamar_tanda(SYSTEM_SYNGENTA, user_msg)
             for item in batch_results:
                 nombre = item.get("producto")
                 if nombre:
@@ -295,6 +328,8 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
                 "producto": nombre,
                 "agroquimico": "NO",
                 "syngenta": "NO",   # no-agroquímico → no puede ser Syngenta
+                # True = ajuste financiero/contable, no mercadería (lo excluye el Paso 2)
+                "concepto": r.get("concepto") is True,
                 "justificacion": r.get("justificacion", ""),
             })
         else:   # REVISAR

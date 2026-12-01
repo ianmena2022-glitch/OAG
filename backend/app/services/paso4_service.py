@@ -27,7 +27,9 @@ RECIBIDOS_SCHEMA = {
                             "número", "numero", "nro"],
     "fecha": ["fecha de emisión", "fecha emisión", "fecha emision",
               "fecha comprobante", "fecha"],
-    "cuit_proveedor": ["cuit emisor", "cuit vendedor", "cuit proveedor", "cuit", "cuil"],
+    "cuit_proveedor": ["cuit emisor", "cuit vendedor", "cuit proveedor",
+                       "nro. doc. emisor", "nro doc emisor", "doc. emisor", "doc emisor",
+                       "cuit", "cuil"],
     "nombre_proveedor": ["denominación emisor", "denominacion emisor",
                          "razón social", "razon social", "denominación",
                          "denominacion", "nombre"],
@@ -55,7 +57,8 @@ RECIBIDOS_SCHEMA = {
 
 RECIBIDOS_EXCLUSIONES = {
     # En comprobantes RECIBIDOS, el "receptor" es el propio distribuidor → lo excluimos del CUIT del emisor
-    "numero_comprobante": ["cuit", "cuil", "receptor", "doc receptor", "denominacion"],
+    "numero_comprobante": ["cuit", "cuil", "receptor", "doc receptor", "denominacion",
+                           "doc", "emisor", "hasta"],
     "cuit_proveedor": ["receptor"],
     "nombre_proveedor": ["receptor"],
     "fecha": ["vencimiento", "vto"],

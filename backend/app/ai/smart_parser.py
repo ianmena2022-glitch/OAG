@@ -26,6 +26,21 @@ def _strip_accents(s: str) -> str:
     return unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode("ascii")
 
 
+def reparar_texto(s):
+    """
+    Repara acentos rotos por doble codificación (UTF-8 leído como Latin-1):
+    ARCA exporta "NÃºmero Desde" en vez de "Número Desde". Sin esto, las
+    keywords no reconocían la columna y el Paso 4 tomaba "Nro. Doc. Emisor"
+    (el CUIT) como número de comprobante. Si no hay nada roto, no cambia.
+    """
+    if not isinstance(s, str) or ("Ã" not in s and "Â" not in s):
+        return s
+    try:
+        return s.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return s
+
+
 def _norm(s: str) -> str:
     # "_" cuenta como espacio: columnas tipo "precio_total_por_linea" tienen
     # que matchear keywords como "por linea".
@@ -419,20 +434,34 @@ def parsear_excel(
     )
     if use_cache:
         cached = cache.get(cache_k)
+        # Un mapeo guardado al que le faltan columnas críticas está roto (se
+        # cacheaba cuando la IA fallaba, ej. sin crédito): ignorarlo y volver
+        # a detectar. Sin esto, el Paso 4 de FELICE/EL GUAYABO leía las
+        # compras con un mapeo VACÍO y daba cero.
+        criticas_cache = columnas_criticas or list(schema.keys())
+        if cached and any(not (cached.get("mapping") or {}).get(c) for c in criticas_cache):
+            print(f"[smart_parser] Cache de '{task_id}' con columnas críticas faltantes: se descarta")
+            cache.invalidate(cache_k)
+            cached = None
         if cached:
             df = pd.read_excel(path, header=cached["header_row"], dtype=str)
             df = df.dropna(how="all").dropna(axis=1, how="all")
+            df.columns = [reparar_texto(c) for c in df.columns]
+            # El mapeo guardado tiene que apuntar a columnas que existen (los
+            # nombres cambian al reparar acentos rotos: "NÃºmero" → "Número").
+            existen = all(v in df.columns for v in (cached.get("mapping") or {}).values() if v)
             # Sanity check incluso sobre el cache: si el mapping guardado es
             # semánticamente incorrecto, re-detectamos en lugar de propagarlo.
-            if not _verificar_contenido_mapping(df, cached["mapping"]):
+            if existen and not _verificar_contenido_mapping(df, cached["mapping"]):
                 return {**cached, "df": df, "metodo": "cache"}
-            # Si hay sospechosos: caemos al flujo normal de detección
+            # Si hay sospechosos o columnas inexistentes: flujo normal de detección
 
     # 2. Detectar header y metadatos del reporte (título, tipo inferido)
     header_row = detectar_header_row(path)
     metadata = detectar_metadata_reporte(path, header_row)
     df = pd.read_excel(path, header=header_row, dtype=str)
     df = df.dropna(how="all").dropna(axis=1, how="all")
+    df.columns = [reparar_texto(c) for c in df.columns]
     cols = [str(c) for c in df.columns]
 
     warnings = []

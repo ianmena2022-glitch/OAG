@@ -17,7 +17,7 @@ const MESES_FULL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Juli
 export default function Paso2({ expediente }: Props) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
-  const [tab, setTab] = useState<'ranking_c' | 'ranking_p' | 'muestreo' | 'clasificacion' | 'apertura'>('ranking_c')
+  const [tab, setTab] = useState<'ranking_c' | 'ranking_p' | 'muestreo' | 'clasificacion' | 'apertura' | 'excluidos'>('ranking_c')
   const [uploading, setUploading] = useState<Record<string, boolean>>({})
   // ran: true después de ejecutar por primera vez en esta sesión,
   // para que el query se dispare aunque pasos_completados aún no esté actualizado
@@ -101,6 +101,12 @@ export default function Paso2({ expediente }: Props) {
     { key: 'justificacion', label: 'Justificación IA', render: (v) => <span className="text-xs text-oag-muted">{v}</span> },
   ]
 
+  const colsExcluidos: Column[] = [
+    { key: 'articulo', label: 'Renglón', searchable: true },
+    { key: 'motivo', label: 'Motivo', width: '170px' },
+    { key: 'monto_usd', label: 'Monto USD', type: 'usd', align: 'right', width: '130px' },
+  ]
+
   return (
     <div className="space-y-5">
       <div>
@@ -180,6 +186,7 @@ export default function Paso2({ expediente }: Props) {
                 { key: 'muestreo', label: `Muestreo (${resultado.muestreo?.length ?? 0})` },
                 { key: 'clasificacion', label: 'Clasificación IA' },
                 { key: 'apertura', label: 'Tabla de Apertura' },
+                { key: 'excluidos', label: `No productos (${resultado.totales?.excluidos_no_producto?.length ?? 0})` },
               ].map((t) => (
                 <button
                   key={t.key}
@@ -210,6 +217,16 @@ export default function Paso2({ expediente }: Props) {
                     <span className="text-xs text-oag-muted">= Cliente de la lista de especiales (forzado)</span>
                   </div>
                   <DataTable columns={colsMuestreo} data={resultado.muestreo || []} searchable searchKeys={['cliente', 'numero_comprobante']} maxHeight="340px" />
+                </>
+              )}
+              {tab === 'excluidos' && (
+                <>
+                  <p className="text-xs text-oag-muted mb-3">
+                    Renglones que no se cuentan como venta de productos (diferencias de cambio, intereses,
+                    ajustes, servicios…). Suman {formatUSD(resultado.totales?.excluido_no_producto_usd)}.
+                    Si alguno es un producto real, avisá: la IA pudo equivocarse.
+                  </p>
+                  <DataTable columns={colsExcluidos} data={resultado.totales?.excluidos_no_producto || []} searchable searchKeys={['articulo']} maxHeight="340px" />
                 </>
               )}
               {tab === 'clasificacion' && (

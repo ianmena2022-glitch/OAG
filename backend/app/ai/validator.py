@@ -46,6 +46,56 @@ Devolvé ÚNICAMENTE un JSON con el formato:
 Si todo está bien, devolvé ok=true y alertas=[]. NO inventes problemas que no estén respaldados por los datos."""
 
 
+# Qué significa cada campo del resumen de cada paso. Sin esto la IA suponía
+# (AGROSEMILLAS, Paso 2: restó dos veces los no-productos porque no sabía que
+# total_facturado_usd ya los excluye, y alertó una "inconsistencia" falsa).
+DEFINICIONES_CAMPOS = {
+    2: {
+        "total_facturado_usd": "Ventas de PRODUCTOS del año en USD netos sin IVA. YA EXCLUYE "
+                               "los no-productos (intereses, diferencias de cambio, servicios, "
+                               "retenciones, fletes, etc.).",
+        "excluido_no_producto_usd": "Lo que se sacó por no ser producto. total_facturado_usd + "
+                                    "este monto = total de gestión del Paso 1.",
+        "excluidos_no_producto": "Detalle de lo excluido (renglón, motivo, monto). Motivos: "
+                                 "'concepto financiero' y 'cita otro comprobante' son reglas fijas; "
+                                 "'marcado por la IA' lo decidió la clasificación. Si un renglón "
+                                 "parece un producto real, alertalo.",
+        "total_agro_usd": "Parte de total_facturado_usd que corresponde a agroquímicos.",
+        "total_syngenta_usd": "Parte de total_agro_usd que corresponde a productos Syngenta.",
+        "ranking_clientes / porcentajes": "Calculados sobre total_facturado_usd (solo productos).",
+    },
+    4: {
+        "total_compras_usd": "Compras del año en USD netos sin IVA (neto gravado + no gravado "
+                             "+ exento), notas de crédito en negativo.",
+        "categoria (en las filas)": "Sale del archivo de proveedores: 'ABRIR' = se desglosa en "
+                                    "filas FC/NC/ND (nombre con sufijo '— FC', '— NC'...); "
+                                    "'INCLUIR' = siempre va al informe; vacío = proveedor común "
+                                    "(es lo normal para la mayoría).",
+        "muestra": "Son solo las primeras filas del resumen, ordenado por monto.",
+    },
+    # FELICE, Pasos 5/6: interpretó "apertura" como SALDOS INICIALES y comparó
+    # cantidades sin relación ("3 líneas de apertura más que proveedores").
+    5: {
+        "qué es este paso": "Arma el informe Excel con 3 anexos a partir de pasos anteriores. "
+                            "No recalcula montos: solo selecciona y presenta.",
+        "proveedores_incluidos": "Proveedores del Anexo I (compras): los que suman el 90% de "
+                                 "las compras + los marcados ABRIR/INCLUIR. Que entren pocos "
+                                 "sobre el total es lo esperado (muchos proveedores chicos).",
+        "total_proveedores": "Todos los proveedores con compras del Paso 4.",
+        "lineas_apertura": "Filas del Anexo II: la 'tabla de apertura' es el DESGLOSE MENSUAL "
+                           "POR PRODUCTO de las ventas de agroquímicos (Paso 2). NO son saldos "
+                           "iniciales ni tiene relación con la cantidad de proveedores.",
+        "lineas_crm": "Comprobantes del Anexo III: el cruce gestión vs CRM Syngenta (Paso 3).",
+        "nota": "Estos conteos miden cosas distintas: no se comparan entre sí.",
+    },
+}
+DEFINICIONES_CAMPOS[6] = {
+    **DEFINICIONES_CAMPOS[5],
+    "qué es este paso": "Igual que el Paso 5, agregando en el Anexo II el nombre estandarizado "
+                        "del glosario de cada producto.",
+}
+
+
 def validar_paso(paso_num: int, resumen: dict, muestra: list = None) -> dict:
     """
     Valida el resultado de un paso. Retorna {ok, severidad, alertas}.
@@ -55,14 +105,19 @@ def validar_paso(paso_num: int, resumen: dict, muestra: list = None) -> dict:
     if muestra:
         muestra_str = f"\n\nMuestra primeras filas:\n{json.dumps(muestra[:5], ensure_ascii=False, default=str)[:1500]}"
 
+    definiciones = DEFINICIONES_CAMPOS.get(paso_num)
+    defs_str = ("\n\nDefiniciones de los campos (usalas, no supongas qué incluye cada total):\n"
+                + json.dumps(definiciones, ensure_ascii=False, indent=2)) if definiciones else ""
+
     user_msg = f"""Paso {paso_num} ejecutado. Resumen:
 {json.dumps(resumen, ensure_ascii=False, default=str, indent=2)}
-{muestra_str}
+{defs_str}{muestra_str}
 
 Revisá si hay inconsistencias o anomalías. Sé específico con los números."""
 
     try:
-        raw = chat(SYSTEM_VALIDADOR, user_msg, max_tokens=2048)
+        from .hipotesis import bloque_parametros
+        raw = chat(SYSTEM_VALIDADOR + "\n\n" + bloque_parametros(), user_msg, max_tokens=2048)
     except Exception as e:
         return {"ok": True, "severidad": "info", "alertas": [], "error_validacion": str(e)}
 

@@ -49,6 +49,16 @@ PARAMETROS_IA = [
     "Si al revisar encontrás un error propio, corregilo explícitamente.",
     "No inventes alícuotas, clientes, CUITs ni montos que no estén en la evidencia o en los "
     "datos adjuntos. Si hace falta un dato, decí cuál y dónde conseguirlo.",
+    # AGROSEMILLAS, Paso 2: restó dos veces los no-productos porque supuso que
+    # total_facturado_usd los incluía, y alertó una inconsistencia falsa.
+    "Antes de afirmar una inconsistencia entre dos campos o totales, revisá su definición "
+    "('definiciones de los campos' o 'bases_de_los_montos'). No supongas qué incluye un total; "
+    "si no está definido, decí que lo estás suponiendo.",
+    # FELICE, Paso 4: vio 5 filas de muestra sin categoría y concluyó que
+    # "los proveedores no tienen categoría" (había 14 ABRIR y 14 INCLUIR).
+    "Una 'muestra' son solo algunas filas (normalmente las primeras): no generalices a todo "
+    "el resultado a partir de ella. Para afirmar algo sobre el total, usá los totales o "
+    "conteos; si solo tenés la muestra, decilo.",
 ]
 
 

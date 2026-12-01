@@ -231,7 +231,9 @@ def _cross_step_checks(db: Session, exp_id: int, paso: int) -> list[dict]:
         r1 = _get_resumen_paso(db, exp_id, 1)
         r2 = _get_resumen_paso(db, exp_id, 2)
         t1_gestion = r1.get("monto_total_gestion_usd")
-        t2_facturado = r2.get("total_facturado_usd")
+        # Paso 2 excluye a propósito los no-productos (intereses, servicios…):
+        # se suman antes de comparar para no dar una alerta falsa.
+        t2_facturado = (r2.get("total_facturado_usd") or 0) + (r2.get("excluido_no_producto_usd") or 0)
         _ratio_check(
             t2_facturado, t1_gestion, 0.05,
             "Paso 2 vs Paso 1: total facturado",

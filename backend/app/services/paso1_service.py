@@ -22,44 +22,126 @@ TIPOS_ND = {"ND", "NOTA DE DEBITO", "NOTA DE DÉBITO", "NDD", "N/D"}
 TIPOS_RM = {"RM", "REMITO", "REMITOS", "REM", "R"}
 
 
-# Patrones de "no producto" — strings que aparecen como articulo en NC/ND/FC
-# pero NO corresponden a un producto vendido. Son ajustes financieros que
-# inflarían los rankings, la tabla de apertura y el cruce con CRM.
-# Universal: cualquier ERP que use estos labels va a ser detectado.
-_PATRONES_NO_PRODUCTO = (
-    "AJUSTE",          # AJUSTE DE PRECIO, AJUSTE POR PRECIO
-    "INTERES",         # INTERES POR FINANCIACION, INTERESES
+# ── Detección de conceptos que NO son productos ──────────────────────────────
+# Líneas de NC/ND/FC que no corresponden a un producto vendido (diferencias de
+# cambio, intereses, ajustes, servicios…). Inflarían los rankings, la tabla de
+# apertura y generarían faltantes falsos en el cruce con CRM.
+#
+# Tres capas, de la más barata a la más general (no depende de cómo escriba
+# cada ERP el concepto):
+#   1. RAÍCES de palabras financieras/contables (no frases exactas de un caso).
+#   2. FORMA del texto: un renglón que cita otro comprobante ("0009-00002501")
+#      o que habla de tipo de cambio ("T/C", "TC") es un ajuste sobre otra
+#      factura, no un producto.
+#   3. IA del Paso 2: al clasificar cada artículo decide también si es un
+#      producto o un concepto. Lo que marca como concepto se guarda por
+#      expediente y el Paso 3 lo usa vía `conceptos_extra`.
+
+# Capa 1 — raíces (se buscan como comienzo de palabra, así "COTIZ" cubre
+# COTIZACION/COTIZACIÓN/COTIZ. y "CAMBIARI" cubre CAMBIARIA/CAMBIARIO).
+# Ojo con palabras que también nombran mercadería (probado contra un
+# distribuidor de ferretería): "LLAVE AJUSTABLE" y "VÁLVULA DE RETENCIÓN" son
+# productos → AJUSTE va como palabra entera y RETENCION/PERCEPCION quedan
+# para la IA (capa 3), que entiende el contexto.
+_RAICES_NO_PRODUCTO = (
+    "AJUSTES?(?![A-Z])",
+    "INTERES",         # INTERES(ES) POR FINANCIACION
     "RECARGO",
-    "REINTEGRO",
-    "FINANCIE",        # gastos financieros, FINANCIERO
-    "DIFERENCIA DE CAMBIO",
-    "BONIFICAC",       # BONIFICACION
-    "COMISION",        # COMISIONES
-    "FLETE",           # FLETE / FLETES (servicio, no producto)
-    "GASTO",           # GASTOS DE ENVIO, GASTOS
+    "REINTEGR",
+    "FINANCI",         # FINANCIACION, FINANCIERO, GASTOS FINANCIEROS
+    "COTIZ",           # DIFERENCIA DE COTIZACIÓN, A COTIZ.
+    "CAMBIARI",        # DIFERENCIA CAMBIARIA
+    "BONIFIC",
+    "COMISION",
+    "FLETE",
+    "GASTO",
     "REDONDEO",
-    "SERVICIO",        # servicios facturados (ej. gestión comercial), no producto
+    "SERVICIO",
+    "HONORARIO",
+    "PUNITORI",        # INTERESES PUNITORIOS
+    "MORA(?![A-Z])",  # MORA como palabra, no MORADO
+    "REFACTUR",
+    "ANULAC",          # ANULACION DE FACTURA
+    "DESCUENTO",
 )
+_RE_RAIZ_NO_PRODUCTO = re.compile(
+    r"(?<![A-Z])(?:" + "|".join(_RAICES_NO_PRODUCTO) + r")"
+)
+# Frases de diferencia de cambio que no se arman con una sola raíz.
+_RE_DIF_CAMBIO = re.compile(
+    r"(?<![A-Z])(?:DIF(?:ERENCIA)?\.?|AJ\.?)\s*(?:DE\s+|X\s+|POR\s+)?"
+    r"(?:CAMBIO|T\.?\s*/?\s*C\.?(?![A-Z])|COT\.?)"
+)
+# Capa 2 — forma: cita a otro comprobante (tipo de comprobante + PV-NÚMERO de
+# 8 dígitos: "FC 0003-00001234", "S/FACT A 0001-00000045", "RCD 0001-00012725",
+# "ND 0003A00000086") o a un tipo de cambio ("A COT. 963,50", "T/C 1050").
+# Exige el tipo de comprobante delante: un código de pieza "0802-12200021"
+# tiene la misma forma numérica y es un producto.
+_RE_CITA_COMPROBANTE = re.compile(
+    r"(?<![A-Z])(?:F(?:AC?T?|V[A-Z]?\d*)|FC|N\s*/?\s*[CD]|RC[A-Z]?|REC|COMP)\.?\s*"
+    r"(?:[ABCEM]\s+)?\d{4,5}\s*[-A-Z]\s*\d{8}(?!\d)"
+)
+_RE_TIPO_CAMBIO = re.compile(r"(?<![A-Z])(?:T\s*/\s*C|COT\.)\s*\$?\s*\d")
 
 
-def es_articulo_no_producto(articulo) -> bool:
-    """
-    Detecta si un texto de artículo corresponde a un ajuste financiero o
-    movimiento contable (no a un producto real). Usado para excluir estas
-    líneas de los análisis por producto (Paso 2 rankings, Paso 3 cruce CRM,
-    Paso 5 informe). Tolerante a None/NaN.
-    """
+def _texto_articulo(articulo) -> str:
     if articulo is None:
-        return False
+        return ""
     try:
         if isinstance(articulo, float) and pd.isna(articulo):
-            return False
+            return ""
     except Exception:
         pass
     a = str(articulo).upper().strip()
-    if not a or a == "NAN":
-        return False
-    return any(p in a for p in _PATRONES_NO_PRODUCTO)
+    return "" if a in ("NAN", "NONE", "NULL") else a
+
+
+def motivo_no_producto(articulo, conceptos_extra=None) -> str:
+    """
+    Devuelve por qué un artículo NO es un producto ('' si es producto):
+    'concepto financiero', 'cita otro comprobante', 'marcado por la IA'.
+    """
+    a = _texto_articulo(articulo)
+    if not a:
+        return ""
+    if conceptos_extra and a in conceptos_extra:
+        return "marcado por la IA"
+    if _RE_RAIZ_NO_PRODUCTO.search(a) or _RE_DIF_CAMBIO.search(a):
+        return "concepto financiero"
+    if _RE_CITA_COMPROBANTE.search(a) or _RE_TIPO_CAMBIO.search(a):
+        return "cita otro comprobante"
+    return ""
+
+
+def es_articulo_no_producto(articulo, conceptos_extra=None) -> bool:
+    """
+    True si el texto del artículo es un ajuste financiero/contable y no un
+    producto. `conceptos_extra`: set de artículos (en MAYÚSCULAS) que la IA
+    del Paso 2 marcó como concepto. Tolerante a None/NaN.
+    """
+    return bool(motivo_no_producto(articulo, conceptos_extra))
+
+
+# Archivo por expediente donde el Paso 2 deja los conceptos detectados por IA.
+CONCEPTOS_IA_ARCHIVO = "conceptos_no_producto.json"
+
+
+def cargar_conceptos_ia(upload_dir: str) -> set:
+    """Lee los artículos que la IA del Paso 2 marcó como no-producto."""
+    import json
+    path = os.path.join(upload_dir, CONCEPTOS_IA_ARCHIVO)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {str(x).upper().strip() for x in json.load(f)}
+    except (OSError, ValueError):
+        return set()
+
+
+def guardar_conceptos_ia(upload_dir: str, conceptos) -> None:
+    import json
+    os.makedirs(upload_dir, exist_ok=True)
+    with open(os.path.join(upload_dir, CONCEPTOS_IA_ARCHIVO), "w", encoding="utf-8") as f:
+        json.dump(sorted({str(x).upper().strip() for x in conceptos}), f, ensure_ascii=False)
 
 
 # Códigos numéricos AFIP/ARCA → tipo estándar

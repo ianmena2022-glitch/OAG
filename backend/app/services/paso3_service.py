@@ -17,6 +17,7 @@ from .paso1_service import (
     normalizar_monto,
     normalizar_numero_comprobante,
     es_articulo_no_producto,
+    cargar_conceptos_ia,
 )
 
 
@@ -256,7 +257,9 @@ def _extraer_marcas_syngenta(df_crm: pd.DataFrame) -> set:
     return marcas - GENERICAS
 
 
-def _filtrar_gestion_por_marcas_crm(df_gestion: pd.DataFrame, marcas: set) -> pd.DataFrame:
+def _filtrar_gestion_por_marcas_crm(df_gestion: pd.DataFrame, marcas: set,
+                                    numeros_crm: set = None,
+                                    conceptos_extra: set = None) -> pd.DataFrame:
     """
     Filtra la gestión al subset Syngenta usando las marcas del CRM como
     referencia. Más preciso que la clasificación con IA porque el CRM ES la
@@ -281,7 +284,12 @@ def _filtrar_gestion_por_marcas_crm(df_gestion: pd.DataFrame, marcas: set) -> pd
     # PERO la fila se conserva (es un NC fiscal real con número) — si su
     # número matchea con un NC del CRM, va a aparecer correctamente como OK
     # o DIFERENCIA y el producto visible viene del CRM.
-    es_no_prod = df["articulo"].apply(es_articulo_no_producto)
+    # Antes de vaciar: ¿la línea venía SIN detalle de producto en el archivo?
+    # (ej. archivos de NC/ND sin columna de artículo). Esas no se pueden juzgar
+    # por producto y se conservan.
+    sin_detalle_original = df["articulo"].fillna("").astype(str).str.strip() \
+        .str.upper().isin(["", "NAN", "NONE", "NULL"])
+    es_no_prod = df["articulo"].apply(lambda a: es_articulo_no_producto(a, conceptos_extra))
     n_no_prod = int(es_no_prod.sum())
     if n_no_prod:
         df.loc[es_no_prod, "articulo"] = ""
@@ -321,8 +329,22 @@ def _filtrar_gestion_por_marcas_crm(df_gestion: pd.DataFrame, marcas: set) -> pd
     except Exception:
         es_nota_interna = pd.Series(False, index=df.index)
 
-    # NC/ND legítimas: tienen artículo Syngenta O no son internas
-    es_nc_nd_legitima = es_nc_nd & ~es_nota_interna
+    # ¿El número del comprobante está en el CRM? (últimos 8 dígitos, igual que el cruce)
+    col_num = "numero" if "numero" in df.columns else "numero_comprobante"
+    if numeros_crm and col_num in df.columns:
+        num8 = df[col_num].astype(str).str.replace(r"\D", "", regex=True).str[-8:].str.zfill(8)
+        en_crm = num8.isin(numeros_crm)
+    else:
+        en_crm = pd.Series(False, index=df.index)
+
+    # NC/ND que entran al cruce aunque su artículo no sea de una marca Syngenta:
+    #   - su número está en el CRM (Syngenta la registró), o
+    #   - vino SIN detalle de producto y no es interna (no se puede saber si es
+    #     Syngenta: si falta en el CRM es un hallazgo honesto).
+    # Quedan AFUERA las de productos de otras marcas (sorgo, trigo…) y las de
+    # ajustes financieros (diferencia de cotización…) que el CRM no tiene: en
+    # GERMINARE y EL GUAYABO eran ~650 "solo en gestión" falsos.
+    es_nc_nd_legitima = es_nc_nd & ~es_nota_interna & (sin_detalle_original | en_crm)
 
     if not marcas:
         return df[es_nc_nd_legitima].copy()
@@ -498,6 +520,8 @@ def ejecutar_paso3(
     """
     # Cargar datos
     df_agro = pd.read_excel(path_agroquimicos_syngenta, dtype=str)
+    # Conceptos (no productos) que la IA del Paso 2 detectó en este expediente.
+    conceptos_ia = cargar_conceptos_ia(os.path.join(settings.UPLOAD_DIR, str(expediente_id)))
 
     # ── Lectura del CRM con FILTRO INLINE (streaming) ───────────────────────
     # El CRM puede tener 200k+ filas (todos los distribuidores). Leer todo
@@ -600,12 +624,17 @@ def ejecutar_paso3(
     marcas_crm = _extraer_marcas_syngenta(df_crm)
     if marcas_crm:
         n_antes = len(df_gestion)
-        df_gestion = _filtrar_gestion_por_marcas_crm(df_gestion, marcas_crm)
+        numeros_crm = set(
+            df_crm["numero_crm"].astype(str).str.replace(r"\D", "", regex=True)
+            .str[-8:].str.zfill(8)
+        ) if "numero_crm" in df_crm.columns else set()
+        df_gestion = _filtrar_gestion_por_marcas_crm(df_gestion, marcas_crm, numeros_crm,
+                                                     conceptos_extra=conceptos_ia)
         print(f"[PASO 3] Filtro gestión por marcas Syngenta del CRM "
               f"({len(marcas_crm)} marcas): {len(df_gestion):,} de {n_antes:,} líneas")
 
     # Cruce
-    conciliacion = _cruzar_crm(df_gestion, df_crm)
+    conciliacion = _cruzar_crm(df_gestion, df_crm, conceptos_extra=conceptos_ia)
 
     # Generar justificaciones con IA SOLO para las verdaderas DIFERENCIAS
     # (matchearon en ambos lados pero los montos no cuadran). Las SOLO_GESTION
@@ -775,7 +804,8 @@ def _preparar_crm(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _cruzar_crm(df_gestion: pd.DataFrame, df_crm: pd.DataFrame) -> List[Dict]:
+def _cruzar_crm(df_gestion: pd.DataFrame, df_crm: pd.DataFrame,
+                conceptos_extra: set = None) -> List[Dict]:
     """
     Cruce gestión vs CRM AGREGADO POR COMPROBANTE.
 
@@ -968,7 +998,7 @@ def _cruzar_crm(df_gestion: pd.DataFrame, df_crm: pd.DataFrame) -> List[Dict]:
             # SOLO_GESTION generamos falsos positivos que confunden al auditor.
             # Detectamos por el nombre del producto (mismo criterio que Paso 2).
             prod_str = str(gr["productos"] or "").strip()
-            if prod_str and es_articulo_no_producto(prod_str):
+            if prod_str and es_articulo_no_producto(prod_str, conceptos_extra):
                 continue  # ignorar — es ajuste interno, no venta Syngenta
             conciliacion.append({
                 "numero_comprobante": str(gr["numero"]),

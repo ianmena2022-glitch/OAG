@@ -11,7 +11,8 @@ from typing import List, Dict, Optional
 
 from ..ai.clasificador import clasificar_productos
 from ..core.config import settings
-from .paso1_service import normalizar_tipo_comprobante, normalizar_monto, es_articulo_no_producto, parse_fechas
+from .paso1_service import (normalizar_tipo_comprobante, normalizar_monto, es_articulo_no_producto,
+                            motivo_no_producto, parse_fechas, guardar_conceptos_ia)
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
          "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -40,9 +41,20 @@ def ejecutar_paso2(
     # de los análisis por producto. NO son productos vendidos — inflan los
     # rankings, la tabla de apertura y el cruce CRM.
     df_completo = df   # para que el muestreo muestre el total real del comprobante
+    excluido_no_producto_usd = 0.0
+    excluidos_detalle = []
     if not df.empty and "articulo" in df.columns:
-        es_no_prod = df["articulo"].apply(es_articulo_no_producto)
+        motivos = df["articulo"].apply(motivo_no_producto)
+        es_no_prod = motivos != ""
         n_no_prod = int(es_no_prod.sum())
+        excluido_no_producto_usd = round(float(df.loc[es_no_prod, "monto_usd"].sum()), 2)
+        if n_no_prod:
+            excluidos_detalle = (
+                df[es_no_prod].assign(motivo=motivos[es_no_prod])
+                .groupby(["articulo", "motivo"])["monto_usd"].sum().round(2)
+                .reset_index().sort_values("monto_usd", key=abs, ascending=False)
+                .to_dict("records")
+            )
         if n_no_prod:
             print(f"[Paso 2] Excluidas {n_no_prod} líneas de ajustes financieros "
                   f"(AJUSTE/INTERES/RECARGO/etc) — no son productos")
@@ -51,17 +63,9 @@ def ejecutar_paso2(
     upload_dir = os.path.join(settings.UPLOAD_DIR, str(expediente_id))
     os.makedirs(upload_dir, exist_ok=True)
 
-    # 1. Ranking clientes
-    ranking_clientes = _ranking_clientes(df)
-
-    # 2. Ranking productos
-    ranking_productos = _ranking_productos(df)
-
-    # 3. Muestreo
-    muestreo = _generar_muestreo(df, ranking_clientes, ranking_productos, clientes_especiales,
-                                 df_totales=df_completo)
-
-    # 4. Clasificación con IA — pasarle aprendizajes previos como contexto
+    # Clasificación con IA ANTES de los rankings: la IA también marca los
+    # renglones que son conceptos (ajustes financieros) aunque ninguna regla
+    # fija los haya reconocido, y se excluyen igual que los de las reglas.
     productos_unicos = df["articulo"].dropna().unique().tolist()
     aprendizajes_texto = ""
     if db is not None:
@@ -75,7 +79,42 @@ def ejecutar_paso2(
             print(f"[Paso 2] Inyectando {len(items)} aprendizajes al clasificador IA")
     clasificaciones = clasificar_productos(productos_unicos, maestro_syngenta,
                                             aprendizajes_texto=aprendizajes_texto)
+
+    # Conceptos detectados por la IA → fuera del análisis por producto.
+    # Se guardan por expediente para que el Paso 3 los reconozca también.
+    conceptos_ia = {c["producto"] for c in clasificaciones if c.get("concepto")}
+    # Red de seguridad: nada que coincida con una marca del maestro Syngenta
+    # se excluye como concepto (perder una venta Syngenta es el peor error).
+    if conceptos_ia and maestro_syngenta:
+        conceptos_ia -= _productos_syngenta_por_marca(list(conceptos_ia), maestro_syngenta, [])
+    excluidos_por_ia = []
+    if conceptos_ia:
+        es_concepto = df["articulo"].isin(conceptos_ia)
+        excluidos_por_ia = (
+            df[es_concepto].groupby("articulo")["monto_usd"].sum().round(2)
+            .sort_values(key=abs, ascending=False)
+            .reset_index()
+            .to_dict("records")
+        )
+        excluido_no_producto_usd = round(
+            excluido_no_producto_usd + float(df.loc[es_concepto, "monto_usd"].sum()), 2)
+        print(f"[Paso 2] La IA marcó {len(conceptos_ia)} artículos como conceptos "
+              f"(no productos): {int(es_concepto.sum())} líneas excluidas")
+        df = df[~es_concepto].copy()
+        clasificaciones = [c for c in clasificaciones if c["producto"] not in conceptos_ia]
+        productos_unicos = [p for p in productos_unicos if p not in conceptos_ia]
+    guardar_conceptos_ia(upload_dir, conceptos_ia)
     clasificacion_map = {c["producto"]: c for c in clasificaciones}
+
+    # 1. Ranking clientes
+    ranking_clientes = _ranking_clientes(df)
+
+    # 2. Ranking productos
+    ranking_productos = _ranking_productos(df)
+
+    # 3. Muestreo
+    muestreo = _generar_muestreo(df, ranking_clientes, ranking_productos, clientes_especiales,
+                                 df_totales=df_completo)
 
     # 6. Filtros
     #
@@ -128,6 +167,15 @@ def ejecutar_paso2(
 
     totales = {
         "total_facturado_usd": round(df["monto_usd"].sum(), 2),
+        # Intereses, diferencias de cambio, servicios, etc. (no son productos).
+        # Paso 2 + esto = total de gestión del Paso 1.
+        "excluido_no_producto_usd": excluido_no_producto_usd,
+        # Qué se excluyó y por qué, para que el auditor lo pueda revisar
+        # (las reglas y la IA pueden equivocarse: tiene que estar a la vista).
+        "excluidos_no_producto": excluidos_detalle + [
+            {"articulo": e["articulo"], "monto_usd": e["monto_usd"], "motivo": "marcado por la IA"}
+            for e in excluidos_por_ia
+        ],
         "total_agro_usd": round(df_agro["monto_usd"].sum(), 2),
         "total_syngenta_usd": round(df_syngenta["monto_usd"].sum(), 2),
         "cant_productos": len(productos_unicos),
