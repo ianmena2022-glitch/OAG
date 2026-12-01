@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, DateTime, Enum, ForeignKey, JSON, Date, Float, Boolean, Table
+from sqlalchemy import Column, Integer, String, Text, DateTime, Enum, ForeignKey, JSON, Date, Float, Boolean, Table
 from sqlalchemy.orm import relationship
 from ..core.database import Base
 
@@ -234,3 +234,21 @@ class AnotacionConciliacion(Base):
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ChatMensaje(Base):
+    """
+    Conversación del auditor con la IA sobre el análisis de un paso
+    (por ahora, el análisis de diferencias del Paso 1). Se guarda por
+    expediente para que cualquier colaborador pueda retomarla.
+    """
+    __tablename__ = "chat_mensajes"
+
+    id            = Column(Integer, primary_key=True, index=True)
+    expediente_id = Column(Integer, ForeignKey("expedientes.id", ondelete="CASCADE"),
+                           nullable=False, index=True)
+    paso          = Column(Integer, nullable=False, default=1)
+    rol           = Column(String(20), nullable=False)       # "user" | "assistant"
+    contenido     = Column(Text, nullable=False)
+    user_id       = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at    = Column(DateTime, default=datetime.utcnow, nullable=False)

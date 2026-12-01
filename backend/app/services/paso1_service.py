@@ -967,10 +967,12 @@ def ejecutar_paso1(
     from ..ai.validator import validar_paso, combinar_validacion
     from ..ai.hipotesis import evidencia_paso1, generar_analisis_paso1, hay_algo_que_explicar
     analisis = None
+    evidencia = None
     if hay_algo_que_explicar(resumen):
         try:
             evidencia = evidencia_paso1(conciliacion, resumen,
-                                        path_normalizada if all_registros_gestion else None)
+                                        path_normalizada if all_registros_gestion else None,
+                                        parser_diagnostico=parser_diagnostico)
             analisis = generar_analisis_paso1(evidencia, contexto or {})
             validacion_ia = {"alertas": analisis.get("alertas", [])}
         except Exception as e:
@@ -991,6 +993,7 @@ def ejecutar_paso1(
         "parser_diagnostico": parser_diagnostico,
         "validacion": validacion,
         "analisis": analisis,
+        "evidencia_ia": evidencia,   # contexto del chat con la IA
     }
 
 

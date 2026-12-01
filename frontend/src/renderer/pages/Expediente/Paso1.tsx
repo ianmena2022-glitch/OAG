@@ -361,6 +361,7 @@ export default function Paso1({ expediente }: Props) {
           />
 
           <HipotesisPanel
+            expId={expediente.id}
             datos={resultado.hipotesis}
             hayDiferencias={['solo_arca', 'solo_gestion', 'pv_no_electronico', 'con_diferencia', 'interno']
               .some((k) => (resultado.resumen?.[k] ?? 0) > 0)}

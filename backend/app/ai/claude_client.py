@@ -115,15 +115,28 @@ def _create_via_cli(model: str, system: str, user_message: str, effort: str):
     )
 
 
-def _create(model: str, system: str, user_message: str, max_tokens: int, effort: str):
+def _transcripcion(mensajes: list) -> str:
+    """Conversación como un solo texto (la CLI recibe un único mensaje)."""
+    partes = []
+    for m in mensajes[:-1]:
+        quien = "AUDITOR" if m["role"] == "user" else "VOS (respuesta anterior)"
+        partes.append(f"[{quien}]\n{m['content']}")
+    previo = ("CONVERSACIÓN HASTA AHORA:\n\n" + "\n\n".join(partes) + "\n\n") if partes else ""
+    return previo + "MENSAJE ACTUAL DEL AUDITOR:\n" + mensajes[-1]["content"]
+
+
+def _create(model: str, system: str, user_message, max_tokens: int, effort: str):
+    """user_message: texto, o lista de mensajes {role, content} (conversación)."""
+    mensajes = (user_message if isinstance(user_message, list)
+                else [{"role": "user", "content": user_message}])
     if _usar_claude_cli():
-        return _create_via_cli(model, system, user_message, effort)
+        return _create_via_cli(model, system, _transcripcion(mensajes), effort)
     client = get_client()
     response = client.messages.create(
         model=model,
         max_tokens=max_tokens,
         system=system,
-        messages=[{"role": "user", "content": user_message}],
+        messages=mensajes,
         output_config={"effort": effort},
         extra_headers={"anthropic-beta": _FALLBACK_BETA},
         extra_body={"fallbacks": "default"},
@@ -150,6 +163,16 @@ def chat(
     """
     response = _create(model or settings.CLAUDE_MODEL, system, user_message,
                        max_tokens, effort)
+    return _texto(response)
+
+
+def chat_conversacion(system: str, mensajes: list, max_tokens: int = 8000,
+                      effort: str = "medium") -> str:
+    """
+    Conversación de varios turnos con el modelo principal (chat del auditor).
+    mensajes: [{"role": "user"|"assistant", "content": str}, ...], termina en user.
+    """
+    response = _create(settings.CLAUDE_MODEL, system, mensajes, max_tokens, effort)
     return _texto(response)
 
 

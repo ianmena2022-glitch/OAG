@@ -144,6 +144,14 @@ def _safe_validar(db, exp_id: int, paso: int, build_validacion):
         return {"ok": True, "severidad": "info", "alertas": []}
 
 
+def _parser_diag_paso1(db: Session, exp_id: int) -> list:
+    """Diagnóstico del parser guardado del Paso 1 (qué columna de monto se usó, etc.)."""
+    r = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id,
+                                       ResultadoPaso.paso == 1,
+                                       ResultadoPaso.subtipo == "parser_diagnostico").first()
+    return ((r.datos or {}).get("items") or []) if r else []
+
+
 def _generar_hipotesis_paso1(db: Session, exp, conciliacion: list, resumen: dict,
                              path_bajada: Optional[str]) -> Optional[dict]:
     """
@@ -156,7 +164,9 @@ def _generar_hipotesis_paso1(db: Session, exp, conciliacion: list, resumen: dict
         return None
     t0 = time.time()
     try:
-        evidencia = evidencia_paso1(conciliacion, resumen, path_bajada)
+        evidencia = evidencia_paso1(conciliacion, resumen, path_bajada,
+                                    parser_diagnostico=_parser_diag_paso1(db, exp.id))
+        _save_resultado(db, exp.id, 1, "evidencia_ia", datos=evidencia)
         datos = generar_analisis_paso1(evidencia, {
             "nombre_distribuidor": exp.nombre_distribuidor,
             "anio_analisis": exp.anio_analisis,
@@ -338,6 +348,7 @@ def ejecutar_paso1(
     if hipotesis and "error" not in hipotesis:
         hipotesis["generado"] = datetime.utcnow().isoformat()
     _save_resultado(db, exp_id, 1, "hipotesis", datos=hipotesis)
+    _save_resultado(db, exp_id, 1, "evidencia_ia", datos=resultado.get("evidencia_ia"))
 
     return {
         "hipotesis": hipotesis,
@@ -424,6 +435,7 @@ def resultado_paso1(
         raise HTTPException(404, "Paso 1 no ejecutado aún")
 
     datos = {r.subtipo: r.datos for r in res}
+    datos.pop("evidencia_ia", None)   # solo la usa el chat; no viajar al front
 
     # Mergear anotaciones manuales en la conciliación
     anotaciones = db.query(AnotacionConciliacion).filter(
@@ -485,6 +497,91 @@ def regenerar_hipotesis_paso1(
     datos = _generar_hipotesis_paso1(db, exp, conciliacion, resumen,
                                      bajada.archivo_path if bajada else None)
     return {"hipotesis": datos}
+
+
+# ── Chat del auditor con la IA sobre el análisis del Paso 1 ───────────────────
+
+class ChatPayload(BaseModel):
+    mensaje: str
+
+
+def _chat_json(m) -> dict:
+    return {"id": m.id, "rol": m.rol, "contenido": m.contenido,
+            "created_at": m.created_at.isoformat() if m.created_at else None}
+
+
+@router.get("/1/chat")
+def listar_chat_paso1(exp_id: int, db: Session = Depends(get_db),
+                      current_user: User = Depends(get_current_user)):
+    from ...models.expediente import ChatMensaje
+    _get_exp(exp_id, db, current_user)
+    msgs = db.query(ChatMensaje).filter(ChatMensaje.expediente_id == exp_id,
+                                        ChatMensaje.paso == 1).order_by(ChatMensaje.id).all()
+    return [_chat_json(m) for m in msgs]
+
+
+@router.post("/1/chat")
+def enviar_chat_paso1(exp_id: int, payload: ChatPayload, db: Session = Depends(get_db),
+                      current_user: User = Depends(get_current_user)):
+    """El auditor le pregunta a la IA con todo el contexto del análisis del Paso 1."""
+    from ...models.expediente import ChatMensaje
+    from ...ai.hipotesis import (armar_contexto_chat, comprobantes_mencionados,
+                                 datos_de_comprobantes, evidencia_paso1, responder_chat)
+    exp = _get_exp(exp_id, db, current_user)
+    pregunta = (payload.mensaje or "").strip()
+    if not pregunta:
+        raise HTTPException(400, "El mensaje está vacío")
+    res = {r.subtipo: r for r in db.query(ResultadoPaso).filter(
+        ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1).all()}
+    if "conciliacion" not in res:
+        raise HTTPException(404, "Paso 1 no ejecutado aún")
+    conciliacion = res["conciliacion"].datos or []
+    resumen = (res["resumen"].datos if res.get("resumen") else {}) or {}
+    bajada = res["bajada_normalizada"].archivo_path if res.get("bajada_normalizada") else None
+    evidencia = res["evidencia_ia"].datos if res.get("evidencia_ia") else None
+    if not evidencia:
+        evidencia = evidencia_paso1(conciliacion, resumen, bajada,
+                                    parser_diagnostico=_parser_diag_paso1(db, exp_id))
+        _save_resultado(db, exp_id, 1, "evidencia_ia", datos=evidencia)
+    if "bases_de_los_montos" not in evidencia:   # evidencias guardadas antes del cambio
+        from ...ai.hipotesis import bases_de_los_montos
+        evidencia = {"bases_de_los_montos": bases_de_los_montos(_parser_diag_paso1(db, exp_id)),
+                     **evidencia}
+    analisis = res["hipotesis"].datos if res.get("hipotesis") else None
+
+    historial =[{"role": m.rol, "content": m.contenido} for m in
+                 db.query(ChatMensaje).filter(ChatMensaje.expediente_id == exp_id,
+                                              ChatMensaje.paso == 1).order_by(ChatMensaje.id).all()]
+    contexto = armar_contexto_chat(
+        {"distribuidor": exp.nombre_distribuidor, "cuit": exp.cuit_distribuidor,
+         "anio": exp.anio_analisis}, resumen, evidencia, analisis)
+    adjuntos = datos_de_comprobantes(comprobantes_mencionados(pregunta), conciliacion, bajada)
+    t0 = time.time()
+    try:
+        respuesta = responder_chat(contexto, historial, pregunta, adjuntos)
+    except Exception as e:
+        raise HTTPException(503, f"La IA no está disponible ahora ({type(e).__name__}). "
+                                 f"Probá de nuevo en unos minutos.")
+    m_user = ChatMensaje(expediente_id=exp_id, paso=1, rol="user", contenido=pregunta,
+                         user_id=current_user.id)
+    m_ia = ChatMensaje(expediente_id=exp_id, paso=1, rol="assistant", contenido=respuesta)
+    db.add_all([m_user, m_ia])
+    db.commit()
+    _log(db, expediente_id=exp_id, user_id=current_user.id, paso=1, evento="chat_ia",
+         mensaje=f"Pregunta al análisis IA ({len(adjuntos)} comprobante(s) adjuntos)",
+         duracion_ms=int((time.time() - t0) * 1000))
+    return {"usuario": _chat_json(m_user), "respuesta": _chat_json(m_ia)}
+
+
+@router.delete("/1/chat")
+def borrar_chat_paso1(exp_id: int, db: Session = Depends(get_db),
+                      current_user: User = Depends(get_current_user)):
+    from ...models.expediente import ChatMensaje
+    _get_exp(exp_id, db, current_user)
+    db.query(ChatMensaje).filter(ChatMensaje.expediente_id == exp_id,
+                                 ChatMensaje.paso == 1).delete()
+    db.commit()
+    return {"ok": True}
 
 
 # ── Schema y endpoint de anotaciones ──────────────────────────────────────────

@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
-import { Lightbulb, Loader, RefreshCw, ChevronDown, ChevronRight, HelpCircle } from 'lucide-react'
+import { Lightbulb, Loader, RefreshCw, ChevronDown, ChevronRight, HelpCircle, MessageSquare } from 'lucide-react'
 import { cn, formatUSD } from '../lib/utils'
+import ChatAnalisis from './ChatAnalisis'
 
 /**
  * Análisis de diferencias con IA (una sola llamada en el Paso 1):
@@ -45,15 +46,17 @@ const ESTADO: Record<string, { label: string; clase: string }> = {
 }
 
 interface Props {
+  expId: number
   datos?: AnalisisDatos | null
   hayDiferencias: boolean
   onGenerar: () => void
   generando: boolean
 }
 
-export default function HipotesisPanel({ datos, hayDiferencias, onGenerar, generando }: Props) {
+export default function HipotesisPanel({ expId, datos, hayDiferencias, onGenerar, generando }: Props) {
   const [abiertas, setAbiertas] = useState<Record<number, boolean>>({ 0: true })
   const [verRazon, setVerRazon] = useState<Record<number, boolean>>({})
+  const [chat, setChat] = useState<{ abierto: boolean; pregunta?: string }>({ abierto: false })
   if (!hayDiferencias && !datos) return null
 
   const lista = datos?.hipotesis || []
@@ -80,6 +83,17 @@ export default function HipotesisPanel({ datos, hayDiferencias, onGenerar, gener
             </p>
           </div>
         </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+        {datos && !datos.error && (
+          <button
+            type="button"
+            onClick={() => setChat({ abierto: true })}
+            className="btn-primary text-xs flex items-center gap-1.5"
+            title="Abrir un chat con la IA que hizo el análisis"
+          >
+            <MessageSquare size={12} /> Preguntarle a la IA
+          </button>
+        )}
         <button
           type="button"
           onClick={onGenerar}
@@ -90,6 +104,7 @@ export default function HipotesisPanel({ datos, hayDiferencias, onGenerar, gener
           {generando ? <Loader size={12} className="animate-spin" /> : <RefreshCw size={12} />}
           {generando ? 'Analizando...' : datos && !datos.error ? 'Regenerar' : 'Analizar'}
         </button>
+        </div>
       </div>
 
       {datos?.error && <p className="text-xs text-amber-800 mt-3">{datos.error}</p>}
@@ -176,6 +191,16 @@ export default function HipotesisPanel({ datos, hayDiferencias, onGenerar, gener
                     {h.como_verificar && (
                       <p className="text-indigo-900"><strong>Cómo verificarlo:</strong> {h.como_verificar}</p>
                     )}
+                    <button
+                      type="button"
+                      className="text-[11px] text-indigo-600 hover:underline mr-3"
+                      onClick={() => setChat({
+                        abierto: true,
+                        pregunta: `Sobre la hipótesis "${h.titulo}": `,
+                      })}
+                    >
+                      Preguntar sobre esto
+                    </button>
                     {h.fundamentos && (
                       <div>
                         <button
@@ -210,6 +235,13 @@ export default function HipotesisPanel({ datos, hayDiferencias, onGenerar, gener
           </div>
         </div>
       )}
+
+      <ChatAnalisis
+        expId={expId}
+        abierto={chat.abierto}
+        preguntaInicial={chat.pregunta}
+        onCerrar={() => setChat({ abierto: false })}
+      />
     </div>
   )
 }

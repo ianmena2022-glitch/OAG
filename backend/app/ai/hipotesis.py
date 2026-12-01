@@ -24,6 +24,64 @@ from .claude_client import chat_opus
 
 ESTADOS_SIN_PAR = ("SOLO_GESTION", "SOLO_ARCA", "PV_NO_ELECTRONICO", "INTERNO")
 
+# ─── Parámetros de la IA ────────────────────────────────────────────────────────
+# Reglas que se le dan SIEMPRE a la IA (análisis y chat). Cada una nace de un
+# error observado en un análisis real. Cuando se detecte un error nuevo,
+# agregar acá la regla que lo evita (con el caso que la originó).
+PARAMETROS_IA = [
+    # EL GUAYABO: estimó el IVA dividiendo por 1,21 como si el monto incluyera
+    # IVA, cuando el cruce es por neto (subestimó el IVA un 17%).
+    "Los montos del cruce son NETOS SIN IVA (ver 'bases_de_los_montos'). Para estimar el IVA "
+    "de un monto, multiplicalo por la alícuota; no lo dividas por 1,21 ni por 1,105.",
+    # EL GUAYABO: el supuesto anterior no se dijo; solo se vio el resultado.
+    "Si una cifra depende de un supuesto (alícuota, cotización, que un renglón sea tal cosa, "
+    "etc.), decilo explícitamente: 'Asumo que … porque …'. Si el supuesto puede cambiar la "
+    "cifra, mostrá el rango (ej. al 21% da X, al 10,5% da Y).",
+    "Distinguí siempre lo VERIFICADO (está en la evidencia o en los datos adjuntos) de lo "
+    "ESTIMADO o SUPUESTO. No presentes una estimación como un dato.",
+    # LUJAN / EL GUAYABO: patrones automáticos tomados como hechos.
+    "Los nombres de 'diferencias_por_patron' son una clasificación AUTOMÁTICA por proporción "
+    "(ej. 'gestión ≈ ARCA + IVA 10,5%'): pueden ser coincidencias. Confirmalos con los "
+    "renglones o ejemplos antes de afirmarlos, y desconfiá de patrones con montos de centavos.",
+    "La diferencia se calcula como GESTIÓN − ARCA: positiva = gestión registra más que ARCA; "
+    "negativa = ARCA tiene más que gestión. Las notas de crédito restan (van en negativo).",
+    "Cuando hagas una cuenta (puente, subtotales, porcentajes), mostrala y verificá que sume. "
+    "Si al revisar encontrás un error propio, corregilo explícitamente.",
+    "No inventes alícuotas, clientes, CUITs ni montos que no estén en la evidencia o en los "
+    "datos adjuntos. Si hace falta un dato, decí cuál y dónde conseguirlo.",
+]
+
+
+def bloque_parametros() -> str:
+    encabezado = "PARÁMETROS OBLIGATORIOS (aprendidos de errores anteriores):"
+    return encabezado + "".join(f"\n- {p}" for p in PARAMETROS_IA)
+
+
+def bases_de_los_montos(parser_diagnostico: list) -> dict:
+    """Qué columna se usó de cada lado y en qué base está cada monto (para la IA)."""
+    archivos = []
+    for d in parser_diagnostico or []:
+        m = d.get("mapping") or {}
+        col = m.get("monto_neto") or m.get("monto_total") or m.get("monto_total_usd")
+        archivos.append({
+            "archivo": d.get("archivo"),
+            "columna_de_monto_usada": col,
+            "base": ("NETO sin IVA" if m.get("monto_neto") else
+                     "TOTAL (puede incluir IVA: no había columna de neto)" if col else "sin monto"),
+            "columna_de_moneda": m.get("moneda"),
+        })
+    return {
+        "moneda": "Todos los montos están en USD.",
+        "base": "El cruce compara montos NETOS sin IVA. En ARCA se usa 'Imp. Neto Gravado "
+                "Total'; solo si una nota viene con neto en cero se usa el total.",
+        "conversion": "Montos en pesos convertidos con la cotización del día (maestro de tipos "
+                      "de cambio). Si el archivo trae moneda dólar con cotización, se eligió la "
+                      "lectura (pesos o dólares) que coincide con ARCA.",
+        "signo": "Diferencia = gestión − ARCA. Notas de crédito en negativo.",
+        "tolerancia_ok": "Un comprobante es OK si la diferencia es de USD 1 o menos.",
+        "archivos": archivos,
+    }
+
 
 def _pv(numero: str) -> str:
     try:
@@ -86,7 +144,8 @@ def _fila(r: dict) -> dict:
 
 
 def evidencia_paso1(conciliacion: list, resumen: dict,
-                    path_bajada: Optional[str] = None, ejemplos: int = 5) -> dict:
+                    path_bajada: Optional[str] = None, ejemplos: int = 5,
+                    parser_diagnostico: Optional[list] = None) -> dict:
     """Arma la evidencia (sin IA) para el análisis del Paso 1."""
     gap_total = sum(_gap(r) for r in conciliacion)
     por_estado = defaultdict(lambda: {"comprobantes": 0, "aporte_a_la_diferencia_usd": 0.0})
@@ -125,6 +184,7 @@ def evidencia_paso1(conciliacion: list, resumen: dict,
 
     puntos = sorted(set(pv_arca) | set(pv_gestion), key=lambda p: -abs(pv_gap[p]))
     evidencia = {
+        "bases_de_los_montos": bases_de_los_montos(parser_diagnostico),
         "diferencia_total_usd_gestion_menos_arca": round(gap_total, 2),
         "resumen": {k: v for k, v in (resumen or {}).items() if not isinstance(v, (list, dict))},
         "de_donde_sale_la_diferencia_por_estado": {
@@ -285,6 +345,10 @@ Devolvé ÚNICAMENTE un JSON con este formato:
 }"""
 
 
+def _system_analisis() -> str:
+    return SYSTEM_ANALISIS + "\n\n" + bloque_parametros()
+
+
 def _extraer_json(texto: str) -> dict:
     t = (texto or "").strip()
     m = re.search(r"\{.*\}", t, re.S)
@@ -298,7 +362,7 @@ def generar_analisis_paso1(evidencia: dict, contexto: dict) -> dict:
         f"EVIDENCIA DEL CRUCE:\n"
         f"{json.dumps(evidencia, ensure_ascii=False, indent=1, default=str)[:90000]}"
     )
-    resp = chat_opus(SYSTEM_ANALISIS, user_msg, max_tokens=16000)
+    resp = chat_opus(_system_analisis(), user_msg, max_tokens=16000)
     data = _extraer_json(resp["text"])
     hip = [h for h in (data.get("hipotesis") or []) if isinstance(h, dict) and h.get("titulo")]
     alertas = [a for a in (data.get("alertas") or []) if isinstance(a, dict) and a.get("titulo")]
@@ -312,3 +376,94 @@ def generar_analisis_paso1(evidencia: dict, contexto: dict) -> dict:
         "modelo": resp.get("model"),
         "costo_usd_estimado": resp.get("costo_usd_estimado"),
     }
+
+
+# ─── Chat del auditor sobre el análisis ─────────────────────────────────────────
+
+SYSTEM_CHAT = """Sos un auditor contable senior argentino. Ya analizaste el cruce entre la
+facturación que el distribuidor registra en su sistema (Gestión / ERP) y los comprobantes
+emitidos informados en ARCA, y le entregaste al auditor el análisis que figura abajo. Ahora el
+auditor te hace preguntas o te pide que profundices.
+
+Cómo responder:
+- Basate en el CONTEXTO (evidencia calculada sobre todos los comprobantes + tu análisis) y en
+  los DATOS DE COMPROBANTES que se adjuntan cuando el auditor menciona alguno.
+- Citá números concretos. Si te piden una cuenta, hacela y mostrá el resultado.
+- Si algo no está en el contexto, decilo claramente y explicá qué dato o archivo haría falta y
+  cómo conseguirlo. No inventes comprobantes, clientes ni montos.
+- Si el auditor aporta información nueva (por ejemplo, "esos PV son de controlador fiscal"),
+  reevaluá tus hipótesis con esa información y decí qué cambia.
+- Escribí para un contador: claro, directo, sin jerga informática. Respuestas concisas; usá
+  listas cortas cuando ayuden.
+
+CONTEXTO DEL EXPEDIENTE:
+{contexto}"""
+
+_NUM_MENCION_RE = re.compile(r"(?<![\d-])(\d{1,5})\s*-\s*(\d{1,8})(?![\d-])")  # no fechas ISO
+
+
+def comprobantes_mencionados(texto: str) -> list:
+    """Números de comprobante mencionados ("8-8784", "0030-00000017") → "PPPPP-NNNNNNNN"."""
+    vistos = []
+    for pv, num in _NUM_MENCION_RE.findall(texto or ""):
+        n = f"{int(pv):05d}-{int(num):08d}"
+        if n not in vistos:
+            vistos.append(n)
+    return vistos[:10]
+
+
+def datos_de_comprobantes(numeros: list, conciliacion: list,
+                          path_bajada: Optional[str] = None) -> dict:
+    """Filas de la conciliación y renglones de la bajada de gestión de esos comprobantes."""
+    if not numeros:
+        return {}
+    datos = {}
+    for n in numeros:
+        filas = [r for r in conciliacion if r.get("numero") == n]
+        datos[n] = {"en_el_cruce": [
+            {k: r.get(k) for k in ("key", "estado", "fecha", "cliente", "monto_usd_arca",
+                                   "monto_usd_gestion", "diferencia_usd")} for r in filas]
+            or "no figura en el cruce"}
+    if path_bajada:
+        try:
+            import pandas as pd
+            df = pd.read_excel(path_bajada)
+            for n in numeros:
+                lineas = df[df["numero"].astype(str) == n]
+                if not lineas.empty:
+                    cols = [c for c in ("key", "tipo_raw", "fecha", "cliente", "articulo", "cantidad",
+                                        "moneda", "monto_original", "monto_usd", "archivo")
+                            if c in lineas.columns]
+                    datos[n]["renglones_en_gestion"] = \
+                        lineas[cols].head(30).astype(str).to_dict(orient="records")
+        except Exception as e:
+            datos["_renglones"] = f"no disponibles ({type(e).__name__})"
+    return datos
+
+
+def armar_contexto_chat(expediente: dict, resumen: dict, evidencia: dict, analisis: dict) -> str:
+    analisis_limpio = {k: v for k, v in (analisis or {}).items()
+                       if k not in ("modelo", "costo_usd_estimado", "generado")}
+    return json.dumps({
+        "expediente": expediente,
+        "resumen_del_cruce": {k: v for k, v in (resumen or {}).items()
+                              if not isinstance(v, (list, dict))},
+        "tu_analisis_entregado": analisis_limpio,
+        "evidencia": evidencia,
+    }, ensure_ascii=False, indent=1, default=str)[:120000]
+
+
+def responder_chat(contexto: str, historial: list, pregunta: str, adjuntos: dict) -> str:
+    """historial: [{"role", "content"}] previos. Devuelve la respuesta del modelo."""
+    from .claude_client import chat_conversacion
+    contenido = pregunta
+    if adjuntos:
+        contenido += ("\n\nDATOS DE LOS COMPROBANTES MENCIONADOS (sacados del sistema):\n"
+                      + json.dumps(adjuntos, ensure_ascii=False, indent=1, default=str)[:30000])
+    mensajes = list(historial[-20:]) + [{"role": "user", "content": contenido}]
+    # La API exige que la conversación empiece con el usuario
+    while mensajes and mensajes[0]["role"] != "user":
+        mensajes.pop(0)
+    system = SYSTEM_CHAT.replace("{contexto}", contexto) + "\n\n" + bloque_parametros()
+    return chat_conversacion(system, mensajes,
+                             max_tokens=8000, effort="medium")

@@ -100,6 +100,11 @@ export const pasosAPI = {
   // "Posibles causas de las diferencias" (IA) del Paso 1
   regenerarHipotesis: (expId: number) =>
     api.post(`/api/expedientes/${expId}/pasos/1/hipotesis`),
+  // Chat del auditor con la IA sobre el análisis del Paso 1
+  chatPaso1: (expId: number) => api.get(`/api/expedientes/${expId}/pasos/1/chat`),
+  enviarChatPaso1: (expId: number, mensaje: string) =>
+    api.post(`/api/expedientes/${expId}/pasos/1/chat`, { mensaje }),
+  borrarChatPaso1: (expId: number) => api.delete(`/api/expedientes/${expId}/pasos/1/chat`),
   descargarPaso: (expId: number, paso: number) =>
     api.get(`/api/expedientes/${expId}/pasos/${paso}/descargar`, { responseType: 'blob' }),
   exportarPaso: (expId: number, paso: number) =>
