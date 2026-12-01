@@ -276,3 +276,34 @@ def pasos_desactualizados(db: Session, exp_id: int, pasos_completados: list) -> 
             if calc and calc.created_at and calc.created_at < ult.created_at:
                 avisos.setdefault(p, set()).add(c["titulo"])
     return [{"paso": p, "por": sorted(t)} for p, t in sorted(avisos.items())]
+
+
+def sincronizar_ediciones() -> None:
+    """Al arrancar el servidor: vuelve a aplicar las ediciones vigentes con las
+    reglas actuales (estado, diferencias, totales) y guarda si algo cambió.
+    Así una regla nueva o corregida llega sola a lo que ya estaba editado."""
+    from ..core.database import SessionLocal
+    db = SessionLocal()
+    try:
+        pares = {(e.expediente_id, e.tabla) for e in
+                 db.query(EdicionTabla.expediente_id, EdicionTabla.tabla)
+                 .filter(EdicionTabla.activa == True).distinct()}  # noqa: E712
+        cambiados = 0
+        for exp_id, tabla in pares:
+            if tabla not in TABLAS:
+                continue
+            r = _get_resultado(db, exp_id, tabla)
+            if not r or r.datos is None:
+                continue
+            nuevo = reaplicar(db, exp_id, TABLAS[tabla]["paso"], TABLAS[tabla]["subtipo"], r.datos)
+            if nuevo != r.datos:
+                r.datos = nuevo
+                cambiados += 1
+        db.commit()
+        if cambiados:
+            print(f"[tablas] {cambiados} tablas editadas actualizadas con las reglas vigentes")
+    except Exception as e:
+        db.rollback()
+        print(f"[tablas] sincronización de ediciones falló: {e}")
+    finally:
+        db.close()

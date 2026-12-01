@@ -72,6 +72,8 @@ _ensure_columnas_crm()
 
 from .services.crm_service import sincronizar_distribuidores  # noqa: E402
 sincronizar_distribuidores()
+from .services.tablas_service import sincronizar_ediciones  # noqa: E402
+sincronizar_ediciones()
 
 # Crear directorio de uploads
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
