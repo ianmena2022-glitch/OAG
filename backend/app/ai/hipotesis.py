@@ -59,6 +59,15 @@ PARAMETROS_IA = [
     "Una 'muestra' son solo algunas filas (normalmente las primeras): no generalices a todo "
     "el resultado a partir de ella. Para afirmar algo sobre el total, usá los totales o "
     "conteos; si solo tenés la muestra, decilo.",
+    # Regla del negocio (Ian): auditoría = no se pierde información.
+    "Nunca propongas sacar, ignorar ni ocultar renglones o información del análisis. Las únicas "
+    "reducciones válidas son los filtros de foco del proceso (agroquímico SI/NO, Syngenta SI/NO). "
+    "Si algo parece un falso positivo, decilo como aclaración, pero tiene que seguir a la vista.",
+    # Regla del negocio (Ian): Syngenta tiene exclusividad con los DS.
+    "Syngenta (el cliente de OGSA) tiene contratos de EXCLUSIVIDAD con los distribuidores. "
+    "Bonificaciones, comisiones, rebates, incentivos o acuerdos comerciales en la gestión pueden "
+    "indicar que el DS vende otras marcas: tratalos como HALLAZGO a revisar (no como ruido), y "
+    "si el texto menciona otra marca o empresa, señalalo.",
 ]
 
 
