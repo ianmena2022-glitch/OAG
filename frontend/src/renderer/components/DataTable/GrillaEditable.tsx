@@ -3,6 +3,8 @@ import { X, Save, Loader, Search, RotateCcw } from 'lucide-react'
 import { cn, formatUSD, formatNumber } from '../../lib/utils'
 import { esColumnaEditable, parsearNumero } from '../../lib/tablas'
 import type { Column } from './index'
+import FiltroColumna from './FiltroColumna'
+import { Filtros, Orden, filtroActivo, indicesFiltrados, ordenar } from '../../lib/filtros'
 
 const ALTO_FILA = 28
 const ANCHO_NUM = 52
@@ -49,12 +51,17 @@ export default function GrillaEditable({ titulo, tabla, columns, data, claves, e
   const cuerpo = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
 
+  const [filtros, setFiltros] = useState<Filtros>({})
+  const [orden, setOrden] = useState<Orden>(null)
+  const numericas = useMemo(() => new Set(cols.filter(esNumerica).map((c) => String(c.key))), [cols])
+  const nFiltros = Object.values(filtros).filter(filtroActivo).length
   const idxVisibles = useMemo(() => {
     const q = buscar.trim().toLowerCase()
-    const todos = data.map((_, i) => i)
-    if (!q) return todos
-    return todos.filter((i) => cols.some((c) => String(data[i][c.key as string] ?? '').toLowerCase().includes(q)))
-  }, [data, cols, buscar])
+    let idx = indicesFiltrados(data, filtros, numericas)
+    if (q) idx = idx.filter((i) => cols.some((c) => String(data[i][c.key as string] ?? '').toLowerCase().includes(q)))
+    return ordenar(idx, data, orden)
+  }, [data, cols, buscar, filtros, orden, numericas])
+  const formatoCol = (c: Column<any>) => (esNumerica(c) ? (v: any) => mostrar(c, v) : undefined)
 
   useEffect(() => {
     const medir = () => setAlto(cuerpo.current?.clientHeight || 600)
@@ -213,10 +220,20 @@ export default function GrillaEditable({ titulo, tabla, columns, data, claves, e
         className="flex-1 overflow-auto outline-none relative text-xs">
         <div style={{ width: anchoTotal }} className="sticky top-0 z-20 flex bg-oag-dark text-white font-semibold">
           <div style={{ width: ANCHO_NUM }} className="px-1 py-1.5 border-r border-white/20 text-center">#</div>
-          {cols.map((c, j) => (
-            <div key={String(c.key)} style={{ width: anchos[j] }}
-              className={cn('px-2 py-1.5 border-r border-white/20 truncate', !editable(j) && 'opacity-70')}>{c.label}</div>
-          ))}
+          {cols.map((c, j) => {
+            const k = String(c.key)
+            return (
+              <div key={k} style={{ width: anchos[j] }}
+                className="px-2 py-1.5 border-r border-white/20 flex items-center gap-1.5">
+                <span className={cn('truncate flex-1', !editable(j) && 'opacity-70')}>{c.label}</span>
+                <FiltroColumna col={k} label={c.label} numerica={numericas.has(k)}
+                  filasParaLista={() => indicesFiltrados(data, filtros, numericas, k).map((i) => data[i])}
+                  filtro={filtros[k]} orden={orden} formato={formatoCol(c)}
+                  onFiltro={(f) => { setFiltros((fs) => { const n = { ...fs }; if (f) n[k] = f; else delete n[k]; return n }); setSel({ r: 0, c: sel.c }) }}
+                  onOrden={(o) => { setOrden(o); setSel({ r: 0, c: sel.c }) }} />
+              </div>
+            )
+          })}
         </div>
         <div style={{ height: idxVisibles.length * ALTO_FILA, width: anchoTotal, position: 'relative' }}>
           {Array.from({ length: hasta - desde }, (_, n) => {
@@ -253,7 +270,12 @@ export default function GrillaEditable({ titulo, tabla, columns, data, claves, e
         </div>
       </div>
       <div className="px-4 py-1 text-xs text-oag-muted border-t border-oag-border flex gap-4">
-        <span>{idxVisibles.length.toLocaleString('es-AR')} filas</span>
+        <span>
+          {nFiltros > 0 ? `${idxVisibles.length.toLocaleString('es-AR')} de ${data.length.toLocaleString('es-AR')} filas · ${nFiltros} filtro(s)` : `${idxVisibles.length.toLocaleString('es-AR')} filas`}
+          {(nFiltros > 0 || orden) && (
+            <button className="ml-2 text-oag-blue hover:underline" onClick={() => { setFiltros({}); setOrden(null) }}>Quitar todos los filtros</button>
+          )}
+        </span>
         <span>Doble clic, F2 o escribir para editar · Enter/Tab para confirmar · Ctrl+V pega bloques desde Excel</span>
         <span className="ml-auto"><span className="inline-block w-3 h-3 bg-yellow-200 align-middle mr-1" />sin guardar
           <span className="inline-block w-3 h-3 bg-amber-100 align-middle ml-3 mr-1" />editado antes</span>

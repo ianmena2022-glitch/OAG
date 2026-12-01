@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, Search, FileSpreadsheet, Maximize2, Loader } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Search, FileSpreadsheet, Maximize2, Loader } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn, formatUSD, formatNumber, downloadBlob } from '../../lib/utils'
 import { tablasAPI } from '../../lib/api'
 import { clavesFilas, TITULOS_TABLA } from '../../lib/tablas'
 import { useNotificationStore } from '../../store'
 import GrillaEditable from './GrillaEditable'
+import FiltroColumna from './FiltroColumna'
+import { Filtros, Orden, filtroActivo, indicesFiltrados, ordenar } from '../../lib/filtros'
 
 export interface Column<T> {
   key: keyof T | string
@@ -104,46 +106,39 @@ export default function DataTable<T extends Record<string, any>>({
     setGrilla(false)
   }
   const [search, setSearch] = useState('')
-  const [sortKey, setSortKey] = useState<string | null>(null)
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+  const [filtros, setFiltros] = useState<Filtros>({})
+  const [orden, setOrden] = useState<Orden>(null)
   const [page, setPage] = useState(0)
-
-  const handleSort = (key: string) => {
-    if (sortKey === key) {
-      setSortDir(sortDir === 'asc' ? 'desc' : 'asc')
-    } else {
-      setSortKey(key)
-      setSortDir('asc')
-    }
-  }
+  const numericas = useMemo(
+    () => new Set(columns.filter((c) => c.type === 'usd' || c.type === 'number' || c.type === 'percent').map((c) => String(c.key))),
+    [columns])
+  const conDatos = useMemo(
+    () => new Set(columns.map((c) => String(c.key)).filter((k) => data.some((r) => Object.prototype.hasOwnProperty.call(r, k)))),
+    [columns, data])
+  const nFiltros = Object.values(filtros).filter(filtroActivo).length
+  const setFiltroCol = (k: string, f?: any) => setFiltros((fs) => {
+    const n = { ...fs }
+    if (f) n[k] = f; else delete n[k]
+    return n
+  })
 
   const filtered = useMemo(() => {
-    let rows = data
+    let idx = indicesFiltrados(data, filtros, numericas)
     if (search && searchKeys.length > 0) {
       const q = search.toLowerCase()
-      rows = data.filter((row) =>
-        searchKeys.some((k) => String(row[k] ?? '').toLowerCase().includes(q))
-      )
+      idx = idx.filter((i) => searchKeys.some((k) => String(data[i][k] ?? '').toLowerCase().includes(q)))
     }
-    if (sortKey) {
-      rows = [...rows].sort((a, b) => {
-        const av = a[sortKey]
-        const bv = b[sortKey]
-        if (typeof av === 'number' && typeof bv === 'number') {
-          return sortDir === 'asc' ? av - bv : bv - av
-        }
-        return sortDir === 'asc'
-          ? String(av ?? '').localeCompare(String(bv ?? ''))
-          : String(bv ?? '').localeCompare(String(av ?? ''))
-      })
-    }
-    return rows
+    return ordenar(idx, data, orden).map((i) => data[i])
     // searchKeys suele venir como literal nuevo en cada render: se compara por contenido
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, search, sortKey, sortDir, searchKeys.join('|')])
+  }, [data, search, filtros, orden, numericas, searchKeys.join('|')])
 
   // Volver a la primera página cuando cambia el filtro, el orden o los datos
-  useEffect(() => setPage(0), [data, search, sortKey, sortDir])
+  useEffect(() => setPage(0), [data, search, filtros, orden])
+
+  const formatoCol = (c: Column<T>) =>
+    c.type === 'usd' ? (v: any) => formatUSD(v) : c.type === 'number' ? (v: any) => formatNumber(v)
+      : c.type === 'percent' ? (v: any) => `${Number(v).toFixed(1)}%` : undefined
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages - 1)
@@ -205,27 +200,40 @@ export default function DataTable<T extends Record<string, any>>({
           />
         </div>
       )}
+      {(nFiltros > 0 || orden) && (
+        <div className="flex items-center gap-3 text-xs text-oag-muted -mb-1">
+          <span>
+            {nFiltros > 0 && <>Mostrando {filtered.length.toLocaleString('es-AR')} de {data.length.toLocaleString('es-AR')} filas · {nFiltros} filtro(s)</>}
+          </span>
+          <button type="button" className="text-oag-blue hover:underline" onClick={() => { setFiltros({}); setOrden(null) }}>
+            Quitar todos los filtros
+          </button>
+        </div>
+      )}
       <div className="overflow-auto border border-oag-border rounded" style={{ maxHeight }}>
         <table className="w-full border-collapse text-xs">
           <thead className="sticky top-0 z-10">
             <tr>
-              {columns.map((col) => (
+              {columns.map((col) => {
+                const k = String(col.key)
+                return (
                 <th
-                  key={String(col.key)}
-                  className="table-header text-left whitespace-nowrap cursor-pointer select-none"
+                  key={k}
+                  className="table-header text-left whitespace-nowrap select-none"
                   style={{ width: col.width }}
-                  onClick={() => handleSort(String(col.key))}
                 >
-                  <div className={cn('flex items-center gap-1', col.align === 'right' && 'justify-end')}>
+                  <div className={cn('flex items-center gap-1.5', col.align === 'right' && 'justify-end')}>
                     {col.label}
-                    {sortKey === String(col.key) ? (
-                      sortDir === 'asc' ? <ChevronUp size={10} /> : <ChevronDown size={10} />
-                    ) : (
-                      <ChevronsUpDown size={10} className="opacity-40" />
+                    {conDatos.has(k) && (
+                      <FiltroColumna col={k} label={col.label} numerica={numericas.has(k)}
+                        filasParaLista={() => indicesFiltrados(data, filtros, numericas, k).map((i) => data[i])}
+                        filtro={filtros[k]} orden={orden} formato={formatoCol(col)}
+                        onFiltro={(f) => setFiltroCol(k, f)} onOrden={setOrden} />
                     )}
                   </div>
                 </th>
-              ))}
+                )
+              })}
             </tr>
           </thead>
           <tbody>
