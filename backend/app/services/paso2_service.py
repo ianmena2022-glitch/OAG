@@ -12,7 +12,8 @@ from typing import List, Dict, Optional
 from ..ai.clasificador import clasificar_productos
 from ..core.config import settings
 from .paso1_service import (normalizar_tipo_comprobante, normalizar_monto, es_articulo_no_producto,
-                            motivo_no_producto, parse_fechas, guardar_conceptos_ia)
+                            motivo_no_producto, parse_fechas, guardar_conceptos_ia,
+                            es_sin_descripcion)
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
          "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -83,6 +84,9 @@ def ejecutar_paso2(
     # Conceptos detectados por la IA → fuera del análisis por producto.
     # Se guardan por expediente para que el Paso 3 los reconozca también.
     conceptos_ia = {c["producto"] for c in clasificaciones if c.get("concepto")}
+    # Red de seguridad: un renglón "SIN DESCRIPCIÓN" (o vacío, "VARIOS", "S/D")
+    # no dice qué se vendió → no se puede afirmar que sea un concepto.
+    conceptos_ia = {p for p in conceptos_ia if not es_sin_descripcion(p)}
     # Red de seguridad: nada que coincida con una marca del maestro Syngenta
     # se excluye como concepto (perder una venta Syngenta es el peor error).
     if conceptos_ia and maestro_syngenta:

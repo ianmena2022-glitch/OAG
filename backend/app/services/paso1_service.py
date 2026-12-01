@@ -113,6 +113,21 @@ def motivo_no_producto(articulo, conceptos_extra=None) -> str:
     return ""
 
 
+# Renglones cuyo texto solo dice que FALTA la descripción. No se sabe qué se
+# vendió → nunca pueden excluirse como "concepto" (FELICE: la IA excluyó
+# USD 907 mil de "SIN DESCRIPCIÓN", que eran ventas sin detalle de artículo).
+_RE_SIN_DESCRIPCION = re.compile(
+    r"^\W*(?:SIN\s+(?:DESCRIPCI|DETALLE|SELECCI|ARTIC|ART|NOMBRE|DATOS)\S*\s*\W*$"
+    r"|S\s*/\s*[DN]\W*$|N\s*/\s*[AD]\W*$|VARIOS\W*$|OTROS\W*$|[-.\s_*]*$)"
+)
+
+
+def es_sin_descripcion(articulo) -> bool:
+    """True si el artículo está vacío o solo indica que no tiene descripción."""
+    a = _texto_articulo(articulo)
+    return not a or bool(_RE_SIN_DESCRIPCION.match(a))
+
+
 def es_articulo_no_producto(articulo, conceptos_extra=None) -> bool:
     """
     True si el texto del artículo es un ajuste financiero/contable y no un

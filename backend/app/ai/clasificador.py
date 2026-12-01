@@ -81,6 +81,11 @@ ADEMÁS, decidí si el renglón es un PRODUCTO o un CONCEPTO:
     fletes, percepciones/retenciones.
   - Una NC/ND que nombra un producto real (ej. "NC DEVOLUCION AMISTAR XTRA")
     es PRODUCTO. Ante la duda, PRODUCTO (excluir una venta real es peor).
+  - Si el renglón nombra MERCADERÍA de cualquier tipo (granos, semillas,
+    hacienda, insumos, repuestos: "CONTENIDO TRIGO", "SOJA 1RA", "MAIZ
+    CAMARA") es PRODUCTO aunque no sea agroquímico.
+  - Un texto que solo dice que falta la descripción ("SIN DESCRIPCIÓN",
+    "S/D", "VARIOS", "-") NO es concepto: no sabemos qué se vendió → PRODUCTO.
   Un CONCEPTO siempre es agroquimico "NO".
 
 Responde ÚNICAMENTE un JSON array. Para cada producto:

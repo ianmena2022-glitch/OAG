@@ -18,6 +18,7 @@ from .paso1_service import (
     normalizar_numero_comprobante,
     es_articulo_no_producto,
     cargar_conceptos_ia,
+    es_sin_descripcion,
 )
 
 
@@ -287,8 +288,8 @@ def _filtrar_gestion_por_marcas_crm(df_gestion: pd.DataFrame, marcas: set,
     # Antes de vaciar: ¿la línea venía SIN detalle de producto en el archivo?
     # (ej. archivos de NC/ND sin columna de artículo). Esas no se pueden juzgar
     # por producto y se conservan.
-    sin_detalle_original = df["articulo"].fillna("").astype(str).str.strip() \
-        .str.upper().isin(["", "NAN", "NONE", "NULL"])
+    # Vacío o un texto que solo dice que falta ("SIN DESCRIPCIÓN", "S/D", "VARIOS").
+    sin_detalle_original = df["articulo"].apply(es_sin_descripcion)
     es_no_prod = df["articulo"].apply(lambda a: es_articulo_no_producto(a, conceptos_extra))
     n_no_prod = int(es_no_prod.sum())
     if n_no_prod:
