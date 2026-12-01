@@ -1,3 +1,4 @@
+import logo from '../assets/logo.png'
 ﻿import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Loader } from 'lucide-react'
@@ -32,9 +33,7 @@ export default function Login() {
       <div className="w-full max-w-sm">
         {/* Header */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 bg-oag-dark rounded-lg mb-4">
-            <span className="text-white font-bold text-xl">OGSA</span>
-          </div>
+          <img src={logo} alt="OGSA" className="w-20 h-20 mx-auto mb-4" />
           <h1 className="text-xl font-semibold text-oag-text">Sistema de Auditorías</h1>
           <p className="text-oag-muted text-sm mt-1">Ingresá tus credenciales para continuar</p>
         </div>

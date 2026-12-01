@@ -1,3 +1,4 @@
+import logo from '../../assets/logo.png'
 ﻿import React from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical } from 'lucide-react'
@@ -17,8 +18,13 @@ export default function Sidebar() {
     <div className="w-56 h-full bg-oag-dark flex flex-col flex-shrink-0">
       {/* Logo */}
       <div className="px-5 py-5 border-b border-white/10">
-        <div className="text-white font-bold text-lg tracking-tight">OGSA</div>
-        <div className="text-blue-300 text-xs mt-0.5 font-light">Sistema de Auditorías</div>
+        <div className="flex items-center gap-2.5">
+          <img src={logo} alt="OGSA" className="w-9 h-9 bg-white rounded-full" />
+          <div>
+            <div className="text-white font-bold text-lg tracking-tight leading-none">OGSA</div>
+            <div className="text-oag-teal text-xs mt-1 font-light">Sistema de Auditorías</div>
+          </div>
+        </div>
       </div>
 
       {/* Nav */}
@@ -31,7 +37,7 @@ export default function Sidebar() {
               'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
               isActive
                 ? 'bg-white/15 text-white font-medium'
-                : 'text-blue-200 hover:bg-white/10 hover:text-white'
+                : 'text-white/70 hover:bg-white/10 hover:text-white'
             )
           }
         >
@@ -46,7 +52,7 @@ export default function Sidebar() {
               'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
               isActive
                 ? 'bg-white/15 text-white font-medium'
-                : 'text-blue-200 hover:bg-white/10 hover:text-white',
+                : 'text-white/70 hover:bg-white/10 hover:text-white',
               !isAdminRole(user?.role) && 'hidden'
             )
           }
@@ -62,7 +68,7 @@ export default function Sidebar() {
               'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
               isActive
                 ? 'bg-white/15 text-white font-medium'
-                : 'text-blue-200 hover:bg-white/10 hover:text-white',
+                : 'text-white/70 hover:bg-white/10 hover:text-white',
               !isAdminRole(user?.role) && 'hidden'
             )
           }
@@ -76,8 +82,8 @@ export default function Sidebar() {
       <div className="px-3 py-4 border-t border-white/10">
         <div className="px-3 mb-3">
           <div className="text-white text-xs font-medium truncate">{user?.nombre}</div>
-          <div className="text-blue-300 text-xs truncate">{user?.email}</div>
-          <span className="inline-block mt-1 text-xs bg-white/10 text-blue-200 px-2 py-0.5 rounded">
+          <div className="text-oag-teal/80 text-xs truncate">{user?.email}</div>
+          <span className="inline-block mt-1 text-xs bg-white/10 text-white/70 px-2 py-0.5 rounded">
             {user?.role === 'ADMIN' ? 'Administrador'
               : user?.role === 'TECNICO' ? 'Técnico'
               : 'Auditor'}
@@ -85,7 +91,7 @@ export default function Sidebar() {
         </div>
         <button
           onClick={handleLogout}
-          className="flex items-center gap-2 px-3 py-2 w-full text-blue-300 hover:text-white hover:bg-white/10 rounded text-sm transition-colors"
+          className="flex items-center gap-2 px-3 py-2 w-full text-oag-teal/80 hover:text-white hover:bg-white/10 rounded text-sm transition-colors"
         >
           <LogOut size={14} />
           Cerrar sesión

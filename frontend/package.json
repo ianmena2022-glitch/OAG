@@ -1,6 +1,6 @@
 {
   "name": "ogsa-auditoria",
-  "version": "1.5.40",
+  "version": "1.5.41",
   "description": "OGSA Sistema de Auditorías Comerciales",
   "main": "out/main/index.js",
   "author": "OGSA Auditores",
@@ -61,6 +61,7 @@
       "releaseType": "release"
     },
     "win": {
+      "icon": "build/icon.png",
       "target": "nsis",
       "artifactName": "ogsa-auditoria-setup-${version}.exe"
     },
