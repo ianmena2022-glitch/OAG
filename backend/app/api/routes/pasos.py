@@ -772,7 +772,20 @@ def resultado_paso2(
     ).all()
     if not res:
         raise HTTPException(404, "Paso 2 no ejecutado aún")
-    return {r.subtipo: r.datos for r in res}
+    datos = {r.subtipo: r.datos for r in res}
+    # Alerta de exclusividad calculada al leer: vale también para resultados
+    # calculados antes de que existiera la regla, sin volver a correr el paso.
+    tot = datos.get("totales")
+    if isinstance(tot, dict) and tot.get("excluidos_no_producto"):
+        from ...services.paso1_service import es_concepto_comercial
+        excl = [dict(e, alerta_exclusividad=es_concepto_comercial(e.get("articulo")))
+                for e in tot["excluidos_no_producto"]]
+        com = [e for e in excl if e["alerta_exclusividad"]]
+        datos["totales"] = dict(tot, excluidos_no_producto=excl, alerta_exclusividad={
+            "renglones": len(com),
+            "monto_usd": round(sum(float(e.get("monto_usd") or 0) for e in com), 2),
+        })
+    return datos
 
 
 # ── PASO 3 ────────────────────────────────────────────────────────────────────

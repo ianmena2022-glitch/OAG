@@ -5,7 +5,7 @@ import { useNotificationStore } from '../../store'
 import { formatUSD, formatPercent } from '../../lib/utils'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
-import { Play, Loader, Info } from 'lucide-react'
+import { Play, Loader, Info, AlertTriangle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback from '../../components/PasoFeedback'
 
@@ -111,7 +111,10 @@ export default function Paso2({ expediente }: Props) {
 
   const colsExcluidos: Column[] = [
     { key: 'articulo', label: 'Renglón', searchable: true },
-    { key: 'motivo', label: 'Motivo', width: '170px' },
+    { key: 'motivo', label: 'Motivo', width: '190px',
+      render: (v, row: any) => row.alerta_exclusividad
+        ? <span className="text-red-700 font-medium">bonificación / comisión</span>
+        : v },
     { key: 'monto_usd', label: 'Monto USD', type: 'usd', align: 'right', width: '130px' },
   ]
 
@@ -184,6 +187,20 @@ export default function Paso2({ expediente }: Props) {
             ))}
           </div>
 
+          {(resultado.totales?.alerta_exclusividad?.renglones ?? 0) > 0 && (
+            <div className="card p-3 border-red-200 bg-red-50/60 flex items-start gap-2">
+              <AlertTriangle size={15} className="text-red-600 flex-shrink-0 mt-0.5" />
+              <p className="text-xs text-red-900 flex-1">
+                <strong>Posible venta de otras marcas:</strong> hay{' '}
+                {resultado.totales.alerta_exclusividad.renglones} renglón(es) de bonificaciones / comisiones
+                por {formatUSD(resultado.totales.alerta_exclusividad.monto_usd)}. Syngenta tiene exclusividad
+                con el DS: revisá de qué marca son.
+              </p>
+              <button className="text-xs text-red-700 font-medium hover:underline whitespace-nowrap"
+                onClick={() => setTab('excluidos')}>Ver en No productos</button>
+            </div>
+          )}
+
           <PasoFeedback validacion={resultado.validacion} />
 
           {/* Tabs */}
@@ -208,6 +225,10 @@ export default function Paso2({ expediente }: Props) {
                   )}
                 >
                   {t.label}
+                  {t.key === 'excluidos' && (resultado.totales?.alerta_exclusividad?.renglones ?? 0) > 0 && (
+                    <span className="inline-block w-2 h-2 rounded-full bg-red-500 ml-1.5 align-middle"
+                      title="Hay bonificaciones / comisiones: posible venta de otras marcas" />
+                  )}
                 </button>
               ))}
             </div>
@@ -235,7 +256,8 @@ export default function Paso2({ expediente }: Props) {
                     ajustes, servicios…). Suman {formatUSD(resultado.totales?.excluido_no_producto_usd)}.
                     Si alguno es un producto real, avisá: la IA pudo equivocarse.
                   </p>
-                  <DataTable columns={colsExcluidos} data={resultado.totales?.excluidos_no_producto || []} editable={{ expId: expediente.id, tabla: 'p2_excluidos', ds: expediente.nombre_distribuidor }} searchable searchKeys={['articulo']} maxHeight="340px" />
+                  <DataTable columns={colsExcluidos} data={resultado.totales?.excluidos_no_producto || []}
+                    rowClassName={(row: any) => (row.alerta_exclusividad ? '!bg-red-50' : '')} editable={{ expId: expediente.id, tabla: 'p2_excluidos', ds: expediente.nombre_distribuidor }} searchable searchKeys={['articulo']} maxHeight="340px" />
                 </>
               )}
               {tab === 'clasificacion' && (

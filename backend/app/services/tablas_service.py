@@ -74,14 +74,45 @@ def _num(v):
         return 0.0
 
 
-def _recalcular_fila(tabla: str, fila: dict) -> None:
-    """Campos derivados que tienen que seguir cerrando después de editar."""
+def _hay(v) -> bool:
+    return v not in (None, "") and _num(v) != 0
+
+
+def _estado_por_montos(fila: dict, col_g: str, col_o: str, solo_otro: str, solo_g: str, ok) -> None:
+    """Mismo criterio que el paso: con ambos montos → OK/DIFERENCIA según la
+    tolerancia; con uno solo → SOLO_*. Estados especiales (INTERNO, PV no
+    electrónico) no se tocan."""
+    if fila.get("estado") in ("INTERNO", "PV_NO_ELECTRONICO"):
+        return
+    g, o = fila.get(col_g), fila.get(col_o)
+    if _hay(g) and _hay(o):
+        fila["estado"] = "OK" if ok(_num(g), _num(o)) else "DIFERENCIA"
+    elif _hay(o):
+        fila["estado"] = solo_otro
+    elif _hay(g):
+        fila["estado"] = solo_g
+
+
+def _ok_p3(g: float, c: float) -> bool:
+    diff = abs(g - c)
+    mx = max(abs(g), abs(c))
+    return diff <= 5.0 or (mx > 0 and diff / mx <= 0.05)   # = tolerancia del Paso 3
+
+
+def _recalcular_fila(tabla: str, fila: dict, columna: Optional[str] = None) -> None:
+    """Campos derivados que tienen que seguir cerrando después de editar.
+    Si se editó un monto, el estado de la fila se vuelve a calcular."""
     if tabla == "p1_conciliacion":
         if "monto_usd_gestion" in fila or "monto_usd_arca" in fila:
             fila["diferencia_usd"] = round(_num(fila.get("monto_usd_gestion")) - _num(fila.get("monto_usd_arca")), 2)
+        if columna in ("monto_usd_gestion", "monto_usd_arca"):
+            _estado_por_montos(fila, "monto_usd_gestion", "monto_usd_arca", "SOLO_ARCA", "SOLO_GESTION",
+                               lambda g, a: abs(g - a) <= 1.0)   # = tolerancia del Paso 1
     elif tabla == "p3_conciliacion":
         fila["diferencia_cantidad"] = round(_num(fila.get("cantidad_gestion")) - _num(fila.get("cantidad_crm")), 4)
         fila["diferencia_monto"] = round(_num(fila.get("monto_gestion_usd")) - _num(fila.get("monto_crm_usd")), 2)
+        if columna in ("monto_gestion_usd", "monto_crm_usd"):
+            _estado_por_montos(fila, "monto_gestion_usd", "monto_crm_usd", "SOLO_CRM", "SOLO_GESTION", _ok_p3)
     elif tabla in ("p2_tabla_apertura", "p4_resumen"):
         fila["Total"] = round(sum(_num(fila.get(m)) for m in MESES), 2)
     elif tabla == "p2_clasificacion":
@@ -167,7 +198,7 @@ def guardar_cambios(db: Session, exp_id: int, tabla: str, cambios: list, user_id
             activa=(c["valor"] != original), snapshot_id=snap.id, user_id=user_id,
         ))
         fila[c["columna"]] = c["valor"]
-        _recalcular_fila(tabla, fila)
+        _recalcular_fila(tabla, fila, c["columna"])
 
     r.datos = _escribir_filas(r.datos, tabla, filas)
     r.updated_at = datetime.utcnow()
@@ -207,7 +238,7 @@ def reaplicar(db: Session, exp_id: int, paso: int, subtipo: str, datos):
             i = idx.get(e.fila_key)
             if i is not None:
                 filas[i][e.columna] = e.valor_nuevo
-                _recalcular_fila(tabla, filas[i])
+                _recalcular_fila(tabla, filas[i], e.columna)
         datos = _escribir_filas(datos, tabla, filas)
     return datos
 

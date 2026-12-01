@@ -60,6 +60,10 @@ DEFINICIONES_CAMPOS = {
                                  "'concepto financiero' y 'cita otro comprobante' son reglas fijas; "
                                  "'marcado por la IA' lo decidió la clasificación. Si un renglón "
                                  "parece un producto real, alertalo.",
+        "alerta_exclusividad": "Renglones de bonificaciones/comisiones (motivo 'bonificación / "
+                               "comisión' o alerta_exclusividad=true). Syngenta tiene exclusividad "
+                               "con el DS: si hay, es un hallazgo a revisar (puede vender otras marcas), "
+                               "no un error del sistema.",
         "total_agro_usd": "Parte de total_facturado_usd que corresponde a agroquímicos.",
         "total_syngenta_usd": "Parte de total_agro_usd que corresponde a productos Syngenta.",
         "ranking_clientes / porcentajes": "Calculados sobre total_facturado_usd (solo productos).",

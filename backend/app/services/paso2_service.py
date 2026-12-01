@@ -183,6 +183,17 @@ def ejecutar_paso2(
     path_syngenta = os.path.join(upload_dir, "bajada_syngenta.xlsx")
     df_syngenta.to_excel(path_syngenta, index=False)
 
+    # Exclusividad con Syngenta: bonificaciones/comisiones y conceptos
+    # similares pueden indicar que el DS trabaja con otras marcas → alerta.
+    from .paso1_service import es_concepto_comercial
+    excluidos_todos = excluidos_detalle + [
+        {"articulo": e["articulo"], "monto_usd": e["monto_usd"], "motivo": "marcado por la IA"}
+        for e in excluidos_por_ia
+    ]
+    for e in excluidos_todos:
+        e["alerta_exclusividad"] = es_concepto_comercial(e.get("articulo"))
+    comerciales = [e for e in excluidos_todos if e["alerta_exclusividad"]]
+
     totales = {
         "total_facturado_usd": round(df["monto_usd"].sum(), 2),
         # Intereses, diferencias de cambio, servicios, etc. (no son productos).
@@ -190,10 +201,11 @@ def ejecutar_paso2(
         "excluido_no_producto_usd": excluido_no_producto_usd,
         # Qué se excluyó y por qué, para que el auditor lo pueda revisar
         # (las reglas y la IA pueden equivocarse: tiene que estar a la vista).
-        "excluidos_no_producto": excluidos_detalle + [
-            {"articulo": e["articulo"], "monto_usd": e["monto_usd"], "motivo": "marcado por la IA"}
-            for e in excluidos_por_ia
-        ],
+        "excluidos_no_producto": excluidos_todos,
+        "alerta_exclusividad": {
+            "renglones": len(comerciales),
+            "monto_usd": round(sum(float(e.get("monto_usd") or 0) for e in comerciales), 2),
+        },
         "total_agro_usd": round(df_agro["monto_usd"].sum(), 2),
         "total_syngenta_usd": round(df_syngenta["monto_usd"].sum(), 2),
         "cant_productos": len(productos_unicos),

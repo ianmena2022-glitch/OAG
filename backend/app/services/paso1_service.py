@@ -63,7 +63,38 @@ _RAICES_NO_PRODUCTO = (
     "REFACTUR",
     "ANULAC",          # ANULACION DE FACTURA
     "DESCUENTO",
+    "REBATE",
+    "RAPPEL",
+    "INCENTIV",
 )
+
+# Conceptos de acuerdos comerciales (bonificaciones, comisiones, rebates...).
+# Syngenta tiene exclusividad con los DS: si el DS cobra/otorga estos
+# conceptos puede estar trabajando con otras marcas → el Paso 2 alerta.
+MOTIVO_COMERCIAL = "bonificación / comisión"
+_RE_COMERCIAL = re.compile(
+    r"(?<![A-Z])(?:BONIF|COMISI|REBATE|RAPPEL|INCENTIV|PREMIO\s+(?:POR|COMERCIAL|DE\s+VENTA)"
+    r"|ACUERDO\s+COMERCIAL|PLAN\s+COMERCIAL|APORTE\s+(?:COMERCIAL|DE\s+MARKETING))"
+)
+
+
+# Descuentos del DS a SUS clientes: no hablan de acuerdos con otras marcas.
+#   - pronto pago / pago contado
+#   - bonificación por calidad de grano: menciona toneladas o kilos ("43.24TN",
+#     "30200 KG") — es el ajuste por calidad del cereal recibido en canje.
+_RE_DESCUENTO_CLIENTE = re.compile(
+    r"(?<![A-Z])(?:PRONTO\s+PAGO|PAGO\s+(?:CONTADO|ANTICIPADO)|CONTADO(?![A-Z])"
+    r"|\d\s*(?:TN|TNS|TON|TONS|KG|KGS|KILOS)(?![A-Z])"
+    r"|BANCARI|BCRIO|BANCO|TARJETA)"   # comisiones bancarias o de tarjeta
+)
+
+
+def es_concepto_comercial(articulo) -> bool:
+    """True si el renglón es una bonificación/comisión que puede venir de un
+    acuerdo comercial (posible venta de otras marcas). Los descuentos del DS
+    a sus propios clientes (pronto pago, calidad de grano) no cuentan."""
+    a = _texto_articulo(articulo)
+    return bool(_RE_COMERCIAL.search(a)) and not _RE_DESCUENTO_CLIENTE.search(a)
 _RE_RAIZ_NO_PRODUCTO = re.compile(
     r"(?<![A-Z])(?:" + "|".join(_RAICES_NO_PRODUCTO) + r")"
 )
@@ -104,6 +135,8 @@ def motivo_no_producto(articulo, conceptos_extra=None) -> str:
     a = _texto_articulo(articulo)
     if not a:
         return ""
+    if _RE_COMERCIAL.search(a):
+        return MOTIVO_COMERCIAL
     if conceptos_extra and a in conceptos_extra:
         return "marcado por la IA"
     if _RE_RAIZ_NO_PRODUCTO.search(a) or _RE_DIF_CAMBIO.search(a):
