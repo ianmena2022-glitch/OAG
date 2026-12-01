@@ -4,8 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .core.config import settings
 from .core.database import engine, Base
-from .models import user, expediente  # noqa: F401 — importar para crear tablas
-from .api.routes import auth, expedientes, admin, pasos, logs, revision
+from .models import user, expediente, crm  # noqa: F401 — importar para crear tablas
+from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes
 
 # Crear tablas
 Base.metadata.create_all(bind=engine)
@@ -44,6 +44,35 @@ def _ensure_enum_values():
 
 _ensure_enum_values()
 
+
+def _ensure_columnas_crm():
+    """create_all no agrega columnas a tablas existentes: las agregamos a mano."""
+    from sqlalchemy import text
+    pg = engine.url.drivername.startswith("postgres")
+    cols = [
+        ("distribuidor_id", "INTEGER REFERENCES distribuidores(id)" if pg else "INTEGER"),
+        ("etapa", "VARCHAR(40)"),  # sin DEFAULT: los viejos quedan NULL y se calculan por pasos
+        ("etapa_desde", "TIMESTAMP"),
+    ]
+    for col, tipo in cols:
+        try:
+            with engine.connect() as conn:
+                if pg:
+                    conn.execute(text(f"ALTER TABLE expedientes ADD COLUMN IF NOT EXISTS {col} {tipo}"))
+                else:
+                    existentes = [r[1] for r in conn.execute(text("PRAGMA table_info(expedientes)"))]
+                    if col not in existentes:
+                        conn.execute(text(f"ALTER TABLE expedientes ADD COLUMN {col} {tipo}"))
+                conn.commit()
+        except Exception as e:
+            print(f"[migration] columna expedientes.{col}: {e}")
+
+
+_ensure_columnas_crm()
+
+from .services.crm_service import sincronizar_distribuidores  # noqa: E402
+sincronizar_distribuidores()
+
 # Crear directorio de uploads
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
@@ -70,6 +99,7 @@ app.include_router(expedientes.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(pasos.router, prefix="/api")
 app.include_router(logs.router, prefix="/api")
+app.include_router(crm_routes.router, prefix="/api")
 
 
 GITHUB_REPO = "ianmena2022-glitch/OAG"

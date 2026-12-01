@@ -45,6 +45,10 @@ class Expediente(Base):
     paso_actual = Column(Integer, default=1)
     pasos_completados = Column(JSON, default=list)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    # CRM: distribuidor (DS) y etapa del circuito de gestión (ver models/crm.ETAPAS)
+    distribuidor_id = Column(Integer, ForeignKey("distribuidores.id"), nullable=True, index=True)
+    etapa = Column(String(40), default="CONTACTO_INICIAL")
+    etapa_desde = Column(DateTime, default=datetime.utcnow)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

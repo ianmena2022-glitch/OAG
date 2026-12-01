@@ -62,6 +62,9 @@ def crear_expediente(
         pasos_completados=[],
     )
     db.add(exp)
+    db.flush()
+    from ...services.crm_service import vincular_expediente
+    vincular_expediente(db, exp)
     db.commit()
     db.refresh(exp)
     return exp
@@ -87,6 +90,9 @@ def actualizar_expediente(
     exp = _get_exp(exp_id, db, current_user)
     for field, value in data.model_dump(exclude_none=True).items():
         setattr(exp, field, value)
+    if data.cuit_distribuidor is not None:
+        from ...services.crm_service import vincular_expediente
+        vincular_expediente(db, exp)
     db.commit()
     db.refresh(exp)
     return exp

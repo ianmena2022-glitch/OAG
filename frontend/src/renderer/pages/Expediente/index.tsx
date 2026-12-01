@@ -13,6 +13,7 @@ import Paso5 from './Paso5'
 import Paso6 from './Paso6'
 import ColaboradoresPanel from '../../components/ColaboradoresPanel'
 import LogsPanel from '../../components/LogsPanel'
+import { EtapaSelect } from '../CRM'
 import RevisionPanel from '../../components/RevisionPanel'
 
 const PASO_COMPONENTS: Record<number, React.ComponentType<{ expediente: any }>> = {
@@ -94,6 +95,8 @@ export default function ExpedientePage() {
               </span>
             )}
           </div>
+          <label className="block text-xs text-oag-muted mt-3 mb-1">Etapa (CRM)</label>
+          <EtapaSelect expId={expediente.id} etapa={expediente.etapa ?? null} className="w-full" />
           <button
             onClick={() => setColabOpen(true)}
             className="mt-3 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text"

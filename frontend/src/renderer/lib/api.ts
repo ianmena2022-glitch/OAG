@@ -169,3 +169,19 @@ export const revisionAPI = {
   listarAprendizajes: () => api.get('/api/expedientes/aprendizajes'),
   toggleAprendizaje: (id: number) => api.put(`/api/expedientes/aprendizajes/${id}/toggle`),
 }
+
+// ── CRM ───────────────────────────────────────────────────────────────────────
+
+export const crmAPI = {
+  etapas: () => api.get('/api/crm/etapas'),
+  tablero: () => api.get('/api/crm/expedientes'),
+  moverEtapa: (expId: number, etapa: string, nota?: string) =>
+    api.put(`/api/crm/expedientes/${expId}/etapa`, { etapa, nota }),
+  historial: (expId: number) => api.get(`/api/crm/expedientes/${expId}/historial`),
+  distribuidores: () => api.get('/api/crm/distribuidores'),
+  ficha: (dsId: number) => api.get(`/api/crm/distribuidores/${dsId}`),
+  editarDS: (dsId: number, data: any) => api.put(`/api/crm/distribuidores/${dsId}`, data),
+  agregarContacto: (dsId: number, data: any) => api.post(`/api/crm/distribuidores/${dsId}/contactos`, data),
+  editarContacto: (id: number, data: any) => api.put(`/api/crm/contactos/${id}`, data),
+  borrarContacto: (id: number) => api.delete(`/api/crm/contactos/${id}`),
+}

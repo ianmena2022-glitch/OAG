@@ -84,6 +84,8 @@ def _marcar_paso_completado(exp, paso, db):
         exp.estado = EstadoExpediente.COMPLETADO
     elif completados:
         exp.estado = EstadoExpediente.EN_PROCESO
+    from ...services.crm_service import avance_automatico_por_paso
+    avance_automatico_por_paso(db, exp)
     db.commit()
 
 

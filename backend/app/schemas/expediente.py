@@ -41,6 +41,8 @@ class ExpedienteResponse(BaseModel):
     estado: EstadoExpediente
     paso_actual: int
     pasos_completados: List[int]
+    distribuidor_id: Optional[int] = None
+    etapa: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime]
     archivos: List[ArchivoResponse] = []
@@ -57,6 +59,8 @@ class ExpedienteListItem(BaseModel):
     estado: EstadoExpediente
     paso_actual: int
     pasos_completados: List[int]
+    distribuidor_id: Optional[int] = None
+    etapa: Optional[str] = None
     created_at: datetime
 
     class Config:

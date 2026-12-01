@@ -1,0 +1,293 @@
+import React, { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Loader, Building2, X, Plus, Trash2, Search, ExternalLink, Clock } from 'lucide-react'
+import { crmAPI } from '../../lib/api'
+import { useNotificationStore } from '../../store'
+import { cn, formatDate } from '../../lib/utils'
+
+type Etapa = { codigo: string; nombre: string }
+type ExpItem = {
+  id: number; distribuidor_id: number | null; nombre_distribuidor: string; cuit_distribuidor: string
+  anio_analisis: number; estado: string; etapa: string | null; dias_en_etapa: number | null
+  paso_actual: number; pasos_completados: number[]; auditor: string | null
+}
+
+export function useEtapas() {
+  const { data = [] } = useQuery<Etapa[]>({
+    queryKey: ['crm-etapas'], queryFn: () => crmAPI.etapas().then(r => r.data), staleTime: Infinity,
+  })
+  return data
+}
+
+export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa: string | null; className?: string }) {
+  const etapas = useEtapas()
+  const qc = useQueryClient()
+  const { addNotification } = useNotificationStore()
+  const mut = useMutation({
+    mutationFn: (e: string) => crmAPI.moverEtapa(expId, e),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['crm-tablero'] })
+      qc.invalidateQueries({ queryKey: ['crm-ficha'] })
+      qc.invalidateQueries({ queryKey: ['crm-ds'] })
+      qc.invalidateQueries({ queryKey: ['expediente', String(expId)] })
+    },
+    onError: () => addNotification({ type: 'error', title: 'No se pudo cambiar la etapa' } as any),
+  })
+  return (
+    <select
+      className={cn('input-field !py-1 !text-xs', className)}
+      value={etapa ?? ''}
+      disabled={mut.isPending}
+      onClick={e => e.stopPropagation()}
+      onChange={e => mut.mutate(e.target.value)}
+    >
+      {etapas.map(et => <option key={et.codigo} value={et.codigo}>{et.nombre}</option>)}
+    </select>
+  )
+}
+
+function Pasos({ completados }: { completados: number[] }) {
+  return (
+    <div className="flex gap-0.5">
+      {[1, 2, 3, 4, 5, 6].map(p => (
+        <span key={p} className={cn('w-3 h-1.5 rounded-sm', completados.includes(p) ? 'bg-oag-accent' : 'bg-oag-border')} />
+      ))}
+    </div>
+  )
+}
+
+function Tablero({ filtro, anio, abrirDS }: { filtro: string; anio: string; abrirDS: (id: number) => void }) {
+  const etapas = useEtapas()
+  const navigate = useNavigate()
+  const { data = [], isLoading } = useQuery<ExpItem[]>({
+    queryKey: ['crm-tablero'], queryFn: () => crmAPI.tablero().then(r => r.data),
+  })
+  const lista = data.filter(e =>
+    (!anio || String(e.anio_analisis) === anio) &&
+    (!filtro || `${e.nombre_distribuidor} ${e.cuit_distribuidor} ${e.auditor ?? ''}`.toLowerCase().includes(filtro.toLowerCase())))
+  if (isLoading) return <Loader size={22} className="animate-spin text-oag-muted mx-auto mt-16" />
+  return (
+    <div className="flex gap-3 overflow-x-auto pb-4">
+      {etapas.map(et => {
+        const items = lista.filter(e => (e.etapa ?? 'CONTACTO_INICIAL') === et.codigo)
+        return (
+          <div key={et.codigo} className="w-64 flex-shrink-0 bg-oag-zebra rounded-lg p-2">
+            <div className="flex items-center justify-between px-1 mb-2">
+              <span className="text-xs font-semibold text-oag-text">{et.nombre}</span>
+              <span className="text-xs text-oag-muted">{items.length}</span>
+            </div>
+            <div className="space-y-2">
+              {items.map(e => (
+                <div key={e.id} className="card p-3 space-y-2 hover:border-oag-blue cursor-pointer"
+                  onClick={() => navigate(`/expediente/${e.id}`)}>
+                  <div className="flex items-start justify-between gap-2">
+                    <button className="text-sm font-medium text-oag-text text-left hover:underline"
+                      onClick={ev => { ev.stopPropagation(); e.distribuidor_id && abrirDS(e.distribuidor_id) }}>
+                      {e.nombre_distribuidor}
+                    </button>
+                    <span className="text-xs text-oag-muted">{e.anio_analisis}</span>
+                  </div>
+                  <Pasos completados={e.pasos_completados} />
+                  <div className="flex items-center justify-between text-xs text-oag-muted">
+                    <span className="truncate">{e.auditor ?? '—'}</span>
+                    {e.dias_en_etapa != null && (
+                      <span className={cn('flex items-center gap-1', e.dias_en_etapa > 14 && 'text-red-600')}>
+                        <Clock size={11} />{e.dias_en_etapa}d
+                      </span>
+                    )}
+                  </div>
+                  <EtapaSelect expId={e.id} etapa={e.etapa} className="w-full" />
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Distribuidores({ filtro, anio, abrirDS }: { filtro: string; anio: string; abrirDS: (id: number) => void }) {
+  const etapas = useEtapas()
+  const nombreEtapa = (c?: string | null) => etapas.find(e => e.codigo === c)?.nombre ?? '—'
+  const { data = [], isLoading } = useQuery<any[]>({
+    queryKey: ['crm-ds'], queryFn: () => crmAPI.distribuidores().then(r => r.data),
+  })
+  const lista = data.filter(d =>
+    (!anio || d.anios.includes(Number(anio))) &&
+    (!filtro || `${d.nombre} ${d.cuit} ${d.auditores.join(' ')}`.toLowerCase().includes(filtro.toLowerCase())))
+  if (isLoading) return <Loader size={22} className="animate-spin text-oag-muted mx-auto mt-16" />
+  return (
+    <div className="card overflow-hidden">
+      <table className="w-full text-sm">
+        <thead className="bg-oag-zebra text-xs text-oag-muted text-left">
+          <tr>
+            <th className="px-4 py-2">Distribuidor</th><th className="px-4 py-2">CUIT</th>
+            <th className="px-4 py-2">Años</th><th className="px-4 py-2">Último expediente</th>
+            <th className="px-4 py-2">Auditores</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lista.map(d => (
+            <tr key={d.id} className="border-t border-oag-border hover:bg-oag-zebra cursor-pointer" onClick={() => abrirDS(d.id)}>
+              <td className="px-4 py-2 font-medium">{d.nombre}</td>
+              <td className="px-4 py-2 text-oag-muted">{d.cuit}</td>
+              <td className="px-4 py-2">{d.anios.join(', ')}</td>
+              <td className="px-4 py-2">
+                {d.ultimo_expediente
+                  ? <span>{d.ultimo_expediente.anio_analisis} · {nombreEtapa(d.ultimo_expediente.etapa)}</span>
+                  : '—'}
+              </td>
+              <td className="px-4 py-2 text-oag-muted">{d.auditores.join(', ')}</td>
+            </tr>
+          ))}
+          {!lista.length && <tr><td colSpan={5} className="px-4 py-8 text-center text-oag-muted">Sin distribuidores</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function FichaDS({ id, cerrar }: { id: number; cerrar: () => void }) {
+  const etapas = useEtapas()
+  const nombreEtapa = (c?: string | null) => etapas.find(e => e.codigo === c)?.nombre ?? c ?? '—'
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const { data, isLoading } = useQuery<any>({
+    queryKey: ['crm-ficha', id], queryFn: () => crmAPI.ficha(id).then(r => r.data),
+  })
+  const [datos, setDatos] = useState<any>(null)
+  const [nuevo, setNuevo] = useState({ nombre: '', rol: '', email: '', telefono: '' })
+  const refrescar = () => { qc.invalidateQueries({ queryKey: ['crm-ficha', id] }); qc.invalidateQueries({ queryKey: ['crm-ds'] }) }
+  const guardar = useMutation({ mutationFn: () => crmAPI.editarDS(id, datos), onSuccess: () => { setDatos(null); refrescar() } })
+  const agregar = useMutation({
+    mutationFn: () => crmAPI.agregarContacto(id, nuevo),
+    onSuccess: () => { setNuevo({ nombre: '', rol: '', email: '', telefono: '' }); refrescar() },
+  })
+  const borrar = useMutation({ mutationFn: (cid: number) => crmAPI.borrarContacto(cid), onSuccess: refrescar })
+  const d = datos ?? data
+
+  return (
+    <div className="fixed inset-0 bg-black/30 z-40 flex justify-end" onClick={cerrar}>
+      <div className="w-[560px] h-full bg-white overflow-y-auto p-6 space-y-6" onClick={e => e.stopPropagation()}>
+        {isLoading || !d ? <Loader className="animate-spin text-oag-muted" /> : <>
+          <div className="flex items-start justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-oag-text flex items-center gap-2"><Building2 size={18} />{data.nombre}</h2>
+              <p className="text-xs text-oag-muted">CUIT {data.cuit}</p>
+            </div>
+            <button onClick={cerrar}><X size={18} className="text-oag-muted" /></button>
+          </div>
+
+          <section className="space-y-2">
+            <h3 className="section-title">Datos</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {[['nombre', 'Nombre'], ['email', 'Email'], ['telefono', 'Teléfono'], ['localidad', 'Localidad']].map(([k, l]) => (
+                <div key={k}>
+                  <label className="label">{l}</label>
+                  <input className="input-field" value={d[k] ?? ''} onChange={e => setDatos({ ...d, [k]: e.target.value })} />
+                </div>
+              ))}
+            </div>
+            <label className="label">Notas</label>
+            <textarea className="input-field h-20" value={d.notas ?? ''} onChange={e => setDatos({ ...d, notas: e.target.value })} />
+            {datos && (
+              <button className="btn-primary" disabled={guardar.isPending}
+                onClick={() => guardar.mutate()}>Guardar</button>
+            )}
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="section-title">Contactos</h3>
+            {data.contactos.map((c: any) => (
+              <div key={c.id} className="flex items-center justify-between text-sm border-b border-oag-border pb-1">
+                <div>
+                  <div className="font-medium">{c.nombre} <span className="text-oag-muted font-normal">{c.rol}</span></div>
+                  <div className="text-xs text-oag-muted">{[c.email, c.telefono].filter(Boolean).join(' · ')}</div>
+                </div>
+                <button onClick={() => borrar.mutate(c.id)}><Trash2 size={14} className="text-oag-muted hover:text-red-600" /></button>
+              </div>
+            ))}
+            <div className="grid grid-cols-4 gap-1">
+              {(['nombre', 'rol', 'email', 'telefono'] as const).map(k => (
+                <input key={k} className="input-field !text-xs" placeholder={k === 'telefono' ? 'teléfono' : k}
+                  value={nuevo[k]} onChange={e => setNuevo({ ...nuevo, [k]: e.target.value })} />
+              ))}
+            </div>
+            <button className="btn-secondary flex items-center gap-1 !text-xs" disabled={!nuevo.nombre || agregar.isPending}
+              onClick={() => agregar.mutate()}><Plus size={12} />Agregar contacto</button>
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="section-title">Expedientes</h3>
+            {data.expedientes.map((e: any) => (
+              <div key={e.id} className="flex items-center gap-3 text-sm">
+                <span className="w-12 font-medium">{e.anio_analisis}</span>
+                <Pasos completados={e.pasos_completados} />
+                <EtapaSelect expId={e.id} etapa={e.etapa} className="flex-1" />
+                <span className="text-xs text-oag-muted w-24 truncate">{e.auditor}</span>
+                <button onClick={() => navigate(`/expediente/${e.id}`)}><ExternalLink size={14} className="text-oag-muted" /></button>
+              </div>
+            ))}
+          </section>
+
+          <section className="space-y-1">
+            <h3 className="section-title">Historial</h3>
+            {!data.historial.length && <p className="text-xs text-oag-muted">Sin movimientos todavía.</p>}
+            {data.historial.map((h: any, i: number) => (
+              <div key={i} className="text-xs border-l-2 border-oag-accent pl-2 py-0.5">
+                <span className="text-oag-muted">{formatDate(h.created_at)} · {h.anio} · {h.usuario}</span>
+                <div>{nombreEtapa(h.etapa_anterior)} → <b>{nombreEtapa(h.etapa_nueva)}</b></div>
+                {h.nota && <div className="text-oag-muted">{h.nota}</div>}
+              </div>
+            ))}
+          </section>
+        </>}
+      </div>
+    </div>
+  )
+}
+
+export default function CRMPage() {
+  const [tab, setTab] = useState<'tablero' | 'ds'>('tablero')
+  const [filtro, setFiltro] = useState('')
+  const [anio, setAnio] = useState('')
+  const [dsAbierto, setDsAbierto] = useState<number | null>(null)
+  const { data = [] } = useQuery<ExpItem[]>({ queryKey: ['crm-tablero'], queryFn: () => crmAPI.tablero().then(r => r.data) })
+  const anios = useMemo(() => [...new Set(data.map(e => e.anio_analisis))].sort((a, b) => b - a), [data])
+
+  return (
+    <div className="p-6">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <h1 className="text-lg font-semibold text-oag-text">CRM</h1>
+          <p className="text-xs text-oag-muted mt-0.5">Estado de cada distribuidor y expediente</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="relative">
+            <Search size={14} className="absolute left-2 top-2.5 text-oag-muted" />
+            <input className="input-field !pl-7 w-56" placeholder="Buscar DS, CUIT o auditor"
+              value={filtro} onChange={e => setFiltro(e.target.value)} />
+          </div>
+          <select className="input-field w-28" value={anio} onChange={e => setAnio(e.target.value)}>
+            <option value="">Todos</option>
+            {anios.map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="flex gap-1 mb-4 border-b border-oag-border">
+        {([['tablero', 'Tablero por etapa'], ['ds', 'Distribuidores']] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={cn('px-3 py-2 text-sm -mb-px border-b-2', tab === k ? 'border-oag-accent text-oag-text font-medium' : 'border-transparent text-oag-muted')}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {tab === 'tablero'
+        ? <Tablero filtro={filtro} anio={anio} abrirDS={setDsAbierto} />
+        : <Distribuidores filtro={filtro} anio={anio} abrirDS={setDsAbierto} />}
+      {dsAbierto && <FichaDS id={dsAbierto} cerrar={() => setDsAbierto(null)} />}
+    </div>
+  )
+}
