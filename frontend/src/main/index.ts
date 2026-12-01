@@ -94,7 +94,7 @@ function setupAutoUpdater(win: BrowserWindow) {
 
 // IPC: el renderer pide instalar la actualización ahora
 ipcMain.handle('update:install', () => {
-  autoUpdater.quitAndInstall()
+  autoUpdater.quitAndInstall(true, true) // silencioso + reabrir la app
 })
 
 // IPC: reintentar verificación manual (útil si la primera falló por red/GitHub)
