@@ -39,6 +39,7 @@ def ejecutar_paso2(
     # Filtrar ajustes financieros (AJUSTE DE PRECIO, INTERES, RECARGO, etc.)
     # de los análisis por producto. NO son productos vendidos — inflan los
     # rankings, la tabla de apertura y el cruce CRM.
+    df_completo = df   # para que el muestreo muestre el total real del comprobante
     if not df.empty and "articulo" in df.columns:
         es_no_prod = df["articulo"].apply(es_articulo_no_producto)
         n_no_prod = int(es_no_prod.sum())
@@ -57,7 +58,8 @@ def ejecutar_paso2(
     ranking_productos = _ranking_productos(df)
 
     # 3. Muestreo
-    muestreo = _generar_muestreo(df, ranking_clientes, ranking_productos, clientes_especiales)
+    muestreo = _generar_muestreo(df, ranking_clientes, ranking_productos, clientes_especiales,
+                                 df_totales=df_completo)
 
     # 4. Clasificación con IA — pasarle aprendizajes previos como contexto
     productos_unicos = df["articulo"].dropna().unique().tolist()
@@ -144,7 +146,7 @@ def ejecutar_paso2(
         "syngenta_path": path_syngenta,
         "totales": totales,
         # Guardas determinísticas (no dependen de IA) para mostrar como alertas
-        "guardas": _guardas_paso2(df, totales),
+        "guardas": _guardas_paso2(df, totales) + _guarda_sin_clasificar(reporte_clasificacion),
     }
 
 
@@ -190,20 +192,32 @@ def _productos_syngenta_por_marca(productos_unicos: list, maestro: list,
     GENERICAS = {"PRODUCTO", "ARTICULO", "ITEM", "DESC", "VARIOS", "OTROS"}
     marcas -= GENERICAS
 
-    desde_maestro = set()
-    if marcas:
-        for prod in productos_unicos:
-            if not prod:
-                continue
-            p_upper = str(prod).upper()
-            if any(m in p_upper for m in marcas):
-                desde_maestro.add(prod)
+    # Palabra completa, no substring (ver services/marcas.py)
+    from .marcas import compilar_marcas, contiene_marca
+    patron = compilar_marcas(marcas)
+    desde_maestro = {prod for prod in productos_unicos
+                     if prod and contiene_marca(prod, patron)}
 
     union = desde_maestro | desde_ia
     print(f"[Paso 2] Syngenta: maestro={len(desde_maestro)} + ia={len(desde_ia)} = "
           f"union {len(union)} productos. Solo IA aportó: "
           f"{len(desde_ia - desde_maestro)} adicionales.")
     return union
+
+
+def _guarda_sin_clasificar(reporte: list) -> list:
+    """Productos que la IA no pudo clasificar quedan FUERA de agroquímicos: avisarlo."""
+    revisar = [r["articulo"] for r in reporte if r.get("agroquimico") == "REVISAR"]
+    if not revisar:
+        return []
+    return [{
+        "nivel": "warning",
+        "titulo": f"{len(revisar)} producto(s) quedaron sin clasificar",
+        "detalle": ("La clasificación automática no respondió para estos productos, así que "
+                    "NO se cuentan como agroquímicos: el total de agroquímicos puede estar "
+                    f"subestimado. Ejemplos: {', '.join(map(str, revisar[:5]))}."),
+        "sugerencia": "Volvé a ejecutar el Paso 2 más tarde. Si persiste, avisá a soporte.",
+    }]
 
 
 def _guardas_paso2(df: pd.DataFrame, totales: dict) -> list:
@@ -449,6 +463,7 @@ def _generar_muestreo(
     ranking_productos: List[Dict],
     clientes_especiales: List[str],
     n_muestras: int = 70,
+    df_totales: pd.DataFrame = None,
 ) -> List[Dict]:
     """
     Selecciona 70 comprobantes de forma aleatoria ponderada entre
@@ -475,9 +490,15 @@ def _generar_muestreo(
     # Comprobantes únicos del pool (agrupar por número de comprobante)
     comp_cols = ["numero_comprobante", "tipo_comprobante", "fecha", "cliente", "monto_usd"]
     available_cols = [c for c in comp_cols if c in df_pool.columns]
-    df_comp = df_pool[available_cols].drop_duplicates(
-        subset=[c for c in ["numero_comprobante", "tipo_comprobante"] if c in available_cols]
-    )
+    claves = [c for c in ["numero_comprobante", "tipo_comprobante"] if c in available_cols]
+    df_comp = df_pool[available_cols].drop_duplicates(subset=claves)
+    # Monto del COMPROBANTE (suma de sus renglones), no el del primer renglón:
+    # en bajadas por renglón el auditor compara la muestra contra la factura.
+    if "monto_usd" in df_pool.columns and claves:
+        base = df_totales if df_totales is not None else df
+        totales = base[base.set_index(claves).index.isin(df_comp.set_index(claves).index)]             .groupby(claves)["monto_usd"].sum()
+        df_comp = df_comp.drop(columns=["monto_usd"]).merge(
+            totales.reset_index(), on=claves, how="left")
 
     # Forzar clientes especiales
     df_especiales = df_comp[df_comp.get("cliente", pd.Series(dtype=str)).isin(especiales)]

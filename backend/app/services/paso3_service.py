@@ -327,8 +327,11 @@ def _filtrar_gestion_por_marcas_crm(df_gestion: pd.DataFrame, marcas: set) -> pd
     if not marcas:
         return df[es_nc_nd_legitima].copy()
 
-    # Match si CUALQUIER marca está contenida en el articulo
-    matches = art_upper.apply(lambda s: any(b in s for b in marcas))
+    # Match si alguna marca aparece como PALABRA en el articulo (no substring:
+    # "COLOR" no debe matchear "COLORATUM"; ver services/marcas.py)
+    from .marcas import compilar_marcas, contiene_marca
+    patron = compilar_marcas(marcas)
+    matches = art_upper.apply(lambda s: contiene_marca(s, patron))
     return df[matches | es_nc_nd_legitima].copy()
 
 

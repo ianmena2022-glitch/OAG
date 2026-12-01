@@ -38,6 +38,7 @@ _PATRONES_NO_PRODUCTO = (
     "FLETE",           # FLETE / FLETES (servicio, no producto)
     "GASTO",           # GASTOS DE ENVIO, GASTOS
     "REDONDEO",
+    "SERVICIO",        # servicios facturados (ej. gestión comercial), no producto
 )
 
 
