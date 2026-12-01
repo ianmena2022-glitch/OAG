@@ -113,7 +113,9 @@ export default function Paso2({ expediente }: Props) {
     { key: 'articulo', label: 'Renglón', searchable: true },
     { key: 'motivo', label: 'Motivo', width: '190px',
       render: (v, row: any) => row.alerta_exclusividad
-        ? <span className="text-red-700 font-medium">bonificación / comisión</span>
+        ? <span className="text-red-700 font-medium" title={row.nota_alerta || undefined}>
+            bonificación / comisión{row.nota_alerta ? <span className="block text-[10px] font-normal text-oag-muted">{row.nota_alerta}</span> : null}
+          </span>
         : v },
     { key: 'monto_usd', label: 'Monto USD', type: 'usd', align: 'right', width: '130px' },
   ]
@@ -195,6 +197,10 @@ export default function Paso2({ expediente }: Props) {
                 {resultado.totales.alerta_exclusividad.renglones} renglón(es) de bonificaciones / comisiones
                 por {formatUSD(resultado.totales.alerta_exclusividad.monto_usd)}. Syngenta tiene exclusividad
                 con el DS: revisá de qué marca son.
+                {(resultado.totales.alerta_exclusividad.probables_descuentos ?? 0) > 0 && (
+                  <> De esos, {resultado.totales.alerta_exclusividad.probables_descuentos} parecen descuentos a
+                  clientes o gastos bancarios (igual quedan marcados para revisar).</>
+                )}
               </p>
               <button className="text-xs text-red-700 font-medium hover:underline whitespace-nowrap"
                 onClick={() => setTab('excluidos')}>Ver en No productos</button>

@@ -185,13 +185,14 @@ def ejecutar_paso2(
 
     # Exclusividad con Syngenta: bonificaciones/comisiones y conceptos
     # similares pueden indicar que el DS trabaja con otras marcas → alerta.
-    from .paso1_service import es_concepto_comercial
+    from .paso1_service import es_concepto_comercial, nota_concepto_comercial
     excluidos_todos = excluidos_detalle + [
         {"articulo": e["articulo"], "monto_usd": e["monto_usd"], "motivo": "marcado por la IA"}
         for e in excluidos_por_ia
     ]
     for e in excluidos_todos:
         e["alerta_exclusividad"] = es_concepto_comercial(e.get("articulo"))
+        e["nota_alerta"] = nota_concepto_comercial(e.get("articulo"))
     comerciales = [e for e in excluidos_todos if e["alerta_exclusividad"]]
 
     totales = {
@@ -204,6 +205,7 @@ def ejecutar_paso2(
         "excluidos_no_producto": excluidos_todos,
         "alerta_exclusividad": {
             "renglones": len(comerciales),
+            "probables_descuentos": sum(1 for e in comerciales if e["nota_alerta"]),
             "monto_usd": round(sum(float(e.get("monto_usd") or 0) for e in comerciales), 2),
         },
         "total_agro_usd": round(df_agro["monto_usd"].sum(), 2),

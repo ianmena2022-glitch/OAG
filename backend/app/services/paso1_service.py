@@ -90,11 +90,18 @@ _RE_DESCUENTO_CLIENTE = re.compile(
 
 
 def es_concepto_comercial(articulo) -> bool:
-    """True si el renglón es una bonificación/comisión que puede venir de un
-    acuerdo comercial (posible venta de otras marcas). Los descuentos del DS
-    a sus propios clientes (pronto pago, calidad de grano) no cuentan."""
+    """True si el renglón es una bonificación/comisión o similar. TODOS se
+    marcan: no se descarta información (ver `nota_concepto_comercial`)."""
+    return bool(_RE_COMERCIAL.search(_texto_articulo(articulo)))
+
+
+def nota_concepto_comercial(articulo) -> str:
+    """Aclaración para el auditor (no oculta nada): si el texto sugiere un
+    descuento del DS a su cliente o un gasto bancario, lo dice."""
     a = _texto_articulo(articulo)
-    return bool(_RE_COMERCIAL.search(a)) and not _RE_DESCUENTO_CLIENTE.search(a)
+    if _RE_COMERCIAL.search(a) and _RE_DESCUENTO_CLIENTE.search(a):
+        return "parece descuento a cliente o gasto bancario"
+    return ""
 _RE_RAIZ_NO_PRODUCTO = re.compile(
     r"(?<![A-Z])(?:" + "|".join(_RAICES_NO_PRODUCTO) + r")"
 )
