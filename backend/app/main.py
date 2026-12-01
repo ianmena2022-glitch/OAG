@@ -104,6 +104,12 @@ app.include_router(drive_routes.router, prefix="/api")
 app.include_router(tablas_routes.router, prefix="/api")
 
 
+@app.get("/logo.png", include_in_schema=False)
+def logo():
+    from fastapi.responses import FileResponse
+    return FileResponse(os.path.join(os.path.dirname(__file__), "static", "logo.png"), media_type="image/png")
+
+
 GITHUB_REPO = "ianmena2022-glitch/OAG"
 GITHUB_RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases/latest"
 
@@ -144,6 +150,7 @@ LANDING_HTML = """<!DOCTYPE html>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>OGSA — Sistema de Auditorías Comerciales</title>
+  <link rel="icon" type="image/png" href="/logo.png">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -157,25 +164,17 @@ LANDING_HTML = """<!DOCTYPE html>
 
     /* NAV */
     nav {
-      background: #1C2B3A;
+      background: #1E1665;
       padding: 0 40px;
       height: 56px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-bottom: 3px solid #C8A84B;
+      border-bottom: 3px solid #17E8C4;
     }
     .nav-brand { display: flex; align-items: center; gap: 12px; }
-    .nav-logo {
-      background: #1A4A8A;
-      color: white;
-      font-weight: 700;
-      font-size: 13px;
-      width: 36px; height: 36px;
-      border-radius: 8px;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .nav-name { color: #B0C4DE; font-size: 13px; font-weight: 500; letter-spacing: 0.3px; }
+    .nav-logo { width: 36px; height: 36px; border-radius: 50%; background: white; }
+    .nav-name { color: #C9C6EA; font-size: 13px; font-weight: 500; letter-spacing: 0.3px; }
     .nav-badge {
       background: #2D7A4F;
       color: white;
@@ -188,7 +187,7 @@ LANDING_HTML = """<!DOCTYPE html>
 
     /* HERO */
     .hero {
-      background: linear-gradient(135deg, #1C2B3A 0%, #1A3A5C 100%);
+      background: linear-gradient(135deg, #1E1665 0%, #2A2280 100%);
       color: white;
       padding: 80px 40px 70px;
       text-align: center;
@@ -200,7 +199,7 @@ LANDING_HTML = """<!DOCTYPE html>
       position: absolute;
       top: -60px; right: -60px;
       width: 300px; height: 300px;
-      background: rgba(26, 74, 138, 0.25);
+      background: rgba(23, 232, 196, 0.10);
       border-radius: 50%;
     }
     .hero::after {
@@ -208,12 +207,12 @@ LANDING_HTML = """<!DOCTYPE html>
       position: absolute;
       bottom: -80px; left: -40px;
       width: 250px; height: 250px;
-      background: rgba(26, 74, 138, 0.15);
+      background: rgba(23, 232, 196, 0.07);
       border-radius: 50%;
     }
     .hero-inner { position: relative; z-index: 1; max-width: 680px; margin: 0 auto; }
     .hero-eyebrow {
-      color: #7FB3E8;
+      color: #19F5CF;
       font-size: 12px;
       font-weight: 600;
       letter-spacing: 2px;
@@ -227,10 +226,10 @@ LANDING_HTML = """<!DOCTYPE html>
       margin-bottom: 20px;
       letter-spacing: -0.5px;
     }
-    .hero h1 span { color: #7FB3E8; }
+    .hero h1 span { color: #19F5CF; }
     .hero p {
       font-size: 16px;
-      color: #9CB8D8;
+      color: #C9C6EA;
       line-height: 1.7;
       margin-bottom: 36px;
       max-width: 560px;
@@ -241,8 +240,8 @@ LANDING_HTML = """<!DOCTYPE html>
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      background: #1A4A8A;
-      color: white;
+      background: #17E8C4;
+      color: #1E1665;
       font-size: 15px;
       font-weight: 600;
       padding: 14px 32px;
@@ -250,24 +249,24 @@ LANDING_HTML = """<!DOCTYPE html>
       text-decoration: none;
       border: 2px solid transparent;
       transition: all 0.2s;
-      box-shadow: 0 4px 20px rgba(26,74,138,0.4);
+      box-shadow: 0 4px 20px rgba(23,232,196,0.4);
     }
     .btn-download:hover {
-      background: #2A5FA8;
-      border-color: #7FB3E8;
+      background: #19F5CF;
+      border-color: white;
       transform: translateY(-1px);
-      box-shadow: 0 6px 24px rgba(26,74,138,0.5);
+      box-shadow: 0 6px 24px rgba(23,232,196,0.5);
     }
     .btn-download svg { flex-shrink: 0; }
     .download-note {
       margin-top: 14px;
       font-size: 12px;
-      color: #6B8BA8;
+      color: #9A95D0;
     }
 
     /* STATS */
     .stats {
-      background: #1A3A5C;
+      background: #2A2280;
       border-top: 1px solid rgba(255,255,255,0.07);
       padding: 24px 40px;
       display: flex;
@@ -280,8 +279,8 @@ LANDING_HTML = """<!DOCTYPE html>
       border-right: 1px solid rgba(255,255,255,0.1);
     }
     .stat:last-child { border-right: none; }
-    .stat-num { font-size: 22px; font-weight: 700; color: #7FB3E8; }
-    .stat-lbl { font-size: 11px; color: #6B8BA8; margin-top: 2px; }
+    .stat-num { font-size: 22px; font-weight: 700; color: #19F5CF; }
+    .stat-lbl { font-size: 11px; color: #9A95D0; margin-top: 2px; }
 
     /* FEATURES */
     .features {
@@ -293,7 +292,7 @@ LANDING_HTML = """<!DOCTYPE html>
       text-align: center;
       font-size: 22px;
       font-weight: 700;
-      color: #1C2B3A;
+      color: #1E1665;
       margin-bottom: 8px;
     }
     .features-sub {
@@ -315,18 +314,18 @@ LANDING_HTML = """<!DOCTYPE html>
       transition: box-shadow 0.2s, border-color 0.2s;
     }
     .feature-card:hover {
-      border-color: #1A4A8A;
-      box-shadow: 0 4px 16px rgba(26,74,138,0.1);
+      border-color: #1E1665;
+      box-shadow: 0 4px 16px rgba(23,232,196,0.1);
     }
     .feature-icon {
       width: 40px; height: 40px;
-      background: #E8EFF7;
+      background: #E3FBF6;
       border-radius: 8px;
       display: flex; align-items: center; justify-content: center;
       font-size: 20px;
       margin-bottom: 14px;
     }
-    .feature-card h3 { font-size: 14px; font-weight: 600; color: #1C2B3A; margin-bottom: 8px; }
+    .feature-card h3 { font-size: 14px; font-weight: 600; color: #1E1665; margin-bottom: 8px; }
     .feature-card p { font-size: 13px; color: #6B7280; line-height: 1.6; }
 
     /* STEPS */
@@ -341,7 +340,7 @@ LANDING_HTML = """<!DOCTYPE html>
       text-align: center;
       font-size: 22px;
       font-weight: 700;
-      color: #1C2B3A;
+      color: #1E1665;
       margin-bottom: 8px;
     }
     .steps-sub {
@@ -362,31 +361,31 @@ LANDING_HTML = """<!DOCTYPE html>
       background: #F5F6F8;
       border-radius: 10px;
       padding: 18px;
-      border-left: 3px solid #1A4A8A;
+      border-left: 3px solid #1E1665;
     }
     .step-num {
       font-size: 22px;
       font-weight: 700;
-      color: #1A4A8A;
+      color: #1E1665;
       line-height: 1;
       min-width: 28px;
     }
-    .step-content h4 { font-size: 13px; font-weight: 600; color: #1C2B3A; margin-bottom: 4px; }
+    .step-content h4 { font-size: 13px; font-weight: 600; color: #1E1665; margin-bottom: 4px; }
     .step-content p { font-size: 12px; color: #6B7280; line-height: 1.5; }
 
     /* CTA */
     .cta {
-      background: #1C2B3A;
+      background: #1E1665;
       padding: 56px 40px;
       text-align: center;
-      border-top: 3px solid #C8A84B;
+      border-top: 3px solid #17E8C4;
     }
     .cta h2 { font-size: 26px; font-weight: 700; color: white; margin-bottom: 12px; }
-    .cta p { color: #9CB8D8; font-size: 15px; margin-bottom: 28px; }
+    .cta p { color: #C9C6EA; font-size: 15px; margin-bottom: 28px; }
 
     /* FOOTER */
     footer {
-      background: #111B27;
+      background: #140F47;
       color: #4B5C70;
       text-align: center;
       padding: 20px 40px;
@@ -406,7 +405,7 @@ LANDING_HTML = """<!DOCTYPE html>
 
   <nav>
     <div class="nav-brand">
-      <div class="nav-logo">OGSA</div>
+      <img class="nav-logo" src="/logo.png" alt="OGSA">
       <span class="nav-name">Auditorías Comerciales</span>
     </div>
     <span class="nav-badge">EN PRODUCCIÓN</span>

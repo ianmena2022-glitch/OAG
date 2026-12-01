@@ -24,11 +24,19 @@ function Snapshot({ expId, edicion, cerrar }: { expId: number; edicion: any; cer
   }, [data, edicion.fila_key])
   const cols = useMemo(() => (data?.filas?.[0] ? Object.keys(data.filas[0]) : []).map((k) => ({
     key: k, label: k,
-    render: (v: any, row: any) => (
-      <span className={cn(row.__editada && k === edicion.columna && 'font-bold text-red-700')}>
-        {v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)}
-      </span>
-    ),
+    render: (v: any, row: any) => {
+      const txt = v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)
+      if (row.__editada && k === edicion.columna) {
+        return (
+          <span className="whitespace-nowrap">
+            <span className="line-through text-red-700">{txt}</span>
+            <span className="mx-1 text-oag-muted">→</span>
+            <span className="font-bold text-green-700">{fmt(edicion.valor_nuevo)}</span>
+          </span>
+        )
+      }
+      return <span>{txt}</span>
+    },
   })), [data, edicion.columna])
 
   return (
