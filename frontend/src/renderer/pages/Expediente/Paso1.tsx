@@ -360,39 +360,6 @@ export default function Paso1({ expediente }: Props) {
 
       {resultado && (
         <>
-          <PasoFeedback
-            validacion={resultado.validacion}
-            parserDiagnostico={resultado.parser_diagnostico}
-          />
-
-          <HipotesisPanel
-            expId={expediente.id}
-            datos={resultado.hipotesis}
-            hayDiferencias={['solo_arca', 'solo_gestion', 'pv_no_electronico', 'con_diferencia', 'interno']
-              .some((k) => (resultado.resumen?.[k] ?? 0) > 0)}
-            onGenerar={() => hipotesisMutation.mutate()}
-            generando={hipotesisMutation.isPending}
-          />
-
-          {/* Alertas estructurales (SOLO_GESTION, etc.) */}
-          {(resultado.alertas || []).map((alerta: any, i: number) => {
-            const est = ALERTA_ESTILOS[alerta.nivel] || ALERTA_ESTILOS.error
-            return (
-              <div key={i} className={cn('card p-4 flex items-start gap-3', est.box)}>
-                <AlertTriangle size={16} className={cn('flex-shrink-0 mt-0.5', est.icon)} />
-                <div>
-                  <p className={cn('text-sm font-semibold', est.title)}>{alerta.titulo}</p>
-                  <p className={cn('text-xs mt-0.5 leading-relaxed', est.text)}>{alerta.detalle}</p>
-                  {alerta.sugerencia && (
-                    <p className={cn('text-xs mt-1.5 leading-relaxed', est.text)}>
-                      <strong>Qué hacer:</strong> {alerta.sugerencia}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-
           {/* Resumen */}
           {resumen.archivos_gestion > 1 && (
             <div className="card p-3 border-blue-200 bg-blue-50/40 flex items-center gap-2">
@@ -446,12 +413,46 @@ export default function Paso1({ expediente }: Props) {
             )
           })()}
 
+          <PasoFeedback
+            validacion={resultado.validacion}
+            parserDiagnostico={resultado.parser_diagnostico}
+          />
+
+          <HipotesisPanel
+            expId={expediente.id}
+            datos={resultado.hipotesis}
+            hayDiferencias={['solo_arca', 'solo_gestion', 'pv_no_electronico', 'con_diferencia', 'interno']
+              .some((k) => (resultado.resumen?.[k] ?? 0) > 0)}
+            onGenerar={() => hipotesisMutation.mutate()}
+            generando={hipotesisMutation.isPending}
+          />
+
+          {/* Alertas estructurales (SOLO_GESTION, etc.) */}
+          {(resultado.alertas || []).map((alerta: any, i: number) => {
+            const est = ALERTA_ESTILOS[alerta.nivel] || ALERTA_ESTILOS.error
+            return (
+              <div key={i} className={cn('card p-4 flex items-start gap-3', est.box)}>
+                <AlertTriangle size={16} className={cn('flex-shrink-0 mt-0.5', est.icon)} />
+                <div>
+                  <p className={cn('text-sm font-semibold', est.title)}>{alerta.titulo}</p>
+                  <p className={cn('text-xs mt-0.5 leading-relaxed', est.text)}>{alerta.detalle}</p>
+                  {alerta.sugerencia && (
+                    <p className={cn('text-xs mt-1.5 leading-relaxed', est.text)}>
+                      <strong>Qué hacer:</strong> {alerta.sugerencia}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+
           {/* Tabla de conciliación */}
           <div className="card p-5">
             <h3 className="section-title">Conciliación por Comprobante</h3>
             <DataTable
               columns={columns}
               data={conciliacion}
+              editable={{ expId: expediente.id, tabla: 'p1_conciliacion', ds: expediente.nombre_distribuidor }}
               searchable
               searchKeys={['numero', 'cliente', 'estado']}
               maxHeight="360px"

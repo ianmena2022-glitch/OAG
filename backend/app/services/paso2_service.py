@@ -141,6 +141,20 @@ def ejecutar_paso2(
     # IA fallo o lo clasifico mal.
     productos_agro |= productos_syngenta
 
+    # Correcciones manuales del auditor (tabla Clasificación editada): mandan
+    # por sobre la IA y el maestro, y así llegan al Paso 3 y al informe.
+    if db is not None:
+        from .tablas_service import overrides_clasificacion
+        for prod, ov in overrides_clasificacion(db, expediente_id).items():
+            if ov.get("syngenta") == "SI":
+                productos_syngenta.add(prod); productos_agro.add(prod)
+            elif ov.get("syngenta") == "NO":
+                productos_syngenta.discard(prod)
+            if ov.get("agroquimico") == "SI":
+                productos_agro.add(prod)
+            elif ov.get("agroquimico") == "NO" and prod not in productos_syngenta:
+                productos_agro.discard(prod)
+
     df_agro = df[df["articulo"].isin(productos_agro)].copy()
     df_syngenta = df[df["articulo"].isin(productos_syngenta)].copy()
 

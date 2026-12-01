@@ -138,12 +138,6 @@ export const adminAPI = {
     return api.post('/api/admin/maestro-syngenta', form)
   },
   obtenerMaestro: () => api.get('/api/admin/maestro-syngenta'),
-  cargarGlosario: (file: File) => {
-    const form = new FormData()
-    form.append('file', file)
-    return api.post('/api/admin/glosario', form)
-  },
-  obtenerGlosario: () => api.get('/api/admin/glosario'),
   cargarTiposCambio: (file: File) => {
     const form = new FormData()
     form.append('file', file)
@@ -209,4 +203,21 @@ export const driveAPI = {
     const r = await api.get(`/api/drive/archivos/${id}/descargar`, { responseType: 'blob' })
     return new File([r.data], nombre, { type: r.data.type })
   },
+}
+
+// ── Tablas editables (ediciones, log, Excel) ─────────────────────────────────
+
+export const tablasAPI = {
+  estado: (expId: number) => api.get(`/api/expedientes/${expId}/tablas/estado`),
+  log: (expId: number) => api.get(`/api/expedientes/${expId}/tablas/ediciones`),
+  snapshot: (expId: number, snapId: number) => api.get(`/api/expedientes/${expId}/tablas/snapshots/${snapId}`),
+  revertir: (expId: number, edicionId: number) =>
+    api.post(`/api/expedientes/${expId}/tablas/ediciones/${edicionId}/revertir`),
+  ediciones: (expId: number, tabla: string) => api.get(`/api/expedientes/${expId}/tablas/${tabla}/ediciones`),
+  guardar: (expId: number, tabla: string, cambios: { fila_key: string; columna: string; valor: any }[]) =>
+    api.post(`/api/expedientes/${expId}/tablas/${tabla}/guardar`, { cambios }),
+  excel: (expId: number, tabla: string, columnas: { key: string; label: string; type?: string }[]) =>
+    api.get(`/api/expedientes/${expId}/tablas/${tabla}/excel`, {
+      params: { columnas: JSON.stringify(columnas) }, responseType: 'arraybuffer',
+    }),
 }

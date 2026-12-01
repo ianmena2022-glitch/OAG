@@ -4,16 +4,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { useAuthStore, isAdminRole, canSeeLogs, useNotificationStore } from '../../store'
 import { cn, PASO_LABELS, downloadBlob } from '../../lib/utils'
-import { Loader, CheckCircle, Circle, ArrowRight, Users, Terminal, Download } from 'lucide-react'
+import { Loader, CheckCircle, Circle, ArrowRight, Users, Terminal, Download, History, AlertTriangle } from 'lucide-react'
 import Paso1 from './Paso1'
 import Paso2 from './Paso2'
 import Paso3 from './Paso3'
 import Paso4 from './Paso4'
 import Paso5 from './Paso5'
-import Paso6 from './Paso6'
 import ColaboradoresPanel from '../../components/ColaboradoresPanel'
 import LogsPanel from '../../components/LogsPanel'
 import { EtapaSelect } from '../CRM'
+import HistorialEdiciones from '../../components/HistorialEdiciones'
+import { tablasAPI } from '../../lib/api'
 import RevisionPanel from '../../components/RevisionPanel'
 
 const PASO_COMPONENTS: Record<number, React.ComponentType<{ expediente: any }>> = {
@@ -22,7 +23,6 @@ const PASO_COMPONENTS: Record<number, React.ComponentType<{ expediente: any }>> 
   3: Paso3,
   4: Paso4,
   5: Paso5,
-  6: Paso6,
 }
 
 const ESTADO_COLORS: Record<string, string> = {
@@ -36,6 +36,12 @@ export default function ExpedientePage() {
   const qc = useQueryClient()
   const [pasoActivo, setPasoActivo] = useState(1)
   const [colabOpen, setColabOpen] = useState(false)
+  const [historialOpen, setHistorialOpen] = useState(false)
+  const { data: estadoTablas } = useQuery<any>({
+    queryKey: ['tablas-estado', id],
+    queryFn: () => tablasAPI.estado(Number(id)).then((r) => r.data),
+    enabled: !!id,
+  })
   const [logsOpen, setLogsOpen] = useState(false)
   const currentUser = useAuthStore((s) => s.user)
   const { push } = useNotificationStore()
@@ -104,6 +110,13 @@ export default function ExpedientePage() {
             <Users size={12} />
             Colaboradores
           </button>
+          <button
+            onClick={() => setHistorialOpen(true)}
+            className="mt-2 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text"
+          >
+            <History size={12} />
+            Historial de ediciones
+          </button>
           {puedeVerLogs && (
             <button
               onClick={() => setLogsOpen(!logsOpen)}
@@ -139,7 +152,7 @@ export default function ExpedientePage() {
         </div>
 
         <div className="card overflow-hidden">
-          {[1, 2, 3, 4, 5, 6].map((p) => {
+          {[1, 2, 3, 4, 5].map((p) => {
             const done = expediente.pasos_completados?.includes(p)
             const active = pasoActivo === p
             const available = p === 1 || expediente.pasos_completados?.includes(p - 1) || done
@@ -176,6 +189,18 @@ export default function ExpedientePage() {
 
       {/* Contenido del paso (o logs si el técnico los pidió) */}
       <div className="flex-1 min-w-0">
+        {(estadoTablas?.desactualizados || []).length > 0 && (
+          <div className="card p-3 mb-4 border-amber-300 bg-amber-50 flex items-start gap-2">
+            <AlertTriangle size={15} className="text-amber-700 flex-shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900">
+              Hay ediciones manuales que todavía no llegaron a:{' '}
+              {estadoTablas.desactualizados.map((d: any) => (
+                <span key={d.paso} className="mr-2"><b>Paso {d.paso}</b> (por {d.por.join(', ')})</span>
+              ))}
+              — volvé a correr esos pasos.
+            </div>
+          </div>
+        )}
         {logsOpen && puedeVerLogs ? (
           <LogsPanel expedienteId={Number(id)} />
         ) : (
@@ -183,6 +208,7 @@ export default function ExpedientePage() {
         )}
       </div>
 
+      {historialOpen && <HistorialEdiciones expId={Number(id)} cerrar={() => setHistorialOpen(false)} />}
       {colabOpen && (
         <ColaboradoresPanel
           expedienteId={Number(id)}

@@ -84,6 +84,14 @@ export default function Paso2({ expediente }: Props) {
     },
   ]
 
+  const colsApertura: Column<any>[] = [
+    { key: 'articulo', label: 'Producto', width: '220px' },
+    { key: 'syngenta', label: 'Syngenta', width: '80px', align: 'center',
+      render: (v) => v === 'SI' ? <span className="badge-ok">SÍ</span> : <span className="text-oag-muted text-xs">—</span> },
+    { key: 'Total', label: 'Total USD', type: 'usd', align: 'right', width: '120px' },
+    ...MESES_FULL.map((m) => ({ key: m, label: m.slice(0, 3), type: 'usd' as const, align: 'right' as const, width: '100px' })),
+  ]
+
   const colsClasificacion: Column<any>[] = [
     { key: 'articulo', label: 'Producto' },
     {
@@ -158,8 +166,6 @@ export default function Paso2({ expediente }: Props) {
 
       {resultado && (
         <>
-          <PasoFeedback validacion={resultado.validacion} />
-
           {/* Totales */}
           <div className="grid grid-cols-5 gap-3">
             {[
@@ -177,6 +183,8 @@ export default function Paso2({ expediente }: Props) {
               </div>
             ))}
           </div>
+
+          <PasoFeedback validacion={resultado.validacion} />
 
           {/* Tabs */}
           <div className="card overflow-hidden">
@@ -206,10 +214,10 @@ export default function Paso2({ expediente }: Props) {
 
             <div className="p-5">
               {tab === 'ranking_c' && (
-                <DataTable columns={colsClientes} data={resultado.ranking_clientes || []} searchable searchKeys={['cliente']} maxHeight="340px" />
+                <DataTable columns={colsClientes} data={resultado.ranking_clientes || []} editable={{ expId: expediente.id, tabla: 'p2_ranking_clientes', ds: expediente.nombre_distribuidor }} searchable searchKeys={['cliente']} maxHeight="340px" />
               )}
               {tab === 'ranking_p' && (
-                <DataTable columns={colsProductos} data={resultado.ranking_productos || []} searchable searchKeys={['articulo']} maxHeight="340px" />
+                <DataTable columns={colsProductos} data={resultado.ranking_productos || []} editable={{ expId: expediente.id, tabla: 'p2_ranking_productos', ds: expediente.nombre_distribuidor }} searchable searchKeys={['articulo']} maxHeight="340px" />
               )}
               {tab === 'muestreo' && (
                 <>
@@ -217,7 +225,7 @@ export default function Paso2({ expediente }: Props) {
                     <span className="badge-warning">ESPECIAL</span>
                     <span className="text-xs text-oag-muted">= Cliente de la lista de especiales (forzado)</span>
                   </div>
-                  <DataTable columns={colsMuestreo} data={resultado.muestreo || []} searchable searchKeys={['cliente', 'numero_comprobante']} maxHeight="340px" />
+                  <DataTable columns={colsMuestreo} data={resultado.muestreo || []} editable={{ expId: expediente.id, tabla: 'p2_muestreo', ds: expediente.nombre_distribuidor }} searchable searchKeys={['cliente', 'numero_comprobante']} maxHeight="340px" />
                 </>
               )}
               {tab === 'excluidos' && (
@@ -227,43 +235,16 @@ export default function Paso2({ expediente }: Props) {
                     ajustes, servicios…). Suman {formatUSD(resultado.totales?.excluido_no_producto_usd)}.
                     Si alguno es un producto real, avisá: la IA pudo equivocarse.
                   </p>
-                  <DataTable columns={colsExcluidos} data={resultado.totales?.excluidos_no_producto || []} searchable searchKeys={['articulo']} maxHeight="340px" />
+                  <DataTable columns={colsExcluidos} data={resultado.totales?.excluidos_no_producto || []} editable={{ expId: expediente.id, tabla: 'p2_excluidos', ds: expediente.nombre_distribuidor }} searchable searchKeys={['articulo']} maxHeight="340px" />
                 </>
               )}
               {tab === 'clasificacion' && (
-                <DataTable columns={colsClasificacion} data={resultado.clasificacion || []} searchable searchKeys={['articulo']} maxHeight="340px" />
+                <DataTable columns={colsClasificacion} data={resultado.clasificacion || []} editable={{ expId: expediente.id, tabla: 'p2_clasificacion', ds: expediente.nombre_distribuidor }} searchable searchKeys={['articulo']} maxHeight="340px" />
               )}
               {tab === 'apertura' && (
-                <div className="overflow-auto max-h-96">
-                  <table className="w-full border-collapse text-xs">
-                    <thead className="sticky top-0">
-                      <tr>
-                        <th className="table-header text-left min-w-[200px]">Producto</th>
-                        <th className="table-header text-center w-20">Syngenta</th>
-                        <th className="table-header text-right w-24">Total USD</th>
-                        {MESES_FULL.map((m) => (
-                          <th key={m} className="table-header text-right w-20">{m.slice(0, 3)}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(resultado.tabla_apertura || []).map((row: any, i: number) => (
-                        <tr key={i} className={cn('hover:bg-blue-50/30', i % 2 === 0 ? 'bg-white' : 'bg-oag-zebra', row.syngenta === 'SI' && 'bg-blue-50/60')}>
-                          <td className="table-cell font-medium">{row.articulo}</td>
-                          <td className="table-cell text-center">
-                            {row.syngenta === 'SI' ? <span className="badge-ok">SÍ</span> : <span className="text-oag-muted text-xs">—</span>}
-                          </td>
-                          <td className="table-cell text-right font-mono font-semibold">{formatUSD(row.Total)}</td>
-                          {MESES_FULL.map((m) => (
-                            <td key={m} className="table-cell text-right font-mono">
-                              {row[m] ? formatUSD(row[m]).replace('USD', '').trim() : '—'}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable columns={colsApertura} data={resultado.tabla_apertura || []} searchable searchKeys={['articulo']} maxHeight="340px"
+                  rowClassName={(row: any) => (row.syngenta === 'SI' ? 'bg-blue-50/60' : '')}
+                  editable={{ expId: expediente.id, tabla: 'p2_tabla_apertura', ds: expediente.nombre_distribuidor }} />
               )}
             </div>
           </div>

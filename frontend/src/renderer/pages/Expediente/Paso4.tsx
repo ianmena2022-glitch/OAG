@@ -53,6 +53,12 @@ export default function Paso4({ expediente }: Props) {
   const canRun = !!getArchivo('COMPROBANTES_RECIBIDOS')
   const resumen = resultado?.resumen || []
   const totales = resultado?.totales || {}
+  const colsResumen: Column<any>[] = [
+    { key: 'nombre_proveedor', label: 'Proveedor', width: '240px' },
+    { key: 'cuit_proveedor', label: 'CUIT', width: '120px', align: 'center' },
+    { key: 'Total', label: 'Total USD', type: 'usd', align: 'right', width: '120px' },
+    ...MESES_FULL.map((m) => ({ key: m, label: m.slice(0, 3), type: 'usd' as const, align: 'right' as const, width: '100px' })),
+  ]
 
   return (
     <div className="space-y-5">
@@ -111,8 +117,6 @@ export default function Paso4({ expediente }: Props) {
 
       {resultado && (
         <>
-          <PasoFeedback validacion={resultado.validacion} parserDiagnostico={resultado.parser_diagnostico} />
-
           <div className="grid grid-cols-2 gap-3">
             <div className="card p-3">
               <p className="text-xs text-oag-muted">Total Compras (USD)</p>
@@ -124,37 +128,19 @@ export default function Paso4({ expediente }: Props) {
             </div>
           </div>
 
+          <PasoFeedback validacion={resultado.validacion} parserDiagnostico={resultado.parser_diagnostico} />
+
           {/* Tabla resumen compras */}
           <div className="card p-5">
             <h3 className="section-title">Resumen de Compras por Proveedor (USD)</h3>
-            <div className="overflow-auto max-h-96">
-              <table className="w-full border-collapse text-xs">
-                <thead className="sticky top-0">
-                  <tr>
-                    <th className="table-header text-left min-w-[220px]">Proveedor</th>
-                    <th className="table-header text-center w-28">CUIT</th>
-                    <th className="table-header text-right w-24">Total USD</th>
-                    {MESES_FULL.map((m) => (
-                      <th key={m} className="table-header text-right w-20">{m.slice(0, 3)}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {resumen.map((row: any, i: number) => (
-                    <tr key={i} className={i % 2 === 0 ? 'bg-white hover:bg-blue-50/20' : 'bg-oag-zebra hover:bg-blue-50/20'}>
-                      <td className="table-cell font-medium">{row.nombre_proveedor}</td>
-                      <td className="table-cell text-center text-oag-muted">{row.cuit_proveedor}</td>
-                      <td className="table-cell text-right font-mono font-bold">{formatUSD(row.Total)}</td>
-                      {MESES_FULL.map((m) => (
-                        <td key={m} className="table-cell text-right font-mono">
-                          {row[m] ? formatUSD(row[m]).replace('USD ', '') : '—'}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              columns={colsResumen}
+              data={resumen}
+              searchable
+              searchKeys={['nombre_proveedor', 'cuit_proveedor']}
+              maxHeight="384px"
+              editable={{ expId: expediente.id, tabla: 'p4_resumen', ds: expediente.nombre_distribuidor }}
+            />
           </div>
         </>
       )}

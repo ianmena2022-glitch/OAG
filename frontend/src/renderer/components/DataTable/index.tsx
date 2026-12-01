@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import { cn, formatUSD, formatNumber } from '../../lib/utils'
+import { ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, Search, FileSpreadsheet, Maximize2, Loader } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { cn, formatUSD, formatNumber, downloadBlob } from '../../lib/utils'
+import { tablasAPI } from '../../lib/api'
+import { clavesFilas, TITULOS_TABLA } from '../../lib/tablas'
+import { useNotificationStore } from '../../store'
+import GrillaEditable from './GrillaEditable'
 
 export interface Column<T> {
   key: keyof T | string
@@ -21,6 +26,9 @@ interface DataTableProps<T> {
   rowClassName?: (row: T, index: number) => string
   /** Filas por página. Dibujar decenas de miles de filas congela la app (LUJAN: 111k). */
   pageSize?: number
+  /** Tabla de resultados del expediente: habilita "Abrir en Excel" y la
+   *  edición en pantalla completa (con registro de cambios). */
+  editable?: { expId: number; tabla: string; ds: string }
 }
 
 export default function DataTable<T extends Record<string, any>>({
@@ -32,7 +40,69 @@ export default function DataTable<T extends Record<string, any>>({
   emptyMessage = 'Sin datos para mostrar',
   rowClassName,
   pageSize = 200,
+  editable,
 }: DataTableProps<T>) {
+  const qc = useQueryClient()
+  const { push } = useNotificationStore()
+  const [grilla, setGrilla] = useState(false)
+  const [exportando, setExportando] = useState(false)
+  const claves = useMemo(() => (editable ? clavesFilas(data, editable.tabla) : []), [data, editable?.tabla])
+  const claveDe = useMemo(() => {
+    const m = new Map<any, string>()
+    data.forEach((r, i) => m.set(r, claves[i]))
+    return m
+  }, [data, claves])
+  const { data: edicionesSrv = [] } = useQuery<any[]>({
+    queryKey: ['tabla-ediciones', editable?.expId, editable?.tabla],
+    queryFn: () => tablasAPI.ediciones(editable!.expId, editable!.tabla).then((r) => r.data),
+    enabled: !!editable,
+  })
+  const editadas = useMemo(() => {
+    const m = new Map<string, any>()
+    edicionesSrv.forEach((e) => m.set(`${e.fila_key}::${e.columna}`, e))
+    return m
+  }, [edicionesSrv])
+  const titulo = editable ? TITULOS_TABLA[editable.tabla] || editable.tabla : ''
+
+  const abrirExcel = async () => {
+    if (!editable) return
+    setExportando(true)
+    try {
+      const cols = columns
+        .filter((c) => data.some((r) => Object.prototype.hasOwnProperty.call(r, c.key as string)))
+        .map((c) => ({ key: String(c.key), label: c.label, type: c.type }))
+      const r = await tablasAPI.excel(editable.expId, editable.tabla, cols)
+      const nombre = `${titulo}.xlsx`
+      const el = (window as any).electron
+      if (el?.abrirExcel) {
+        const ruta = await el.abrirExcel(editable.ds, nombre, r.data)
+        push('success', `Guardado en ${ruta}`)
+      } else {
+        downloadBlob(new Blob([r.data]), nombre)
+      }
+    } catch (e: any) {
+      push('error', e?.message || 'No se pudo generar el Excel')
+    } finally {
+      setExportando(false)
+    }
+  }
+
+  const guardarGrilla = async (cambios: { fila_key: string; columna: string; valor: any }[]) => {
+    if (cambios.length && editable) {
+      try {
+        const r = await tablasAPI.guardar(editable.expId, editable.tabla, cambios)
+        push('success', `${r.data.guardados} cambio(s) guardado(s)`)
+        if (r.data.afecta?.length) {
+          push('warning', `Volvé a correr ${r.data.afecta.map((p: number) => `Paso ${p}`).join(', ')} para que tomen estos cambios`)
+        }
+        await qc.invalidateQueries()
+      } catch (e: any) {
+        push('error', e.response?.data?.detail || 'No se pudieron guardar los cambios')
+        return   // la grilla queda abierta para no perder lo editado
+      }
+    }
+    setGrilla(false)
+  }
   const [search, setSearch] = useState('')
   const [sortKey, setSortKey] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
@@ -103,6 +173,26 @@ export default function DataTable<T extends Record<string, any>>({
 
   return (
     <div className="flex flex-col gap-2">
+      {grilla && editable && (
+        <GrillaEditable titulo={titulo} tabla={editable.tabla} columns={columns as any} data={data}
+          claves={claves} editadasServidor={editadas} onCerrar={guardarGrilla} />
+      )}
+      {editable && (
+        <div className="flex items-center justify-end gap-2 -mb-1">
+          {edicionesSrv.length > 0 && (
+            <span className="text-xs text-amber-700 mr-auto">{edicionesSrv.length} celda(s) editada(s) a mano</span>
+          )}
+          <button type="button" onClick={abrirExcel} disabled={exportando}
+            className="flex items-center gap-1 text-xs px-2 py-1 rounded border border-oag-border hover:bg-oag-zebra text-oag-text">
+            {exportando ? <Loader size={12} className="animate-spin" /> : <FileSpreadsheet size={12} className="text-green-700" />}
+            Abrir en Excel
+          </button>
+          <button type="button" onClick={() => setGrilla(true)} disabled={!data.length}
+            className="flex items-center gap-1 text-xs px-2 py-1 rounded border border-oag-border hover:bg-oag-zebra text-oag-text">
+            <Maximize2 size={12} /> Pantalla completa / editar
+          </button>
+        </div>
+      )}
       {searchable && (
         <div className="relative">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-oag-muted" />
@@ -157,18 +247,23 @@ export default function DataTable<T extends Record<string, any>>({
                     rowClassName?.(row, i)
                   )}
                 >
-                  {columns.map((col) => (
+                  {columns.map((col) => {
+                    const ed = editable ? editadas.get(`${claveDe.get(row)}::${String(col.key)}`) : undefined
+                    return (
                     <td
                       key={String(col.key)}
+                      title={ed ? `Editado por ${ed.usuario ?? '—'} · original: ${ed.valor_original ?? '(vacío)'}` : undefined}
                       className={cn(
                         'table-cell',
+                        ed && '!bg-amber-100',
                         col.align === 'right' && 'text-right',
                         col.align === 'center' && 'text-center'
                       )}
                     >
                       {renderCell(col, row)}
                     </td>
-                  ))}
+                    )
+                  })}
                 </tr>
                 )
               })

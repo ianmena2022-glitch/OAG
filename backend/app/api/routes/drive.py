@@ -23,7 +23,7 @@ from .expedientes import _get_exp
 
 router = APIRouter(prefix="/drive", tags=["drive"])
 
-CARPETAS_FIJAS = [f"Paso {n}" for n in range(1, 7)] + ["General"]
+CARPETAS_FIJAS = [f"Paso {n}" for n in range(1, 6)] + ["General"]
 
 
 def _requiere_drive():
@@ -107,7 +107,7 @@ def subir(expediente_id: int = Form(...), paso: Optional[int] = Form(None),
           db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     _requiere_drive()
     exp = _get_exp(expediente_id, db, u)
-    if paso is not None and not 1 <= paso <= 6:
+    if paso is not None and not 1 <= paso <= 5:
         raise HTTPException(400, "Paso inválido")
     contenido = file.file.read()
     f = drive.subir(db, exp, file.filename, contenido, u.id, paso=paso,

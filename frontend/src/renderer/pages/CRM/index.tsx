@@ -50,7 +50,7 @@ export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa:
 function Pasos({ completados }: { completados: number[] }) {
   return (
     <div className="flex gap-0.5">
-      {[1, 2, 3, 4, 5, 6].map(p => (
+      {[1, 2, 3, 4, 5].map(p => (
         <span key={p} className={cn('w-3 h-1.5 rounded-sm', completados.includes(p) ? 'bg-oag-accent' : 'bg-oag-border')} />
       ))}
     </div>

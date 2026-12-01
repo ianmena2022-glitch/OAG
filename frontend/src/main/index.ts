@@ -1,5 +1,6 @@
-﻿import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { autoUpdater } from 'electron-updater'
 
@@ -91,6 +92,26 @@ function setupAutoUpdater(win: BrowserWindow) {
   // Re-verificar cada 4 horas
   setInterval(() => autoUpdater.checkForUpdates(), 4 * 60 * 60 * 1000)
 }
+
+// IPC: guardar una tabla como Excel en Escritorio/OGSA/<DS>/ y abrirla
+const limpiarNombre = (t: string) => (t || 'sin nombre').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
+ipcMain.handle('excel:abrir', async (_e, { ds, nombre, data }: { ds: string; nombre: string; data: ArrayBuffer }) => {
+  const dir = join(app.getPath('desktop'), 'OGSA', limpiarNombre(ds))
+  mkdirSync(dir, { recursive: true })
+  const base = limpiarNombre(nombre).replace(/\.xlsx$/i, '')
+  let ruta = join(dir, `${base}.xlsx`)
+  try {
+    writeFileSync(ruta, Buffer.from(data))
+  } catch {
+    // Si el archivo anterior está abierto en Excel, se guarda uno nuevo con hora
+    const hora = new Date().toTimeString().slice(0, 8).replace(/:/g, '.')
+    ruta = join(dir, `${base} (${hora}).xlsx`)
+    writeFileSync(ruta, Buffer.from(data))
+  }
+  const err = await shell.openPath(ruta)
+  if (err) throw new Error(err)
+  return ruta
+})
 
 // IPC: el renderer pide instalar la actualización ahora
 ipcMain.handle('update:install', () => {

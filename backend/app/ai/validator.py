@@ -89,13 +89,6 @@ DEFINICIONES_CAMPOS = {
         "nota": "Estos conteos miden cosas distintas: no se comparan entre sí.",
     },
 }
-DEFINICIONES_CAMPOS[6] = {
-    **DEFINICIONES_CAMPOS[5],
-    "qué es este paso": "Igual que el Paso 5, agregando en el Anexo II el nombre estandarizado "
-                        "del glosario de cada producto.",
-}
-
-
 def validar_paso(paso_num: int, resumen: dict, muestra: list = None) -> dict:
     """
     Valida el resultado de un paso. Retorna {ok, severidad, alertas}.

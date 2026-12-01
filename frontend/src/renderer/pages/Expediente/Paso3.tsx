@@ -115,8 +115,6 @@ export default function Paso3({ expediente }: Props) {
 
       {resultado && (
         <>
-          <PasoFeedback validacion={resultado.validacion} parserDiagnostico={resultado.parser_diagnostico} />
-
           <div className="grid grid-cols-4 gap-3">
             {[
               { label: 'Total líneas', value: resumen.total_lineas, color: '' },
@@ -131,11 +129,14 @@ export default function Paso3({ expediente }: Props) {
             ))}
           </div>
 
+          <PasoFeedback validacion={resultado.validacion} parserDiagnostico={resultado.parser_diagnostico} />
+
           <div className="card p-5">
             <h3 className="section-title">Conciliación CRM</h3>
             <DataTable
               columns={columns}
               data={conciliacion}
+              editable={{ expId: expediente.id, tabla: 'p3_conciliacion', ds: expediente.nombre_distribuidor }}
               searchable
               searchKeys={['producto', 'numero_comprobante', 'cuit_cliente']}
               maxHeight="360px"

@@ -4,8 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .core.config import settings
 from .core.database import engine, Base
-from .models import user, expediente, crm, drive  # noqa: F401 — importar para crear tablas
-from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes
+from .models import user, expediente, crm, drive, edicion  # noqa: F401 — importar para crear tablas
+from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes
 
 # Crear tablas
 Base.metadata.create_all(bind=engine)
@@ -101,6 +101,7 @@ app.include_router(pasos.router, prefix="/api")
 app.include_router(logs.router, prefix="/api")
 app.include_router(crm_routes.router, prefix="/api")
 app.include_router(drive_routes.router, prefix="/api")
+app.include_router(tablas_routes.router, prefix="/api")
 
 
 GITHUB_REPO = "ianmena2022-glitch/OAG"
@@ -433,7 +434,7 @@ LANDING_HTML = """<!DOCTYPE html>
   </section>
 
   <div class="stats">
-    <div class="stat"><div class="stat-num">6</div><div class="stat-lbl">Pasos de auditoría</div></div>
+    <div class="stat"><div class="stat-num">5</div><div class="stat-lbl">Pasos de auditoría</div></div>
     <div class="stat"><div class="stat-num">100%</div><div class="stat-lbl">Proceso automatizado</div></div>
     <div class="stat"><div class="stat-num">IA</div><div class="stat-lbl">Claude Opus 5.5</div></div>
     <div class="stat"><div class="stat-num">ARS/USD</div><div class="stat-lbl">Multi-moneda</div></div>
@@ -479,7 +480,7 @@ LANDING_HTML = """<!DOCTYPE html>
 
   <section class="steps-section">
     <div class="steps-inner">
-      <h2 class="steps-title">6 pasos, un proceso claro</h2>
+      <h2 class="steps-title">5 pasos, un proceso claro</h2>
       <p class="steps-sub">Cada paso se habilita al completar el anterior. Sin salteos, sin errores de secuencia.</p>
       <div class="steps-grid">
         <div class="step-card">
@@ -517,14 +518,7 @@ LANDING_HTML = """<!DOCTYPE html>
             <p>Excel con Anexo I (Compras top 90%), Anexo II (Agroquímicos) y Anexo III (CRM).</p>
           </div>
         </div>
-        <div class="step-card">
-          <div class="step-num">06</div>
-          <div class="step-content">
-            <h4>Informe + Glosario IA</h4>
-            <p>Igual al Paso 5 con columna "Nombre Glosario" mapeada por IA al estándar institucional.</p>
-          </div>
-        </div>
-      </div>
+              </div>
     </div>
   </section>
 

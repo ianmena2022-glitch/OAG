@@ -15,7 +15,7 @@ from ...core.database import get_db
 from ...core.deps import get_current_user, require_admin
 from ...core.auth import get_password_hash
 from ...models.user import User
-from ...models.expediente import MaestroSyngenta, Glosario, TipoCambioMaestro
+from ...models.expediente import MaestroSyngenta, TipoCambioMaestro
 from ...schemas.auth import UserCreate, UserResponse
 from ...ai.smart_parser import parsear_excel
 from ...services.paso1_service import normalizar_monto, parse_fecha
@@ -29,15 +29,6 @@ MAESTRO_SCHEMA = {
     "codigo": ["código", "codigo", "cod", "sku", "id"],
     "principio_activo": ["principio activo", "principio", "activo"],
     "categoria": ["categoría", "categoria", "categ", "tipo"],
-}
-
-GLOSARIO_SCHEMA = {
-    "nombre_original": ["nombre original", "original", "articulo facturado",
-                        "artículo facturado", "facturado", "nombre factura",
-                        "producto factura", "nombre ds", "ds"],
-    "nombre_estandar": ["nombre estandar", "nombre estándar", "glosario",
-                       "nombre glosario", "estandar", "estándar",
-                       "nombre normalizado", "normalizado"],
 }
 
 TC_SCHEMA = {
@@ -184,87 +175,6 @@ def obtener_maestro_syngenta(
         }
         for i in items
     ]
-
-
-# ── Glosario ─────────────────────────────────────────────────────────────────
-
-@router.post("/glosario")
-def cargar_glosario(
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
-):
-    """
-    Carga el glosario de productos desde un Excel.
-    Usa smart_parser para detectar columnas (nombre_original → nombre_estandar).
-    """
-    content = file.file.read()
-    tmp_path = _guardar_temp(content)
-    try:
-        resultado = parsear_excel(
-            path=tmp_path,
-            task_id="glosario",
-            schema=GLOSARIO_SCHEMA,
-            columnas_criticas=["nombre_original", "nombre_estandar"],
-        )
-        df = resultado["df"]
-        mapping = resultado["mapping"]
-        col_orig = mapping.get("nombre_original")
-        col_est = mapping.get("nombre_estandar")
-
-        # Fallback: si la IA tampoco encontró, usar primera y segunda columnas
-        if not col_orig or not col_est:
-            if len(df.columns) >= 2:
-                col_orig = col_orig or df.columns[0]
-                col_est = col_est or df.columns[1]
-            else:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Se requieren columnas nombre_original y nombre_estandar",
-                )
-
-        db.query(Glosario).update({"is_active": False})
-        db.flush()
-
-        registros = []
-        for _, row in df.iterrows():
-            orig = str(row.get(col_orig, "")).strip()
-            est = str(row.get(col_est, "")).strip()
-            if not orig or not est or orig.lower() == "nan" or est.lower() == "nan":
-                continue
-            registros.append({"nombre_original": orig, "nombre_estandar": est, "is_active": True})
-
-        if registros:
-            db.bulk_insert_mappings(Glosario, registros)
-
-        db.commit()
-        count = len(registros)
-        return {
-            "message": f"Glosario actualizado: {count} entradas cargadas",
-            "count": count,
-            "mapping": mapping,
-            "metodo_deteccion": resultado["metodo"],
-            "confianza": resultado["confianza"],
-            "warnings": resultado["warnings"],
-            "columnas_archivo": resultado.get("columnas_archivo", []),
-            "columnas_faltantes": resultado.get("columnas_faltantes", []),
-            "columnas_no_mapeadas": resultado.get("columnas_no_mapeadas", []),
-        }
-    finally:
-        try:
-            os.remove(tmp_path)
-        except OSError:
-            pass
-
-
-@router.get("/glosario")
-def obtener_glosario(db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
-    total = db.query(Glosario).filter(Glosario.is_active == True).count()
-    items = db.query(Glosario).filter(Glosario.is_active == True).limit(200).all()
-    return {
-        "total": total,
-        "items": [{"nombre_original": i.nombre_original, "nombre_estandar": i.nombre_estandar} for i in items],
-    }
 
 
 # ── Tipos de Cambio (maestro global) ─────────────────────────────────────────

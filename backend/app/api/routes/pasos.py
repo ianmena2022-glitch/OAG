@@ -16,11 +16,11 @@ from ...core.database import get_db
 from ...core.deps import get_current_user
 from ...models.user import User
 from ...models.expediente import (
-    Expediente, Archivo, ResultadoPaso, MaestroSyngenta, Glosario,
+    Expediente, Archivo, ResultadoPaso, MaestroSyngenta,
     AnotacionConciliacion, TipoArchivo, EstadoExpediente
 )
 from ...services import paso1_service, paso2_service, paso3_service
-from ...services import paso4_service, paso5_service, paso6_service
+from ...services import paso4_service, paso5_service
 from ...ai.validator import validar_paso, combinar_validacion
 from ...core.logger import log as _log
 import time
@@ -51,6 +51,10 @@ def _get_archivo_path(exp_id, tipo, db) -> str:
 
 
 def _save_resultado(db, exp_id, paso, subtipo, datos=None, archivo_path=None):
+    # Las ediciones manuales de las tablas sobreviven a volver a correr el paso
+    if datos is not None:
+        from ...services.tablas_service import reaplicar
+        datos = reaplicar(db, exp_id, paso, subtipo, datos)
     existing = db.query(ResultadoPaso).filter(
         ResultadoPaso.expediente_id == exp_id,
         ResultadoPaso.paso == paso,
@@ -59,6 +63,7 @@ def _save_resultado(db, exp_id, paso, subtipo, datos=None, archivo_path=None):
     if existing:
         existing.datos = datos
         existing.archivo_path = archivo_path
+        existing.created_at = datetime.utcnow()   # = cuándo se calculó por última vez
     else:
         db.add(ResultadoPaso(
             expediente_id=exp_id,
@@ -68,6 +73,9 @@ def _save_resultado(db, exp_id, paso, subtipo, datos=None, archivo_path=None):
             archivo_path=archivo_path,
         ))
     db.commit()
+
+
+PASO_FINAL = 5  # el Paso 6 (informe con glosario) se eliminó
 
 
 def _marcar_paso_completado(exp, paso, db):
@@ -80,7 +88,7 @@ def _marcar_paso_completado(exp, paso, db):
         completados.append(paso)
     exp.pasos_completados = completados
     exp.paso_actual = max(completados) + 1 if completados else 1
-    if 6 in completados:
+    if PASO_FINAL in completados:
         exp.estado = EstadoExpediente.COMPLETADO
     elif completados:
         exp.estado = EstadoExpediente.EN_PROCESO
@@ -1056,84 +1064,6 @@ def descargar_paso5(
 
 # ── PASO 6 ────────────────────────────────────────────────────────────────────
 
-@router.post("/6/ejecutar")
-def ejecutar_paso6(
-    exp_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    exp = _get_exp(exp_id, db, current_user)
-
-    if 5 not in (exp.pasos_completados or []):
-        raise HTTPException(400, "Completar Paso 5 antes del Paso 6")
-
-    def get_datos(paso, subtipo):
-        r = db.query(ResultadoPaso).filter(
-            ResultadoPaso.expediente_id == exp_id,
-            ResultadoPaso.paso == paso,
-            ResultadoPaso.subtipo == subtipo,
-        ).first()
-        return r.datos if r else []
-
-    resumen_compras = get_datos(4, "resumen")
-    tabla_apertura = get_datos(2, "tabla_apertura")
-    conciliacion_crm = get_datos(3, "conciliacion")
-
-    glosario = db.query(Glosario).filter(Glosario.is_active == True).all()
-    glosario_list = [{"nombre_original": g.nombre_original, "nombre_estandar": g.nombre_estandar} for g in glosario]
-
-    expediente_info = {
-        "nombre_distribuidor": exp.nombre_distribuidor,
-        "cuit_distribuidor": exp.cuit_distribuidor,
-        "anio_analisis": exp.anio_analisis,
-    }
-
-    _t0 = time.time()
-    _log_paso_inicio(db, exp_id, current_user.id, 6)
-    import traceback
-    try:
-        resultado = paso6_service.ejecutar_paso6(
-            resumen_compras, tabla_apertura, conciliacion_crm,
-            glosario_list, expediente_info, exp_id
-        )
-    except Exception as e:
-        _log_paso_error(db, exp_id, current_user.id, 6, _t0, e, traceback.format_exc())
-        raise HTTPException(500, f"Error en Paso 6: {str(e)}")
-
-    _save_resultado(db, exp_id, 6, "informe", archivo_path=resultado["excel_path"])
-    _save_resultado(db, exp_id, 6, "totales", datos=resultado["totales"])
-
-    # Marcar completado primero — la validación que sigue es best-effort
-    _marcar_paso_completado(exp, 6, db)
-    validacion = _safe_validar(db, exp_id, 6, lambda: validar_paso(6, resultado["totales"]))
-    _log_paso_fin(db, exp_id, current_user.id, 6, _t0, contexto={"totales": resultado.get("totales")})
-
-    return {**resultado, "validacion": validacion}
-
-
-@router.get("/6/descargar")
-def descargar_paso6(
-    exp_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    _get_exp(exp_id, db, current_user)
-    res = db.query(ResultadoPaso).filter(
-        ResultadoPaso.expediente_id == exp_id,
-        ResultadoPaso.paso == 6,
-        ResultadoPaso.subtipo == "informe",
-    ).first()
-    if not res or not res.archivo_path:
-        raise HTTPException(404, "Informe no generado aún")
-    return FileResponse(
-        res.archivo_path,
-        filename=f"OAG_Informe_Final_Exp{exp_id}.xlsx",
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-
-
-# ── EXPORT DE OUTPUT POR PASO (debug / soporte) ───────────────────────────────
-
 @router.get("/{paso}/exportar")
 def exportar_paso(
     exp_id: int,
@@ -1151,8 +1081,8 @@ def exportar_paso(
     Útil para reportar bugs sin tener que copiar pantallas — adjuntar el zip
     a un ticket y el dev tiene todo lo necesario para reproducir.
     """
-    if paso < 1 or paso > 6:
-        raise HTTPException(400, "Paso debe ser 1-6")
+    if paso < 1 or paso > PASO_FINAL:
+        raise HTTPException(400, "Paso debe ser 1-5")
     exp = _get_exp(exp_id, db, current_user)
     resultados = (
         db.query(ResultadoPaso)

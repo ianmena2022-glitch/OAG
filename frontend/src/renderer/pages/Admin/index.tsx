@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
 import FileUpload from '../../components/FileUpload'
-import { Users, Database, BookOpen, DollarSign, Loader, CheckCircle, XCircle, Plus, Sparkles, AlertTriangle } from 'lucide-react'
+import { Users, Database, DollarSign, Loader, CheckCircle, XCircle, Plus, Sparkles, AlertTriangle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
-type Tab = 'usuarios' | 'maestro' | 'glosario' | 'tipos_cambio'
+type Tab = 'usuarios' | 'maestro' | 'tipos_cambio'
 
 interface ParserInfo {
   count?: number
@@ -106,7 +106,7 @@ function ParserInfoCard({ info }: { info: ParserInfo }) {
       {tieneFaltantes && (
         <div className="text-xs text-oag-muted bg-blue-50/50 border border-blue-200 rounded p-2">
           <strong className="text-oag-text">¿Qué hacer?</strong> Renombrá las columnas del Excel a nombres
-          más claros (ej: para el glosario usá "nombre_original" y "nombre_estandar") y volvé a subir el archivo.
+          más claros y volvé a subir el archivo.
         </div>
       )}
     </div>
@@ -128,7 +128,6 @@ export default function AdminPage() {
         {[
           { key: 'usuarios', label: 'Usuarios', icon: Users },
           { key: 'maestro', label: 'Maestro Syngenta', icon: Database },
-          { key: 'glosario', label: 'Glosario', icon: BookOpen },
           { key: 'tipos_cambio', label: 'Tipos de Cambio', icon: DollarSign },
         ].map(({ key, label, icon: Icon }) => (
           <button
@@ -149,7 +148,6 @@ export default function AdminPage() {
 
       {tab === 'usuarios' && <TabUsuarios />}
       {tab === 'maestro' && <TabMaestro />}
-      {tab === 'glosario' && <TabGlosario />}
       {tab === 'tipos_cambio' && <TabTiposCambio />}
     </div>
   )
@@ -359,89 +357,6 @@ function TabMaestro() {
     </div>
   )
 }
-
-function TabGlosario() {
-  const { push } = useNotificationStore()
-  const [uploading, setUploading] = useState(false)
-  const [uploadedCount, setUploadedCount] = useState<number | null>(null)
-
-  const { data: glosario, isLoading } = useQuery({
-    queryKey: ['glosario-summary'],
-    queryFn: () => adminAPI.obtenerGlosario().then((r) => r.data),
-  })
-
-  const total = glosario?.total ?? 0
-  const items = glosario?.items ?? []
-
-  const [uploadInfo, setUploadInfo] = useState<any>(null)
-
-  const handleUpload = async (file: File) => {
-    setUploading(true)
-    try {
-      const res = await adminAPI.cargarGlosario(file)
-      setUploadedCount(res.data.count)
-      setUploadInfo(res.data)
-      push('success', res.data.message)
-    } catch (err: any) {
-      push('error', err.response?.data?.detail || 'Error al cargar glosario')
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  const displayTotal = uploadedCount ?? total
-
-  return (
-    <div className="space-y-5">
-      <div className="card p-5">
-        <h3 className="section-title">Glosario de Productos</h3>
-        <p className="text-xs text-oag-muted mb-4">
-          Archivo Excel con dos columnas: <strong>nombre_original</strong> (como aparece en las facturas) y
-          <strong> nombre_estandar</strong> (nombre unificado). Al cargar, reemplaza el glosario completo.
-        </p>
-        <div className="max-w-sm">
-          <FileUpload
-            label="Archivo Glosario (.xlsx)"
-            onUpload={handleUpload}
-            isLoading={uploading}
-            isUploaded={displayTotal > 0}
-            uploadedName={displayTotal > 0 ? `${displayTotal} entradas cargadas` : undefined}
-          />
-        </div>
-        {uploadInfo && (
-          <ParserInfoCard info={uploadInfo} />
-        )}
-      </div>
-
-      {isLoading ? (
-        <Loader size={20} className="animate-spin text-oag-muted" />
-      ) : items.length > 0 && (
-        <div className="card p-5">
-          <h3 className="section-title">
-            Muestra del glosario ({items.length} de {total} entradas)
-          </h3>
-          <div className="overflow-auto max-h-80">
-            <table className="w-full text-xs border-collapse">
-              <thead><tr>
-                <th className="table-header text-left">Nombre Original</th>
-                <th className="table-header text-left">Nombre Estandarizado</th>
-              </tr></thead>
-              <tbody>
-                {items.map((g: any, i: number) => (
-                  <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-oag-zebra'}>
-                    <td className="table-cell">{g.nombre_original}</td>
-                    <td className="table-cell font-medium text-oag-blue">{g.nombre_estandar}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
 
 function TabTiposCambio() {
   const qc = useQueryClient()

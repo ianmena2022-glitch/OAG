@@ -61,7 +61,6 @@ export const PASO_LABELS: Record<number, string> = {
   3: 'Cruce CRM',
   4: 'Análisis de Compras',
   5: 'Informe Ejecutivo',
-  6: 'Informe con Glosario',
 }
 
 export const TIPO_ARCHIVO_LABELS: Record<string, string> = {
@@ -71,7 +70,6 @@ export const TIPO_ARCHIVO_LABELS: Record<string, string> = {
   TIPOS_CAMBIO: 'Tipos de Cambio',
   CRM: 'Reporte CRM Syngenta',
   MAESTRO_SYNGENTA: 'Maestro Syngenta',
-  GLOSARIO: 'Glosario de Productos',
   CLIENTES_ESPECIALES: 'Clientes Especiales (Muestreo)',
   PROVEEDORES_APERTURA: 'Proveedores con Apertura',
 }
