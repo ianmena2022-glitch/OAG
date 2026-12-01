@@ -1,0 +1,314 @@
+"""
+Análisis del Paso 1 con IA: UNA sola llamada que valida el resultado y explica
+las diferencias razonando sobre la evidencia, como lo haría un auditor senior.
+
+  1. evidencia_paso1(): agregaciones DETERMINÍSTICAS sobre la conciliación
+     (sin IA): de dónde sale la diferencia total, por estado, punto de venta,
+     letra, mes, cliente, patrón de monto, con ejemplos reales y sus productos.
+  2. generar_analisis_paso1(): Opus razona sobre esa evidencia y devuelve:
+       - estado_general y conclusión
+       - PUENTE de conciliación: la diferencia total descompuesta en causas con
+         monto, que tienen que sumar el total; lo que no se explica queda a la
+         vista como "sin explicar"
+       - hipótesis con sus fundamentos (señales y alternativas descartadas),
+         evidencia, confianza y cómo verificarlas
+       - alertas de consistencia (reemplazan a la validación con IA del paso)
+       - datos que faltan para cerrar lo que no cierra
+"""
+import json
+import re
+from collections import Counter, defaultdict
+from typing import Optional
+
+from .claude_client import chat_opus
+
+ESTADOS_SIN_PAR = ("SOLO_GESTION", "SOLO_ARCA", "PV_NO_ELECTRONICO", "INTERNO")
+
+
+def _pv(numero: str) -> str:
+    try:
+        return str(int(str(numero).split("-", 1)[0]))
+    except (ValueError, IndexError):
+        return "?"
+
+
+def _tipo_letra(r: dict) -> str:
+    """"FCA" / "NCB" / "FC" (sin letra) a partir de la clave del comprobante."""
+    return str(r.get("key", "")).split("-", 1)[0] or r.get("tipo", "?")
+
+
+def _mes(fecha) -> str:
+    return str(fecha or "")[:7] or "?"
+
+
+def _gap(r: dict) -> float:
+    """Aporte del comprobante a la diferencia total (gestión − ARCA)."""
+    return (r.get("monto_usd_gestion") or 0) - (r.get("monto_usd_arca") or 0)
+
+
+def _patron_diferencia(gestion: float, arca: float) -> str:
+    """Clasifica la relación gestión/ARCA de un comprobante con diferencia."""
+    if not arca or not gestion:
+        return "uno de los dos en cero"
+    r = gestion / arca
+    if r < 0:
+        return "signo invertido (NC/FC al revés)"
+    candidatos = [
+        (2.0, "gestión ≈ el doble de ARCA"),
+        (0.5, "gestión ≈ la mitad de ARCA"),
+        (1.21, "gestión ≈ ARCA + IVA 21%"),
+        (1.105, "gestión ≈ ARCA + IVA 10,5%"),
+        (1 / 1.21, "gestión ≈ ARCA sin IVA 21%"),
+        (1 / 1.105, "gestión ≈ ARCA sin IVA 10,5%"),
+    ]
+    for objetivo, nombre in candidatos:
+        if abs(r - objetivo) <= 0.01 * objetivo:
+            return nombre
+    if 300 <= r <= 3000:
+        return "gestión ≈ ARCA × cotización"
+    if 1 / 3000 <= r <= 1 / 300:
+        return "gestión ≈ ARCA ÷ cotización"
+    if 0.9 <= r <= 1.1:
+        return "diferencia menor al 10%"
+    return "otra proporción"
+
+
+def _fila(r: dict) -> dict:
+    g, a = r.get("monto_usd_gestion") or 0, r.get("monto_usd_arca") or 0
+    return {
+        "comprobante": f"{_tipo_letra(r)} {r.get('numero')}",
+        "fecha": r.get("fecha"),
+        "cliente": (r.get("cliente") or "")[:40],
+        "usd_gestion": round(g, 2),
+        "usd_arca": round(a, 2),
+        "gestion_sobre_arca": round(g / a, 4) if a else None,
+    }
+
+
+def evidencia_paso1(conciliacion: list, resumen: dict,
+                    path_bajada: Optional[str] = None, ejemplos: int = 5) -> dict:
+    """Arma la evidencia (sin IA) para el análisis del Paso 1."""
+    gap_total = sum(_gap(r) for r in conciliacion)
+    por_estado = defaultdict(lambda: {"comprobantes": 0, "aporte_a_la_diferencia_usd": 0.0})
+    pv_letra = defaultdict(lambda: defaultdict(Counter))      # pv → tipo_letra → estado
+    pv_arca, pv_gestion = Counter(), Counter()
+    pv_gap = defaultdict(float)
+    meses = defaultdict(lambda: defaultdict(lambda: [0, 0.0]))  # mes → estado → [n, gap]
+    clientes_gap = defaultdict(float)
+    patrones = defaultdict(list)
+    sin_par = defaultdict(list)
+
+    for r in conciliacion:
+        est = r.get("estado", "?")
+        g = _gap(r)
+        pv = _pv(r.get("numero", ""))
+        tl = _tipo_letra(r)
+        por_estado[est]["comprobantes"] += 1
+        por_estado[est]["aporte_a_la_diferencia_usd"] += g
+        pv_letra[pv][tl][est] += 1
+        if r.get("monto_usd_arca"):
+            pv_arca[pv] += 1
+        if r.get("monto_usd_gestion"):
+            pv_gestion[pv] += 1
+        if est != "OK":
+            pv_gap[pv] += g
+            m = meses[_mes(r.get("fecha"))][est]
+            m[0] += 1
+            m[1] += g
+            if r.get("cliente"):
+                clientes_gap[r["cliente"]] += g
+        if est == "DIFERENCIA":
+            patrones[_patron_diferencia(r.get("monto_usd_gestion") or 0,
+                                        r.get("monto_usd_arca") or 0)].append(r)
+        elif est in ESTADOS_SIN_PAR:
+            sin_par[est].append(r)
+
+    puntos = sorted(set(pv_arca) | set(pv_gestion), key=lambda p: -abs(pv_gap[p]))
+    evidencia = {
+        "diferencia_total_usd_gestion_menos_arca": round(gap_total, 2),
+        "resumen": {k: v for k, v in (resumen or {}).items() if not isinstance(v, (list, dict))},
+        "de_donde_sale_la_diferencia_por_estado": {
+            k: {"comprobantes": v["comprobantes"],
+                "aporte_a_la_diferencia_usd": round(v["aporte_a_la_diferencia_usd"], 2)}
+            for k, v in sorted(por_estado.items(), key=lambda x: -abs(x[1]["aporte_a_la_diferencia_usd"]))
+        },
+        "puntos_de_venta": [{
+            "pv": p,
+            "comprobantes_en_arca": pv_arca[p],
+            "comprobantes_en_gestion": pv_gestion[p],
+            "aporte_a_la_diferencia_usd": round(pv_gap[p], 2),
+            "por_tipo_y_letra": {tl: dict(c) for tl, c in pv_letra[p].items()},
+        } for p in puntos[:25]],
+        "diferencias_por_patron": {
+            nombre: {
+                "comprobantes": len(rs),
+                "aporte_a_la_diferencia_usd": round(sum(_gap(r) for r in rs), 2),
+                "ejemplos": [_fila(r) for r in sorted(rs, key=lambda r: -abs(_gap(r)))[:ejemplos]],
+            }
+            for nombre, rs in sorted(patrones.items(), key=lambda x: -abs(sum(_gap(r) for r in x[1])))
+        },
+        "sin_par_ejemplos": {
+            est: {"comprobantes": len(rs),
+                  "mayores": [_fila(r) for r in sorted(rs, key=lambda r: -abs(_gap(r)))[:ejemplos]]}
+            for est, rs in sin_par.items()
+        },
+        "por_mes_comprobantes_no_ok": {
+            mes: {est: {"comprobantes": v[0], "aporte_usd": round(v[1], 2)} for est, v in ests.items()}
+            for mes, ests in sorted(meses.items())
+        },
+        "clientes_que_mas_aportan_a_la_diferencia": [
+            {"cliente": c[:40], "aporte_usd": round(m, 2)}
+            for c, m in sorted(clientes_gap.items(), key=lambda x: -abs(x[1]))[:10]
+        ],
+    }
+
+    if path_bajada:
+        _agregar_productos(evidencia, path_bajada, puntos, pv_gap, patrones, ejemplos)
+    return evidencia
+
+
+def _agregar_productos(evidencia: dict, path_bajada: str, puntos: list, pv_gap: dict,
+                       patrones: dict, ejemplos: int) -> None:
+    """Productos de la bajada de gestión: qué se vende en los PV que no cruzan y
+    qué renglones tienen los comprobantes con diferencias más grandes."""
+    try:
+        import pandas as pd
+        df = pd.read_excel(path_bajada, usecols=lambda c: c in (
+            "numero", "articulo", "monto_usd", "tipo", "tipo_raw", "cantidad"))
+        df["pv"] = df["numero"].astype(str).map(_pv)
+        col_tipo = ("tipo_raw" if "tipo_raw" in df.columns and df["tipo_raw"].notna().any()
+                    else "tipo")
+        pvs_con_gap = [p for p in puntos if abs(pv_gap.get(p, 0)) > 1][:6]
+        productos = {}
+        for pv in pvs_con_gap:
+            sub = df[df["pv"] == pv]
+            if sub.empty:
+                continue
+            top = sub.groupby("articulo")["monto_usd"].agg(["count", "mean"]) \
+                     .sort_values("count", ascending=False).head(6)
+            productos[pv] = {
+                "tipos_del_erp": sub.drop_duplicates("numero")[col_tipo].value_counts().head(5).to_dict(),
+                "monto_promedio_por_comprobante_usd": round(
+                    float(sub.groupby("numero")["monto_usd"].sum().mean()), 2),
+                "productos_mas_frecuentes": [
+                    {"producto": str(i)[:50], "renglones": int(r["count"]),
+                     "promedio_usd": round(float(r["mean"]), 2)} for i, r in top.iterrows()],
+            }
+        evidencia["productos_en_puntos_de_venta_con_diferencia"] = productos
+
+        renglones = {}
+        for nombre, rs in patrones.items():
+            for r in sorted(rs, key=lambda r: -abs(_gap(r)))[:2]:
+                lineas = df[df["numero"].astype(str) == str(r.get("numero"))]
+                if not lineas.empty:
+                    renglones[f"{_tipo_letra(r)} {r.get('numero')} ({nombre})"] = [
+                        {"producto": str(x.articulo)[:50], "cantidad": x.cantidad if "cantidad" in df.columns else None,
+                         "usd": round(float(x.monto_usd), 2),
+                         "tipo_erp": getattr(x, col_tipo, None)}
+                        for x in lineas.head(8).itertuples()]
+        evidencia["renglones_de_comprobantes_con_diferencia"] = renglones
+    except Exception as e:
+        evidencia["productos_en_puntos_de_venta_con_diferencia"] = f"no disponible ({type(e).__name__})"
+
+
+def hay_algo_que_explicar(resumen: dict) -> bool:
+    r = resumen or {}
+    return any((r.get(k) or 0) > 0 for k in
+               ("solo_arca", "solo_gestion", "pv_no_electronico", "con_diferencia", "interno"))
+
+
+SYSTEM_ANALISIS = """Sos un auditor contable senior argentino, especialista en cruces de
+facturación de distribuidores. Te paso la evidencia COMPLETA de un cruce entre lo que el
+distribuidor registra en su sistema (Gestión / ERP) y los comprobantes emitidos informados en
+ARCA (ex AFIP), todo en USD. La evidencia ya está calculada sobre TODOS los comprobantes.
+
+No describas los números: interpretalos. Analizá como lo haría un auditor que tiene que
+explicarle a su socio por qué la facturación no cierra y qué hay que mirar.
+
+Método (seguilo en orden):
+1. Consistencia: ¿los conteos y totales son coherentes entre sí? ¿hay algo que indique un
+   problema del archivo (período incompleto, archivo duplicado, moneda mal tomada)? Lo que
+   encuentres va a "alertas".
+2. Puente de conciliación: partí de la diferencia total (gestión − ARCA) y descomponela en
+   causas concretas, cada una con su monto. Usá "de_donde_sale_la_diferencia_por_estado" y
+   "diferencias_por_patron" como base: el puente TIENE QUE SUMAR la diferencia total. Lo que no
+   puedas atribuir con fundamento va a "sin_explicar_usd" (no lo fuerces).
+3. Para cada causa, una hipótesis con sus "fundamentos": las señales de los datos que la
+   sostienen y las explicaciones alternativas que quedan descartadas (con el dato que las
+   descarta). Cruzá señales: punto de venta + letra + tipo del ERP + productos + monto
+   promedio + meses + clientes.
+4. Si algo no cierra o la evidencia no alcanza, decí qué dato falta y a quién pedírselo.
+
+Conocimiento del dominio (usalo solo si la evidencia lo respalda):
+- "Mis Comprobantes Emitidos" de ARCA solo lista comprobantes electrónicos. Puntos de venta de
+  controlador fiscal (tickets) o facturas manuales con CAI no aparecen. Mucha Factura B, montos
+  chicos y productos de mostrador apuntan a eso. Si esos PV fueran electrónicos, serían ventas
+  no declaradas (hallazgo grave).
+- Las letras A, B, C llevan numeración independiente: el mismo número puede existir como FC A
+  y FC B en un mismo punto de venta.
+- Solo en ARCA: el ERP exportado no cubre un PV, un tipo (ej. faltan las notas de crédito) o un
+  período; o comprobantes anulados en el sistema pero vigentes en ARCA.
+- Gestión ≈ el doble / la mitad: renglones duplicados o faltantes (archivos superpuestos,
+  reportes cortados). ≈ ARCA × 1,21 o × 1,105: importes con IVA. ≈ ARCA × cotización: pesos
+  tomados como dólares. Signo invertido: NC/ND mal tipificadas.
+- Diferencias chicas y generalizadas: cotización del comprobante distinta de la de gestión o
+  redondeos; diferencias concentradas en un mes: falta o sobra un archivo de ese período.
+- Renglones como intereses, diferencias de cambio o bonificaciones explican ND/NC sin producto.
+
+Reglas de escritura:
+- Citá números concretos de la evidencia (PV, letras, cantidades, montos, comprobantes).
+- Escribí para un CONTADOR, claro y directo, sin jerga informática.
+- Confianza "alta" solo si varias señales independientes coinciden.
+- Máximo 6 hipótesis, ordenadas por monto. "como_verificar": una acción concreta.
+
+Devolvé ÚNICAMENTE un JSON con este formato:
+{
+  "estado_general": "cierra" | "cierra_con_observaciones" | "no_cierra",
+  "conclusion": "2 a 4 frases: qué pasa y qué es lo más importante a revisar.",
+  "puente": {
+    "diferencia_total_usd": 0,
+    "causas": [{"concepto": "corto", "monto_usd": 0, "comprobantes": 0}],
+    "sin_explicar_usd": 0
+  },
+  "hipotesis": [{
+    "titulo": "corto y claro",
+    "explicacion": "qué creés que pasa",
+    "fundamentos": "señales que la sostienen y alternativas descartadas, con los datos",
+    "evidencia": "los números que la respaldan",
+    "confianza": "alta" | "media" | "baja",
+    "comprobantes_afectados": 0,
+    "monto_afectado_usd": 0,
+    "como_verificar": "acción concreta"
+  }],
+  "alertas": [{"nivel": "info" | "warning" | "error", "titulo": "", "detalle": "", "sugerencia": ""}],
+  "datos_faltantes": ["qué pedir y a quién, si algo no se puede cerrar con lo que hay"]
+}"""
+
+
+def _extraer_json(texto: str) -> dict:
+    t = (texto or "").strip()
+    m = re.search(r"\{.*\}", t, re.S)
+    return json.loads(m.group(0) if m else t)
+
+
+def generar_analisis_paso1(evidencia: dict, contexto: dict) -> dict:
+    """Una llamada a Opus con la evidencia. Devuelve el análisis completo."""
+    user_msg = (
+        f"Distribuidor: {contexto.get('nombre_distribuidor')} — año {contexto.get('anio_analisis')}\n\n"
+        f"EVIDENCIA DEL CRUCE:\n"
+        f"{json.dumps(evidencia, ensure_ascii=False, indent=1, default=str)[:90000]}"
+    )
+    resp = chat_opus(SYSTEM_ANALISIS, user_msg, max_tokens=16000)
+    data = _extraer_json(resp["text"])
+    hip = [h for h in (data.get("hipotesis") or []) if isinstance(h, dict) and h.get("titulo")]
+    alertas = [a for a in (data.get("alertas") or []) if isinstance(a, dict) and a.get("titulo")]
+    return {
+        "estado_general": data.get("estado_general"),
+        "conclusion": data.get("conclusion", ""),
+        "puente": data.get("puente") or {},
+        "hipotesis": hip[:6],
+        "alertas": alertas,
+        "datos_faltantes": [d for d in (data.get("datos_faltantes") or []) if d],
+        "modelo": resp.get("model"),
+        "costo_usd_estimado": resp.get("costo_usd_estimado"),
+    }

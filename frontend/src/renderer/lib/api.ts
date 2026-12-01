@@ -97,6 +97,9 @@ export const pasosAPI = {
     api.post(`/api/expedientes/${expId}/pasos/${paso}/ejecutar`),
   resultadoPaso: (expId: number, paso: number) =>
     api.get(`/api/expedientes/${expId}/pasos/${paso}/resultado`),
+  // "Posibles causas de las diferencias" (IA) del Paso 1
+  regenerarHipotesis: (expId: number) =>
+    api.post(`/api/expedientes/${expId}/pasos/1/hipotesis`),
   descargarPaso: (expId: number, paso: number) =>
     api.get(`/api/expedientes/${expId}/pasos/${paso}/descargar`, { responseType: 'blob' }),
   exportarPaso: (expId: number, paso: number) =>

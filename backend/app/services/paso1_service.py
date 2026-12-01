@@ -76,6 +76,54 @@ CODIGOS_ARCA = {
 }
 
 
+# Letra del comprobante según el código ARCA. Las Facturas A y B llevan
+# numeración INDEPENDIENTE: en un mismo punto de venta puede existir la
+# FC A 0030-00000017 y la FC B 0030-00000017 (caso LUJAN). Sin la letra el
+# cruce las emparejaba entre sí.
+LETRA_ARCA = {
+    1: "A", 2: "A", 3: "A", 4: "A", 5: "A",
+    6: "B", 7: "B", 8: "B", 9: "B", 10: "B",
+    11: "C", 12: "C", 13: "C", 15: "C",
+    19: "E", 20: "E", 21: "E",
+    51: "M", 52: "M", 53: "M",
+    201: "A", 202: "A", 203: "A",
+    206: "B", 207: "B", 208: "B",
+    211: "C", 212: "C", 213: "C",
+}
+_LETRA_FINAL_RE = re.compile(r"(?:^|[\s\-])([ABCEM])\s*$")
+_LETRA_EN_NUMERO_RE = re.compile(r"^\s*[A-Za-z/.]+\s+([ABCEM])\s+\d")
+
+
+def letra_arca(codigo) -> str:
+    """Letra (A/B/C/E/M) a partir del código de tipo de ARCA; "" si no se sabe."""
+    try:
+        return LETRA_ARCA.get(int(float(str(codigo).strip())), "")
+    except (ValueError, TypeError):
+        m = _LETRA_FINAL_RE.search(str(codigo or "").strip().upper())
+        return m.group(1) if m else ""
+
+
+def letra_gestion(tipo_raw=None, numero_raw=None) -> str:
+    """
+    Letra desde el tipo del ERP ("Factura B", "AR Nota de Crédito A") o desde
+    el número combinado ("FC A 3-395"). "" si el ERP no la informa: en ese
+    caso el cruce compara sin letra, como siempre.
+    """
+    for valor, patron in ((tipo_raw, _LETRA_FINAL_RE), (numero_raw, _LETRA_EN_NUMERO_RE)):
+        if valor is None or (isinstance(valor, float) and pd.isna(valor)):
+            continue
+        txt = str(valor).strip().upper() if patron is _LETRA_FINAL_RE else str(valor)
+        m = patron.search(txt)
+        if m:
+            return m.group(1).upper()
+    return ""
+
+
+def clave_comprobante(tipo: str, letra: str, numero: str) -> str:
+    """Clave interna del comprobante: "FCA-00030-00000017" (o "FC-..." sin letra)."""
+    return f"{tipo}{letra or ''}-{numero}"
+
+
 def normalizar_tipo_comprobante(tipo) -> str:
     if tipo is None or (isinstance(tipo, float) and pd.isna(tipo)):
         return "FC"
@@ -768,6 +816,7 @@ def ejecutar_paso1(
     path_emitidos: str,
     expediente_id: int,
     db=None,
+    contexto: dict = None,
 ) -> dict:
     """
     Ejecuta el cruce completo del Paso 1.
@@ -911,9 +960,26 @@ def ejecutar_paso1(
     # Separan problemas graves (alertas rojas que frenan) de avisos para revisar.
     guardas = _guardas_paso1(resumen, solo_gestion, diag_gestion)
 
-    # Validación con IA (complementaria; puede no estar disponible)
+    # IA — UNA sola llamada:
+    #   - con diferencias: análisis completo (alertas de consistencia + puente
+    #     de conciliación + hipótesis razonadas), ver ai/hipotesis.py
+    #   - sin diferencias: validación liviana de siempre
     from ..ai.validator import validar_paso, combinar_validacion
-    validacion_ia = validar_paso(1, resumen, muestra=conciliacion[:5])
+    from ..ai.hipotesis import evidencia_paso1, generar_analisis_paso1, hay_algo_que_explicar
+    analisis = None
+    if hay_algo_que_explicar(resumen):
+        try:
+            evidencia = evidencia_paso1(conciliacion, resumen,
+                                        path_normalizada if all_registros_gestion else None)
+            analisis = generar_analisis_paso1(evidencia, contexto or {})
+            validacion_ia = {"alertas": analisis.get("alertas", [])}
+        except Exception as e:
+            print(f"[PASO 1] Análisis IA no disponible: {type(e).__name__}: {e}")
+            analisis = {"error": f"El análisis con IA no está disponible ahora "
+                                 f"({type(e).__name__}). Podés volver a generarlo más tarde."}
+            validacion_ia = {}
+    else:
+        validacion_ia = validar_paso(1, resumen, muestra=conciliacion[:5])
     # Las guardas de "revisión" se muestran junto con las alertas de la IA
     validacion = combinar_validacion(guardas["revision"], validacion_ia)
 
@@ -924,6 +990,7 @@ def ejecutar_paso1(
         "bajada_normalizada_path": path_normalizada,
         "parser_diagnostico": parser_diagnostico,
         "validacion": validacion,
+        "analisis": analisis,
     }
 
 
@@ -982,7 +1049,7 @@ def _clasificar_tipos_con_arca(registros: list, registros_arca: list, diag: dict
             tipo_arca = votos.most_common(1)[0][0]
             for r in regs:
                 r["tipo"] = tipo_arca
-                r["key"] = f"{tipo_arca}-{r['numero']}"
+                r["key"] = clave_comprobante(tipo_arca, r.get("letra"), r["numero"])
             resultado.extend(regs)
         else:
             excluidos.append({
@@ -1010,12 +1077,16 @@ def _calibrar_moneda_con_arca(registros: list, registros_arca: list, diag: dict)
     """
     from collections import defaultdict
     arca_por_key = defaultdict(float)
+    arca_por_tipo_num = defaultdict(float)   # para gestión sin letra
     for r in registros_arca:
         arca_por_key[r["key"]] += r["monto_usd_arca"]
+        arca_por_tipo_num[(r["tipo"], r["numero"])] += r["monto_usd_arca"]
 
     por_archivo = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, False]))
+    tipo_num_de = {}
     for r in registros:
         alt = r.get("_usd_alternativo")
+        tipo_num_de[r["key"]] = (r["tipo"], r["numero"], bool(r.get("letra")))
         acc = por_archivo[r.get("archivo")][r["key"]]
         acc[0] += r["monto_usd"]
         acc[1] += alt if alt is not None else r["monto_usd"]
@@ -1026,6 +1097,9 @@ def _calibrar_moneda_con_arca(registros: list, registros_arca: list, diag: dict)
         votos_def = votos_alt = 0
         for key, (v_def, v_alt, ambiguo) in comps.items():
             arca = arca_por_key.get(key)
+            tipo, numero, tiene_letra = tipo_num_de.get(key, (None, None, True))
+            if not arca and not tiene_letra:
+                arca = arca_por_tipo_num.get((tipo, numero))
             if not ambiguo or not arca:
                 continue
             e_def = abs(abs(v_def) - abs(arca))
@@ -1598,7 +1672,9 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 "monto_original": monto_original,
                 "monto_usd": round(monto_usd, 2),
                 "comprobante_asociado": comp_asoc_norm,
-                "key": f"{tipo}-{numero}",
+                "letra": letra_gestion(row.get(col_tipo) if col_tipo else None, numero_raw),
+                "key": clave_comprobante(
+                    tipo, letra_gestion(row.get(col_tipo) if col_tipo else None, numero_raw), numero),
             })
         except Exception:
             continue
@@ -1660,7 +1736,8 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
                 "moneda": moneda,
                 "monto_original": monto_base,
                 "monto_usd_arca": round(monto_usd, 2),
-                "key": f"{tipo}-{numero}",
+                "letra": letra_arca(row.get(col_tipo)),
+                "key": clave_comprobante(tipo, letra_arca(row.get(col_tipo)), numero),
             })
         except Exception as e:
             continue
@@ -1778,6 +1855,35 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
                 "estado": estado,
             })
 
+    # ── Paso 1b: gestión SIN letra contra ARCA (que siempre la tiene) ───────
+    # Si el ERP no informa la letra, se empareja por tipo + número como antes.
+    arca_sin_usar_por_tn = defaultdict(list)
+    for r in arca:
+        if id(r) not in arca_usados:
+            arca_sin_usar_por_tn[(r["tipo"], r["numero"])].append(r)
+    for r_gest in gestion:
+        if id(r_gest) in gestion_usados or r_gest.get("letra"):
+            continue
+        candidatos = [r for r in arca_sin_usar_por_tn.get((r_gest["tipo"], r_gest["numero"]), [])
+                      if id(r) not in arca_usados]
+        if not candidatos:
+            continue
+        r_arca = candidatos[0]
+        diff = round(r_gest["monto_usd"] - r_arca["monto_usd_arca"], 2)
+        arca_usados.add(id(r_arca))
+        gestion_usados.add(id(r_gest))
+        conciliacion.append({
+            "key": r_arca["key"],
+            "tipo": r_arca["tipo"],
+            "numero": r_arca["numero"],
+            "fecha": r_arca["fecha"],
+            "cliente": r_gest.get("cliente", ""),
+            "monto_usd_arca": r_arca["monto_usd_arca"],
+            "monto_usd_gestion": r_gest["monto_usd"],
+            "diferencia_usd": diff,
+            "estado": "OK" if abs(diff) <= 1.0 else "DIFERENCIA",
+        })
+
     # ── Paso 2: Fuzzy PV — Gestión sin PV válido o con PV ajeno a ARCA ─────
     #
     # Dos causas frecuentes de PV incorrecto en Gestión:
@@ -1808,6 +1914,8 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
         for r_arca in candidatos:
             if id(r_arca) in arca_usados:
                 continue
+            if r_gest.get("letra") and r_arca.get("letra") and r_gest["letra"] != r_arca["letra"]:
+                continue   # FC A ≠ FC B aunque compartan número
             diff = round(r_gest["monto_usd"] - r_arca["monto_usd_arca"], 2)
             estado = "OK" if abs(diff) <= 1.0 else "DIFERENCIA"
             arca_usados.add(id(r_arca))

@@ -144,6 +144,36 @@ def _safe_validar(db, exp_id: int, paso: int, build_validacion):
         return {"ok": True, "severidad": "info", "alertas": []}
 
 
+def _generar_hipotesis_paso1(db: Session, exp, conciliacion: list, resumen: dict,
+                             path_bajada: Optional[str]) -> Optional[dict]:
+    """
+    "Posibles causas de las diferencias" (IA) del Paso 1. Best-effort: si la
+    IA no está disponible, guarda el error para mostrarlo y NO bloquea el paso.
+    """
+    from ...ai.hipotesis import evidencia_paso1, generar_analisis_paso1, hay_algo_que_explicar
+    if not hay_algo_que_explicar(resumen):
+        _save_resultado(db, exp.id, 1, "hipotesis", datos=None)
+        return None
+    t0 = time.time()
+    try:
+        evidencia = evidencia_paso1(conciliacion, resumen, path_bajada)
+        datos = generar_analisis_paso1(evidencia, {
+            "nombre_distribuidor": exp.nombre_distribuidor,
+            "anio_analisis": exp.anio_analisis,
+        })
+        datos["generado"] = datetime.utcnow().isoformat()
+    except Exception as e:
+        print(f"[PASO 1] Hipótesis IA no disponibles: {type(e).__name__}: {e}")
+        datos = {"error": f"El análisis con IA no está disponible ahora ({type(e).__name__}). "
+                          f"Podés volver a generarlo más tarde."}
+    _save_resultado(db, exp.id, 1, "hipotesis", datos=datos)
+    _log(db, expediente_id=exp.id, paso=1, nivel="info" if "error" not in datos else "warning",
+         evento="hipotesis_ia", mensaje="Hipótesis de diferencias generadas"
+         if "error" not in datos else datos["error"],
+         duracion_ms=int((time.time() - t0) * 1000))
+    return datos
+
+
 def _get_resumen_paso(db: Session, exp_id: int, paso: int) -> dict:
     """Lee el subtipo 'resumen' o 'totales' del paso indicado. {} si no existe."""
     # Paso 1 y 3 guardan su resumen como dict en "resumen"; los demás en
@@ -280,7 +310,10 @@ def ejecutar_paso1(
     _log_paso_inicio(db, exp_id, current_user.id, 1)
     import traceback
     try:
-        resultado = paso1_service.ejecutar_paso1(paths_bajada, path_emitidos, exp_id, db=db)
+        resultado = paso1_service.ejecutar_paso1(
+            paths_bajada, path_emitidos, exp_id, db=db,
+            contexto={"nombre_distribuidor": exp.nombre_distribuidor,
+                      "anio_analisis": exp.anio_analisis})
     except Exception as e:
         _log_paso_error(db, exp_id, current_user.id, 1, _t0, e, traceback.format_exc())
         raise HTTPException(500, f"Error en Paso 1: {str(e)}")
@@ -300,8 +333,14 @@ def ejecutar_paso1(
         "resumen": resultado.get("resumen"),
         "archivos_gestion": len(paths_bajada),
     })
+    # El análisis IA ya vino en la misma ejecución (una sola llamada)
+    hipotesis = resultado.get("analisis")
+    if hipotesis and "error" not in hipotesis:
+        hipotesis["generado"] = datetime.utcnow().isoformat()
+    _save_resultado(db, exp_id, 1, "hipotesis", datos=hipotesis)
 
     return {
+        "hipotesis": hipotesis,
         "resumen": resultado["resumen"],
         "conciliacion": resultado["conciliacion"][:500],  # Limitar para respuesta API
         "total_registros": len(resultado["conciliacion"]),
@@ -426,6 +465,26 @@ def resultado_paso1(
     datos["alertas"] = _recalcular_alertas(conciliacion)
 
     return datos
+
+
+@router.post("/1/hipotesis")
+def regenerar_hipotesis_paso1(
+    exp_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Vuelve a generar las "Posibles causas de las diferencias" con el resultado guardado."""
+    exp = _get_exp(exp_id, db, current_user)
+    res = {r.subtipo: r for r in db.query(ResultadoPaso).filter(
+        ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1).all()}
+    if "conciliacion" not in res:
+        raise HTTPException(404, "Paso 1 no ejecutado aún")
+    conciliacion = res["conciliacion"].datos or []
+    resumen = _recalcular_resumen(conciliacion, (res.get("resumen").datos if res.get("resumen") else {}) or {})
+    bajada = res.get("bajada_normalizada")
+    datos = _generar_hipotesis_paso1(db, exp, conciliacion, resumen,
+                                     bajada.archivo_path if bajada else None)
+    return {"hipotesis": datos}
 
 
 # ── Schema y endpoint de anotaciones ──────────────────────────────────────────

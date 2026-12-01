@@ -9,6 +9,7 @@ import { Play, Loader, Info, Plus, Trash2, FileText, AlertTriangle, Pencil } fro
 import { cn } from '../../lib/utils'
 import PasoFeedback from '../../components/PasoFeedback'
 import EditAnotacionModal from '../../components/EditAnotacionModal'
+import HipotesisPanel from '../../components/HipotesisPanel'
 
 interface Props { expediente: any }
 
@@ -112,6 +113,12 @@ export default function Paso1({ expediente }: Props) {
     queryFn: () => pasosAPI.resultadoPaso(expediente.id, 1).then((r) => r.data),
     enabled: expediente.pasos_completados?.includes(1),
     retry: false,
+  })
+
+  const hipotesisMutation = useMutation({
+    mutationFn: () => pasosAPI.regenerarHipotesis(expediente.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['paso1', expediente.id] }),
+    onError: (err: any) => push('error', err.response?.data?.detail || 'No se pudo generar el análisis'),
   })
 
   const ejecutarMutation = useMutation({
@@ -351,6 +358,14 @@ export default function Paso1({ expediente }: Props) {
           <PasoFeedback
             validacion={resultado.validacion}
             parserDiagnostico={resultado.parser_diagnostico}
+          />
+
+          <HipotesisPanel
+            datos={resultado.hipotesis}
+            hayDiferencias={['solo_arca', 'solo_gestion', 'pv_no_electronico', 'con_diferencia', 'interno']
+              .some((k) => (resultado.resumen?.[k] ?? 0) > 0)}
+            onGenerar={() => hipotesisMutation.mutate()}
+            generando={hipotesisMutation.isPending}
           />
 
           {/* Alertas estructurales (SOLO_GESTION, etc.) */}

@@ -75,7 +75,12 @@ def _correr(exp_ids=None) -> dict:
     import app.ai.validator as validator
     import app.services.paso1_service as paso1
 
+    import app.ai.hipotesis as hipotesis
+
+    # Sin IA: ni la validación liviana ni el análisis de diferencias
     validator.validar_paso = lambda *a, **k: {"alertas": []}
+    hipotesis.evidencia_paso1 = lambda *a, **k: {}
+    hipotesis.generar_analisis_paso1 = lambda *a, **k: {"alertas": []}
 
     db = SessionLocal()
     q = db.query(Expediente).order_by(Expediente.id)
