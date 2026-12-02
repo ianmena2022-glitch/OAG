@@ -49,6 +49,12 @@ def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None,
     ))
     exp.etapa = etapa
     exp.etapa_desde = datetime.utcnow()
+    # Si la etapa nueva tiene plantilla de mail, queda el borrador para aprobar
+    try:
+        from .mail_service import borrador_por_etapa
+        borrador_por_etapa(db, exp, user_id)
+    except Exception as e:
+        print(f"[mail] no se pudo armar el borrador de la etapa {etapa}: {e}")
     return True
 
 

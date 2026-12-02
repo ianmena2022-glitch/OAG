@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { useAuthStore, isAdminRole, canSeeLogs, useNotificationStore } from '../../store'
 import { cn, PASO_LABELS, downloadBlob } from '../../lib/utils'
-import { Loader, CheckCircle, Circle, ArrowRight, Users, Terminal, Download, History, AlertTriangle } from 'lucide-react'
+import { Loader, CheckCircle, Circle, ArrowRight, Users, Terminal, Download, History, AlertTriangle, Mail } from 'lucide-react'
 import Paso1 from './Paso1'
 import Paso2 from './Paso2'
 import Paso3 from './Paso3'
@@ -12,7 +12,8 @@ import Paso4 from './Paso4'
 import Paso5 from './Paso5'
 import ColaboradoresPanel from '../../components/ColaboradoresPanel'
 import LogsPanel from '../../components/LogsPanel'
-import { EtapaSelect } from '../CRM'
+import { EtapaSelect, ComunicacionMail } from '../CRM'
+import { useNavigate } from 'react-router-dom'
 import HistorialEdiciones from '../../components/HistorialEdiciones'
 import { tablasAPI } from '../../lib/api'
 import RevisionPanel from '../../components/RevisionPanel'
@@ -37,6 +38,7 @@ export default function ExpedientePage() {
   const [pasoActivo, setPasoActivo] = useState(1)
   const [colabOpen, setColabOpen] = useState(false)
   const [historialOpen, setHistorialOpen] = useState(false)
+  const navigate = useNavigate()
   const { data: estadoTablas } = useQuery<any>({
     queryKey: ['tablas-estado', id],
     queryFn: () => tablasAPI.estado(Number(id)).then((r) => r.data),
@@ -103,6 +105,14 @@ export default function ExpedientePage() {
           </div>
           <label className="block text-xs text-oag-muted mt-3 mb-1">Etapa (CRM)</label>
           <EtapaSelect expId={expediente.id} etapa={expediente.etapa ?? null} className="w-full" />
+          <div className="mt-2"><ComunicacionMail expId={expediente.id} compacto /></div>
+          <button
+            onClick={() => navigate(`/mails?exp=${expediente.id}`)}
+            className="mt-2 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text"
+          >
+            <Mail size={12} />
+            Mails del expediente
+          </button>
           <button
             onClick={() => setColabOpen(true)}
             className="mt-3 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text"

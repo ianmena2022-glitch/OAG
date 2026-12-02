@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     R2_SECRET_ACCESS_KEY: str = ""
     R2_BUCKET: str = ""
 
+    # Mails (casillas del hosting por SMTP/IMAP). La clave cifra las contraseñas
+    # de las casillas guardadas en la base; si falta se deriva de JWT_SECRET_KEY.
+    MAIL_SECRET_KEY: str = ""
+    MAIL_POLL_MINUTES: int = 5   # cada cuánto se leen las casillas (0 = no leer)
+
     # Anthropic
     ANTHROPIC_API_KEY: str = ""
     CLAUDE_MODEL: str = "claude-opus-5-5"

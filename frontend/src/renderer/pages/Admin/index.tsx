@@ -3,10 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
 import FileUpload from '../../components/FileUpload'
-import { Users, Database, DollarSign, Loader, CheckCircle, XCircle, Plus, Sparkles, AlertTriangle } from 'lucide-react'
+import CasillasMail from './CasillasMail'
+import { Mail, Users, Database, DollarSign, Loader, CheckCircle, XCircle, Plus, Sparkles, AlertTriangle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
-type Tab = 'usuarios' | 'maestro' | 'tipos_cambio'
+type Tab = 'usuarios' | 'maestro' | 'tipos_cambio' | 'casillas'
 
 interface ParserInfo {
   count?: number
@@ -129,6 +130,7 @@ export default function AdminPage() {
           { key: 'usuarios', label: 'Usuarios', icon: Users },
           { key: 'maestro', label: 'Maestro Syngenta', icon: Database },
           { key: 'tipos_cambio', label: 'Tipos de Cambio', icon: DollarSign },
+          { key: 'casillas', label: 'Casillas de mail', icon: Mail },
         ].map(({ key, label, icon: Icon }) => (
           <button
             key={key}
@@ -148,6 +150,7 @@ export default function AdminPage() {
 
       {tab === 'usuarios' && <TabUsuarios />}
       {tab === 'maestro' && <TabMaestro />}
+      {tab === 'casillas' && <CasillasMail />}
       {tab === 'tipos_cambio' && <TabTiposCambio />}
     </div>
   )

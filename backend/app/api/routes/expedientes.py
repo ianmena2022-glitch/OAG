@@ -65,6 +65,12 @@ def crear_expediente(
     db.flush()
     from ...services.crm_service import vincular_expediente
     vincular_expediente(db, exp)
+    # La etapa 1 (contacto inicial) también arma su mail si tiene plantilla
+    try:
+        from ...services.mail_service import borrador_por_etapa
+        borrador_por_etapa(db, exp, current_user.id)
+    except Exception as e:
+        print(f"[mail] borrador de contacto inicial: {e}")
     db.commit()
     db.refresh(exp)
     return exp

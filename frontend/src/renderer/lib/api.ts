@@ -221,3 +221,32 @@ export const tablasAPI = {
       params: { columnas: JSON.stringify(columnas) }, responseType: 'arraybuffer',
     }),
 }
+
+// ── Mails (casillas del hosting por SMTP/IMAP) ───────────────────────────────
+
+export const mailAPI = {
+  estado: () => api.get('/api/mail/estado'),
+  casillas: () => api.get('/api/mail/casillas'),
+  crearCasilla: (d: any) => api.post('/api/mail/casillas', d),
+  editarCasilla: (id: number, d: any) => api.put(`/api/mail/casillas/${id}`, d),
+  borrarCasilla: (id: number) => api.delete(`/api/mail/casillas/${id}`),
+  probarCasilla: (id: number) => api.post(`/api/mail/casillas/${id}/probar`),
+  plantillas: () => api.get('/api/mail/plantillas'),
+  crearPlantilla: (d: any) => api.post('/api/mail/plantillas', d),
+  editarPlantilla: (id: number, d: any) => api.put(`/api/mail/plantillas/${id}`, d),
+  borrarPlantilla: (id: number) => api.delete(`/api/mail/plantillas/${id}`),
+  mensajes: (params: { carpeta?: string; expediente_id?: number; q?: string }) => api.get('/api/mail/mensajes', { params }),
+  mensaje: (id: number) => api.get(`/api/mail/mensajes/${id}`),
+  redactar: (d: any) => api.post('/api/mail/mensajes', d),
+  editar: (id: number, d: any) => api.put(`/api/mail/mensajes/${id}`, d),
+  enviar: (id: number) => api.post(`/api/mail/mensajes/${id}/enviar`),
+  descartar: (id: number) => api.post(`/api/mail/mensajes/${id}/descartar`),
+  asignar: (id: number, expediente_id: number) => api.post(`/api/mail/mensajes/${id}/asignar`, { expediente_id }),
+  interpretar: (id: number) => api.post(`/api/mail/mensajes/${id}/interpretar`),
+  leerAhora: () => api.post('/api/mail/leer-ahora'),
+  conversaciones: () => api.get('/api/mail/conversaciones'),
+  conversacion: (dsId: number) => api.get(`/api/mail/conversaciones/${dsId}`),
+  resumenes: () => api.get('/api/mail/resumenes'),
+  aplicarEtapa: (expId: number) => api.post(`/api/mail/resumenes/${expId}/aplicar-etapa`),
+  descartarSugerencia: (expId: number) => api.post(`/api/mail/resumenes/${expId}/descartar-sugerencia`),
+}

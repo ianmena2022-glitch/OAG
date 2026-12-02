@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader, Building2, X, Plus, Trash2, Search, ExternalLink, Clock } from 'lucide-react'
-import { crmAPI } from '../../lib/api'
+import { Loader, Building2, X, Plus, Trash2, Search, ExternalLink, Clock, Mail, Sparkles } from 'lucide-react'
+import { crmAPI, mailAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
 import { cn, formatDate } from '../../lib/utils'
 
@@ -57,6 +57,50 @@ function Pasos({ completados }: { completados: number[] }) {
   )
 }
 
+export function useResumenesMail() {
+  const { data } = useQuery<any>({ queryKey: ['mail-resumenes'], queryFn: () => mailAPI.resumenes().then((r) => r.data), refetchInterval: 120_000 })
+  return data || { resumenes: {}, recibidos: {} }
+}
+
+/** Estado de la comunicación con el DS (resumido por la IA a partir de los mails) */
+export function ComunicacionMail({ expId, compacto }: { expId: number; compacto?: boolean }) {
+  const { resumenes, recibidos } = useResumenesMail()
+  const etapas = useEtapas()
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const { push } = useNotificationStore()
+  const r = resumenes[expId]
+  const n = recibidos[expId] || 0
+  if (!r && !n) return null
+  const nombreEtapa = (c: string) => etapas.find((e) => e.codigo === c)?.nombre ?? c
+  const accion = async (aplicar: boolean) => {
+    try {
+      if (aplicar) await mailAPI.aplicarEtapa(expId); else await mailAPI.descartarSugerencia(expId)
+      qc.invalidateQueries()
+    } catch (e: any) { push('error', e.response?.data?.detail || 'No se pudo aplicar') }
+  }
+  return (
+    <div className="rounded border border-violet-200 bg-violet-50/60 p-2 text-xs space-y-1" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-1 text-violet-900 font-medium">
+        <Mail size={11} /> {n} mail(s) del DS
+        <button className="ml-auto text-violet-800 hover:underline font-normal" onClick={() => navigate(`/mails?exp=${expId}`)}>ver</button>
+      </div>
+      {r?.resumen && <p className={cn('text-oag-text', compacto && 'line-clamp-3')} title={r.resumen}>{r.resumen}</p>}
+      {!compacto && r?.pendientes?.length > 0 && (
+        <ul className="list-disc ml-4 text-oag-muted">{r.pendientes.map((p: string, i: number) => <li key={i}>{p}</li>)}</ul>
+      )}
+      {r?.etapa_sugerida && (
+        <div className="flex items-center gap-1 flex-wrap pt-0.5" title={r.motivo_etapa || ''}>
+          <Sparkles size={11} className="text-violet-700" />
+          <span>Sugiere: <b>{nombreEtapa(r.etapa_sugerida)}</b></span>
+          <button className="text-green-700 font-medium hover:underline ml-1" onClick={() => accion(true)}>Aplicar</button>
+          <button className="text-oag-muted hover:underline" onClick={() => accion(false)}>Ignorar</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Tablero({ filtro, anio, abrirDS }: { filtro: string; anio: string; abrirDS: (id: number) => void }) {
   const etapas = useEtapas()
   const navigate = useNavigate()
@@ -97,6 +141,7 @@ function Tablero({ filtro, anio, abrirDS }: { filtro: string; anio: string; abri
                       </span>
                     )}
                   </div>
+                  <ComunicacionMail expId={e.id} compacto />
                   <EtapaSelect expId={e.id} etapa={e.etapa} className="w-full" />
                 </div>
               ))}
@@ -230,6 +275,7 @@ function FichaDS({ id, cerrar }: { id: number; cerrar: () => void }) {
                 <button onClick={() => navigate(`/expediente/${e.id}`)}><ExternalLink size={14} className="text-oag-muted" /></button>
               </div>
             ))}
+            {data.expedientes.map((e: any) => <div key={`m${e.id}`}><ComunicacionMail expId={e.id} /></div>)}
           </section>
 
           <section className="space-y-1">

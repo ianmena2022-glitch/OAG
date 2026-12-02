@@ -1,12 +1,17 @@
 import logo from '../../assets/logo.png'
 ﻿import React from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, Contact, HardDrive } from 'lucide-react'
+import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, Contact, HardDrive, Mail } from 'lucide-react'
 import { useAuthStore, isAdminRole } from '../../store'
+import { useQuery } from '@tanstack/react-query'
+import { mailAPI } from '../../lib/api'
 import { cn } from '../../lib/utils'
 
 export default function Sidebar() {
   const { user, logout } = useAuthStore()
+  const { data: mailEstado } = useQuery<any>({
+    queryKey: ['mail-estado'], queryFn: () => mailAPI.estado().then((r) => r.data), refetchInterval: 60_000,
+  })
   const navigate = useNavigate()
 
   const handleLogout = () => {
@@ -73,6 +78,24 @@ export default function Sidebar() {
         >
           <HardDrive size={15} />
           Drive
+        </NavLink>
+
+        <NavLink
+          to="/mails"
+          className={({ isActive }) =>
+            cn(
+              'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
+              isActive
+                ? 'bg-white/15 text-white font-medium'
+                : 'text-white/70 hover:bg-white/10 hover:text-white'
+            )
+          }
+        >
+          <Mail size={15} />
+          Mails
+          {(mailEstado?.pendientes ?? 0) > 0 && (
+            <span className="ml-auto text-[10px] bg-oag-accent text-oag-dark font-bold rounded-full px-1.5">{mailEstado.pendientes}</span>
+          )}
         </NavLink>
 
         <NavLink

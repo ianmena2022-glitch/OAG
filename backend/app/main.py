@@ -4,8 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .core.config import settings
 from .core.database import engine, Base
-from .models import user, expediente, crm, drive, edicion  # noqa: F401 — importar para crear tablas
-from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes
+from .models import user, expediente, crm, drive, edicion, mail  # noqa: F401 — importar para crear tablas
+from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes
 
 # Crear tablas
 Base.metadata.create_all(bind=engine)
@@ -74,6 +74,8 @@ from .services.crm_service import sincronizar_distribuidores  # noqa: E402
 sincronizar_distribuidores()
 from .services.tablas_service import sincronizar_ediciones  # noqa: E402
 sincronizar_ediciones()
+from .services.mail_service import iniciar_lector  # noqa: E402
+iniciar_lector()
 
 # Crear directorio de uploads
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
@@ -104,6 +106,7 @@ app.include_router(logs.router, prefix="/api")
 app.include_router(crm_routes.router, prefix="/api")
 app.include_router(drive_routes.router, prefix="/api")
 app.include_router(tablas_routes.router, prefix="/api")
+app.include_router(mail_routes.router, prefix="/api")
 
 
 @app.get("/logo.png", include_in_schema=False)
