@@ -26,13 +26,18 @@ class ColaboradorInvite(BaseModel):
 router = APIRouter(prefix="/expedientes", tags=["expedientes"])
 
 
+def ve_todos(u: User) -> bool:
+    """El admin y el revisor (que revisa, devuelve y edita cualquier expediente) ven todos."""
+    return u.role.value in ("ADMIN", "REVISOR")
+
+
 @router.get("", response_model=List[ExpedienteListItem])
 def listar_expedientes(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     # Expedientes propios + aquellos en los que es colaborador (Admin ve todos)
-    if current_user.role.value == "ADMIN":
+    if ve_todos(current_user):
         q = db.query(Expediente)
     else:
         # Subquery para los IDs en los que es colaborador
@@ -65,10 +70,11 @@ def crear_expediente(
     db.flush()
     from ...services.crm_service import vincular_expediente
     vincular_expediente(db, exp)
-    # La etapa 1 (contacto inicial) también arma su mail si tiene plantilla
+    # Queda listo el mail de contacto inicial (si hay plantilla): al enviarlo, el
+    # expediente pasa solo a la etapa 2
     try:
         from ...services.mail_service import borrador_por_etapa
-        borrador_por_etapa(db, exp, current_user.id)
+        borrador_por_etapa(db, exp, current_user.id, etapa="CONTACTO_INICIAL")
     except Exception as e:
         print(f"[mail] borrador de contacto inicial: {e}")
     db.commit()
@@ -222,7 +228,7 @@ def _get_exp(exp_id: int, db: Session, user: User) -> Expediente:
         raise HTTPException(status_code=404, detail="Expediente no encontrado")
     if exp.user_id == user.id:
         return exp
-    if user.role.value == "ADMIN":
+    if ve_todos(user):
         return exp
     # Verificar si es colaborador
     es_colab = db.query(expediente_colaboradores).filter(

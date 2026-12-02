@@ -100,6 +100,14 @@ def _marcar_paso_completado(exp, paso, db):
 def _log_paso_inicio(db, exp_id, user_id, paso):
     _log(db, expediente_id=exp_id, user_id=user_id, paso=paso,
          nivel="info", evento="paso_iniciado", mensaje=f"Paso {paso} iniciado")
+    # CRM: ejecutar los pasos 1-2 lleva a la etapa 5 y los pasos 3-5 a la 8
+    try:
+        from ...services.crm_service import avance_al_ejecutar
+        exp = db.get(Expediente, exp_id)
+        if exp:
+            avance_al_ejecutar(db, exp, paso, user_id)
+    except Exception as e:
+        print(f"[crm] avance al ejecutar el paso {paso}: {e}")
 
 
 def _log_paso_fin(db, exp_id, user_id, paso, t0, contexto=None):

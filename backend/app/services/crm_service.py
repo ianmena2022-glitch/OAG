@@ -38,7 +38,8 @@ def _etapa_segun_pasos(exp: Expediente) -> str:
     return "EJECUCION_P1" if p else ETAPA_INICIAL
 
 
-def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None, nota: str | None = None) -> bool:
+def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None, nota: str | None = None,
+                  armar_borrador: bool = True) -> bool:
     if etapa not in ETAPA_CODIGOS:
         raise ValueError(f"Etapa inválida: {etapa}")
     if exp.etapa == etapa:
@@ -50,6 +51,9 @@ def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None,
     exp.etapa = etapa
     exp.etapa_desde = datetime.utcnow()
     # Si la etapa nueva tiene plantilla de mail, queda el borrador para aprobar
+    # (salvo que la acción que cambió la etapa ya haya mandado su mail)
+    if not armar_borrador:
+        return True
     try:
         from .mail_service import borrador_por_etapa
         borrador_por_etapa(db, exp, user_id)
@@ -58,13 +62,36 @@ def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None,
     return True
 
 
-def avance_automatico_por_paso(db: Session, exp: Expediente) -> None:
-    """Al completar un paso la etapa avanza sola hasta la que corresponde
-    (paso 1-2 → etapa 5, paso 3+ → etapa 8). Nunca retrocede etapas."""
+def avanzar_a(db: Session, exp: Expediente, etapa: str, nota: str, user_id: int | None = None,
+              armar_borrador: bool = True) -> bool:
+    """Avance automático: solo si el expediente está en una etapa ANTERIOR.
+    Nunca retrocede ni repite."""
     actual = exp.etapa if exp.etapa in ETAPA_CODIGOS else ETAPA_INICIAL
-    objetivo = _etapa_segun_pasos(exp)
-    if ETAPA_CODIGOS.index(actual) < ETAPA_CODIGOS.index(objetivo):
-        cambiar_etapa(db, exp, objetivo, None, "Automático: se completó un paso de la auditoría")
+    if ETAPA_CODIGOS.index(actual) < ETAPA_CODIGOS.index(etapa):
+        return cambiar_etapa(db, exp, etapa, user_id, nota, armar_borrador=armar_borrador)
+    return False
+
+
+# Al EJECUTAR un paso (no al terminarlo): pasos 1-2 → etapa 5, pasos 3-5 → etapa 8
+ETAPA_AL_EJECUTAR = {1: "EJECUCION_P1", 2: "EJECUCION_P1", 3: "EJECUCION_RESTO",
+                     4: "EJECUCION_RESTO", 5: "EJECUCION_RESTO"}
+
+
+def avance_al_ejecutar(db: Session, exp: Expediente, paso: int, user_id: int | None) -> None:
+    etapa = ETAPA_AL_EJECUTAR.get(paso)
+    if etapa:
+        avanzar_a(db, exp, etapa, f"Automático: se ejecutó el Paso {paso}", user_id)
+        db.commit()
+
+
+def avance_automatico_por_paso(db: Session, exp: Expediente) -> None:
+    """Respaldo: si un paso quedó completo, la etapa no puede estar antes que la
+    que le corresponde por haberlo ejecutado."""
+    p = exp.pasos_completados or []
+    for paso in sorted(p, reverse=True):
+        if paso in ETAPA_AL_EJECUTAR:
+            avanzar_a(db, exp, ETAPA_AL_EJECUTAR[paso], "Automático: se completó un paso de la auditoría")
+            break
 
 
 def sincronizar_distribuidores() -> None:

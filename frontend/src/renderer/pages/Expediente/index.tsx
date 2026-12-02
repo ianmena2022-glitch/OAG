@@ -15,6 +15,7 @@ import LogsPanel from '../../components/LogsPanel'
 import { EtapaSelect, ComunicacionMail } from '../CRM'
 import { useNavigate } from 'react-router-dom'
 import HistorialEdiciones from '../../components/HistorialEdiciones'
+import FlujoAcciones from '../../components/FlujoAcciones'
 import { tablasAPI } from '../../lib/api'
 import RevisionPanel from '../../components/RevisionPanel'
 
@@ -105,6 +106,7 @@ export default function ExpedientePage() {
           </div>
           <label className="block text-xs text-oag-muted mt-3 mb-1">Etapa (CRM)</label>
           <EtapaSelect expId={expediente.id} etapa={expediente.etapa ?? null} className="w-full" />
+          <FlujoAcciones expId={expediente.id} className="mt-2" />
           <div className="mt-2"><ComunicacionMail expId={expediente.id} compacto /></div>
           <button
             onClick={() => navigate(`/mails?exp=${expediente.id}`)}

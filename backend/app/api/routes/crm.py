@@ -26,8 +26,9 @@ def _es_admin(u: User) -> bool:
 
 
 def _expedientes_visibles(db: Session, u: User):
+    from .expedientes import ve_todos
     q = db.query(Expediente)
-    if _es_admin(u):
+    if ve_todos(u):
         return q
     colab = db.query(expediente_colaboradores.c.expediente_id).filter(
         expediente_colaboradores.c.user_id == u.id)
@@ -209,3 +210,46 @@ def borrar_contacto(c_id: int, db: Session = Depends(get_db), u: User = Depends(
     db.delete(c)
     db.commit()
     return {"ok": True}
+
+
+# ── Botones del flujo (revisión, envíos a SYN y al DS) ───────────────────────
+
+@router.get("/expedientes/{exp_id}/acciones")
+def acciones(exp_id: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    from ...services import flujo_service as fl
+    return fl.acciones_disponibles(_get_exp(exp_id, db, u), u)
+
+
+@router.get("/expedientes/{exp_id}/acciones/{accion}")
+def previsualizar_accion(exp_id: int, accion: str, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    from ...services import flujo_service as fl
+    try:
+        return fl.previsualizar(db, _get_exp(exp_id, db, u), accion, u)
+    except fl.FlujoError as e:
+        raise HTTPException(400, str(e))
+
+
+class AccionIn(BaseModel):
+    nota: Optional[str] = None
+    mail: Optional[dict] = None     # {para, cc, asunto, cuerpo} editados en la confirmación
+
+
+@router.post("/expedientes/{exp_id}/acciones/{accion}")
+def ejecutar_accion(exp_id: int, accion: str, data: AccionIn, db: Session = Depends(get_db),
+                    u: User = Depends(get_current_user)):
+    from ...services import flujo_service as fl
+    try:
+        return fl.ejecutar(db, _get_exp(exp_id, db, u), accion, u, data.nota, data.mail)
+    except fl.FlujoError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/revisiones")
+def revisiones(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    """Bandeja del revisor: expedientes esperando revisión o el envío final a SYN."""
+    if u.role.value not in ("REVISOR", "ADMIN"):
+        raise HTTPException(403, "Solo revisores")
+    usuarios = _nombres_usuarios(db)
+    exps = db.query(Expediente).filter(Expediente.etapa.in_(["REVISION_P1", "ENVIADO_REVISION", "DS_APROBO"])) \
+        .order_by(Expediente.etapa_desde.asc()).all()
+    return [_exp_item(e, usuarios) for e in exps]

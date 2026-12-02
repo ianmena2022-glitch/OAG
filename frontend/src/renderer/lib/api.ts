@@ -178,6 +178,11 @@ export const crmAPI = {
   agregarContacto: (dsId: number, data: any) => api.post(`/api/crm/distribuidores/${dsId}/contactos`, data),
   editarContacto: (id: number, data: any) => api.put(`/api/crm/contactos/${id}`, data),
   borrarContacto: (id: number) => api.delete(`/api/crm/contactos/${id}`),
+  acciones: (expId: number) => api.get(`/api/crm/expedientes/${expId}/acciones`),
+  previsualizarAccion: (expId: number, accion: string) => api.get(`/api/crm/expedientes/${expId}/acciones/${accion}`),
+  ejecutarAccion: (expId: number, accion: string, data: { nota?: string; mail?: any }) =>
+    api.post(`/api/crm/expedientes/${expId}/acciones/${accion}`, data),
+  revisiones: () => api.get('/api/crm/revisiones'),
 }
 
 // ── Drive ─────────────────────────────────────────────────────────────────────

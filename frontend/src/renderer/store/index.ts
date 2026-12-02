@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type UserRole = 'ADMIN' | 'AUDITOR' | 'TECNICO'
+export type UserRole = 'ADMIN' | 'AUDITOR' | 'TECNICO' | 'REVISOR'
+export const esRevisor = (role?: UserRole) => role === 'REVISOR' || role === 'ADMIN'
 
 interface User {
   id: number

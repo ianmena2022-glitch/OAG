@@ -10,6 +10,9 @@ class UserRole(str, enum.Enum):
     # TECNICO: rol para soporte/debugging. Tiene los mismos permisos que ADMIN
     # PLUS acceso a los logs detallados de ejecución por expediente.
     TECNICO = "TECNICO"
+    # REVISOR: revisa las etapas del expediente (aprueba, devuelve y edita) y
+    # envía a Syngenta la tabla de apertura y el informe final.
+    REVISOR = "REVISOR"
 
 
 class User(Base):

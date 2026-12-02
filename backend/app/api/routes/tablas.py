@@ -110,14 +110,26 @@ def excel(exp_id: int, tabla: str, columnas: Optional[str] = Query(None),
           db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     """Excel de la tabla tal como está (con ediciones). `columnas` = JSON
     [{key,label,type}] para usar los mismos títulos y formatos de la pantalla."""
+    exp = _get_exp(exp_id, db, u)
+    _tabla(tabla)
+    nombre, data = generar_excel(db, exp, tabla, json.loads(columnas) if columnas else None)
+    from urllib.parse import quote
+    return StreamingResponse(
+        io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nombre)}"})
+
+
+def generar_excel(db: Session, exp, tabla: str, cols: Optional[list] = None) -> tuple[str, bytes]:
+    """(nombre, bytes) del Excel de una tabla de resultados, con autofiltro y
+    las celdas editadas a mano resaltadas. Lo usan el botón y los mails."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
     from openpyxl.utils import get_column_letter
 
-    exp = _get_exp(exp_id, db, u)
-    conf = _tabla(tabla)
+    exp_id = exp.id
+    conf = ts.TABLAS[tabla]
     filas = ts.filas_actuales(db, exp_id, tabla)
-    cols = json.loads(columnas) if columnas else [
+    cols = cols if cols else [
         {"key": k, "label": k} for k in (filas[0].keys() if filas else []) if not k.startswith("_")]
     editadas = {(e.fila_key, e.columna) for e in ts.ediciones_activas(db, exp_id, tabla)}
     claves = ts.claves_filas(filas, conf["clave"])
@@ -154,9 +166,4 @@ def excel(exp_id: int, tabla: str, columnas: Optional[str] = Query(None),
 
     buf = io.BytesIO()
     wb.save(buf)
-    buf.seek(0)
-    nombre = f"{conf['titulo']} - {exp.nombre_distribuidor} {exp.anio_analisis}.xlsx"
-    from urllib.parse import quote
-    return StreamingResponse(
-        buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nombre)}"})
+    return f"{conf['titulo']} - {exp.nombre_distribuidor} {exp.anio_analisis}.xlsx", buf.getvalue()

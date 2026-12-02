@@ -9,6 +9,7 @@ import TestingPage from './pages/Testing'
 import CRMPage from './pages/CRM'
 import DrivePage from './pages/Drive'
 import MailsPage from './pages/Mails'
+import RevisionesPage from './pages/Revisiones'
 import Layout from './components/Layout/Layout'
 import Notifications from './components/Notifications'
 import UpdateBanner from './components/UpdateBanner'
@@ -45,6 +46,7 @@ export default function App() {
           <Route path="crm" element={<CRMPage />} />
           <Route path="drive" element={<DrivePage />} />
           <Route path="mails" element={<MailsPage />} />
+          <Route path="revisiones" element={<RevisionesPage />} />
           <Route
             path="admin"
             element={

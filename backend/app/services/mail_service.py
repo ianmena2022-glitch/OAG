@@ -137,9 +137,10 @@ def armar_desde_plantilla(db: Session, exp: Expediente, pl: PlantillaMail, user_
     return m
 
 
-def borrador_por_etapa(db: Session, exp: Expediente, user_id: Optional[int]) -> list[EmailMensaje]:
-    """Al entrar a una etapa con plantilla: deja el mail listo para que el auditor lo apruebe."""
-    pls = db.query(PlantillaMail).filter(PlantillaMail.etapa == exp.etapa, PlantillaMail.activa == True).all()  # noqa: E712
+def borrador_por_etapa(db: Session, exp: Expediente, user_id: Optional[int],
+                       etapa: Optional[str] = None) -> list[EmailMensaje]:
+    """Deja listo (para aprobar) el mail de la plantilla de una etapa."""
+    pls = db.query(PlantillaMail).filter(PlantillaMail.etapa == (etapa or exp.etapa), PlantillaMail.activa == True).all()  # noqa: E712
     return [armar_desde_plantilla(db, exp, pl, user_id) for pl in pls]
 
 
@@ -223,6 +224,16 @@ def enviar(db: Session, msg: EmailMensaje, archivos: list[tuple[str, bytes]] = (
         s.quit()
     msg.estado, msg.error, msg.fecha, msg.de = "enviado", None, datetime.utcnow(), c.email
     msg.asunto = em["Subject"]
+    # CRM: el primer mail que le llega al DS marca el "Contacto inicial"
+    if msg.expediente_id and set(para + emails_de(msg.cc or "")) & set(emails_ds(db, msg.distribuidor_id)):
+        try:
+            from .crm_service import avanzar_a
+            exp = db.get(Expediente, msg.expediente_id)
+            if exp:
+                avanzar_a(db, exp, "CONTACTO_INICIAL", "Automático: se envió el primer mail al DS",
+                          msg.user_id, armar_borrador=False)
+        except Exception as e:
+            print(f"[crm] contacto inicial: {e}")
     # Copia en "Enviados" de la casilla (el SMTP del hosting no la guarda solo)
     try:
         m = _imap(c)

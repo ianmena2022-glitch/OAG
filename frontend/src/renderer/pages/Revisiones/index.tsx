@@ -1,0 +1,50 @@
+import React from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Loader, ClipboardCheck, ExternalLink, Clock } from 'lucide-react'
+import { crmAPI } from '../../lib/api'
+import FlujoAcciones from '../../components/FlujoAcciones'
+import { cn } from '../../lib/utils'
+
+const QUE: Record<string, string> = {
+  REVISION_P1: 'Revisar primera etapa (Pasos 1 y 2) y enviar la tabla de apertura a SYN',
+  ENVIADO_REVISION: 'Revisión final antes del informe',
+  DS_APROBO: 'El DS aprobó: enviar el informe final a SYN',
+}
+
+/** Bandeja del revisor: lo que espera revisión o el envío final a SYN. */
+export default function RevisionesPage() {
+  const navigate = useNavigate()
+  const { data = [], isLoading } = useQuery<any[]>({ queryKey: ['revisiones'], queryFn: () => crmAPI.revisiones().then((r) => r.data) })
+  return (
+    <div className="p-6">
+      <h1 className="text-lg font-semibold text-oag-text flex items-center gap-2"><ClipboardCheck size={18} />Revisiones</h1>
+      <p className="text-xs text-oag-muted mt-0.5 mb-4">
+        Abrí el expediente para revisarlo (podés editar las tablas). Después aprobalo o devolvelo con observaciones.
+      </p>
+      {isLoading ? <Loader className="animate-spin text-oag-muted" /> : !data.length ? (
+        <div className="card p-10 text-center text-sm text-oag-muted">No hay nada pendiente de revisión.</div>
+      ) : (
+        <div className="grid gap-3">
+          {data.map((e) => (
+            <div key={e.id} className="card p-4 flex items-center gap-4">
+              <div className="flex-1 min-w-0">
+                <div className="font-medium text-sm">{e.nombre_distribuidor} <span className="text-oag-muted font-normal">{e.anio_analisis}</span></div>
+                <div className="text-xs text-oag-muted">{QUE[e.etapa] || e.etapa} · auditor: {e.auditor ?? '—'}</div>
+                {e.dias_en_etapa != null && (
+                  <div className={cn('text-xs flex items-center gap-1 mt-0.5', e.dias_en_etapa > 3 ? 'text-red-600' : 'text-oag-muted')}>
+                    <Clock size={11} /> esperando hace {e.dias_en_etapa} día(s)
+                  </div>
+                )}
+              </div>
+              <button className="btn-secondary !text-xs flex items-center gap-1" onClick={() => navigate(`/expediente/${e.id}`)}>
+                Abrir expediente <ExternalLink size={12} />
+              </button>
+              <div className="w-60"><FlujoAcciones expId={e.id} solo={['aprobar', 'devolver', 'enviar_informe_syn']} /></div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

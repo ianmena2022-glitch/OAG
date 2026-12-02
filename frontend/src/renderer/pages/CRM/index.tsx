@@ -114,7 +114,7 @@ function Tablero({ filtro, anio, abrirDS }: { filtro: string; anio: string; abri
   return (
     <div className="flex gap-3 overflow-x-auto pb-4">
       {etapas.map(et => {
-        const items = lista.filter(e => (e.etapa ?? 'CONTACTO_INICIAL') === et.codigo)
+        const items = lista.filter(e => (e.etapa ?? 'CREACION') === et.codigo)
         return (
           <div key={et.codigo} className="w-64 flex-shrink-0 bg-oag-zebra rounded-lg p-2">
             <div className="flex items-center justify-between px-1 mb-2">

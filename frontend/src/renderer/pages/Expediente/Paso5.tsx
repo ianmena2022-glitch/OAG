@@ -5,6 +5,7 @@ import { useNotificationStore } from '../../store'
 import { downloadBlob } from '../../lib/utils'
 import { Play, Download, Loader, FileSpreadsheet, CheckCircle } from 'lucide-react'
 import PasoFeedback from '../../components/PasoFeedback'
+import FlujoAcciones from '../../components/FlujoAcciones'
 
 interface Props { expediente: any }
 
@@ -50,6 +51,14 @@ export default function Paso5({ expediente }: Props) {
         <p className="text-xs text-oag-muted mt-0.5">
           Genera el informe de presentación con los 3 anexos en Excel formateado.
         </p>
+      </div>
+
+      {/* Antes del informe final se manda a revisión; con el informe generado, se envía al DS */}
+      <div className="card p-4">
+        <p className="text-xs font-semibold text-oag-text mb-2">Flujo del expediente</p>
+        <div className="max-w-sm">
+          <FlujoAcciones expId={expediente.id} solo={['enviar_revision', 'enviar_informe_ds']} />
+        </div>
       </div>
 
       {/* Info de contenido */}

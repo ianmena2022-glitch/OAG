@@ -7,10 +7,10 @@ from ..core.database import Base
 
 # Circuito de gestión de cada expediente, en orden.
 ETAPAS = [
-    ("CONTACTO_INICIAL", "1. Contacto inicial"),
-    ("BAJADA_AGENDADA", "2. Reunión de bajada agendada"),
-    ("BAJADA_REALIZADA", "3. Reunión de bajada realizada"),
-    ("INICIO_AUDITORIA", "4. Inicio de la auditoría"),
+    ("CREACION", "1. Creación de expediente"),
+    ("CONTACTO_INICIAL", "2. Contacto inicial"),
+    ("BAJADA_AGENDADA", "3. Reunión de bajada agendada"),
+    ("BAJADA_REALIZADA", "4. Reunión de bajada realizada"),
     ("EJECUCION_P1", "5. Paso 1 + tabla apertura"),
     ("REVISION_P1", "6. Primera etapa en revisión"),
     ("APERTURA_A_SYN", "7. Tabla apertura enviada a SYN"),
