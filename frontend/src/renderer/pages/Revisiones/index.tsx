@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Loader, ClipboardCheck, ExternalLink, Clock } from 'lucide-react'
 import { crmAPI } from '../../lib/api'
 import FlujoAcciones from '../../components/FlujoAcciones'
+import { BotonVistaPrevia } from '../../components/VistaPreviaInforme'
 import { cn } from '../../lib/utils'
 
 const QUE: Record<string, string> = {
@@ -40,7 +41,10 @@ export default function RevisionesPage() {
               <button className="btn-secondary !text-xs flex items-center gap-1" onClick={() => navigate(`/expediente/${e.id}`)}>
                 Abrir expediente <ExternalLink size={12} />
               </button>
-              <div className="w-60"><FlujoAcciones expId={e.id} solo={['aprobar', 'devolver', 'enviar_informe_syn']} /></div>
+              <div className="w-64 space-y-1.5">
+                {(e.pasos_completados || []).includes(4) && <BotonVistaPrevia expId={e.id} className="w-full" />}
+                <FlujoAcciones expId={e.id} solo={['aprobar', 'devolver', 'enviar_informe_syn']} />
+              </div>
             </div>
           ))}
         </div>

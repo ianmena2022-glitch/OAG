@@ -4,8 +4,10 @@ import { pasosAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
 import { downloadBlob } from '../../lib/utils'
 import { Play, Download, Loader, FileSpreadsheet, CheckCircle } from 'lucide-react'
+import { AvisoRevision, bloqueadoPorRevision } from '../../components/VistaPreviaInforme'
 import PasoFeedback from '../../components/PasoFeedback'
 import FlujoAcciones from '../../components/FlujoAcciones'
+import { BotonVistaPrevia } from '../../components/VistaPreviaInforme'
 
 interface Props { expediente: any }
 
@@ -46,6 +48,7 @@ export default function Paso5({ expediente }: Props) {
 
   return (
     <div className="space-y-5">
+      <AvisoRevision etapa={expediente.etapa} />
       <div>
         <h2 className="text-base font-semibold text-oag-text">Paso 5 — Informe Ejecutivo</h2>
         <p className="text-xs text-oag-muted mt-0.5">
@@ -58,6 +61,9 @@ export default function Paso5({ expediente }: Props) {
         <p className="text-xs font-semibold text-oag-text mb-2">Flujo del expediente</p>
         <div className="max-w-sm">
           <FlujoAcciones expId={expediente.id} solo={['enviar_revision', 'enviar_informe_ds']} />
+          {[2, 3, 4].every((p) => (expediente.pasos_completados || []).includes(p)) && (
+            <BotonVistaPrevia expId={expediente.id} className="w-full mt-1.5" />
+          )}
         </div>
       </div>
 
@@ -93,7 +99,7 @@ export default function Paso5({ expediente }: Props) {
         <button
           className="btn-primary flex items-center gap-2"
           onClick={() => ejecutarMutation.mutate()}
-          disabled={!canRun || ejecutarMutation.isPending}
+          disabled={!canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente.etapa)}
         >
           {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
           {ejecutarMutation.isPending ? 'Generando informe...' : 'Generar Informe'}

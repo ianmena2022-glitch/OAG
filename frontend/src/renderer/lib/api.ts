@@ -109,6 +109,9 @@ export const pasosAPI = {
     api.get(`/api/expedientes/${expId}/pasos/${paso}/descargar`, { responseType: 'blob' }),
   exportarPaso: (expId: number, paso: number) =>
     api.get(`/api/expedientes/${expId}/pasos/${paso}/exportar`, { responseType: 'blob' }),
+  vistaPreviaInforme: (expId: number) => api.get(`/api/expedientes/${expId}/pasos/5/vista-previa`),
+  descargarVistaPrevia: (expId: number) =>
+    api.get(`/api/expedientes/${expId}/pasos/5/vista-previa/descargar`, { responseType: 'blob' }),
   exportarCompleto: (expId: number) =>
     api.get(`/api/expedientes/${expId}/pasos/exportar-completo`, { responseType: 'blob' }),
 }

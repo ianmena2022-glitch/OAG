@@ -7,6 +7,7 @@ import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
 import { Play, Loader, Info } from 'lucide-react'
 import { cn } from '../../lib/utils'
+import { AvisoRevision, bloqueadoPorRevision } from '../../components/VistaPreviaInforme'
 import PasoFeedback, { itemsDiagnostico } from '../../components/PasoFeedback'
 
 interface Props { expediente: any }
@@ -73,6 +74,7 @@ export default function Paso3({ expediente }: Props) {
 
   return (
     <div className="space-y-5">
+      <AvisoRevision etapa={expediente.etapa} />
       <div>
         <h2 className="text-base font-semibold text-oag-text">Paso 3 — Cruce CRM</h2>
         <p className="text-xs text-oag-muted mt-0.5">
@@ -107,7 +109,7 @@ export default function Paso3({ expediente }: Props) {
         <button
           className="btn-primary flex items-center gap-2 flex-shrink-0"
           onClick={() => ejecutarMutation.mutate()}
-          disabled={!canRun || ejecutarMutation.isPending}
+          disabled={!canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente.etapa)}
         >
           {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
           {ejecutarMutation.isPending ? 'Procesando...' : 'Ejecutar Cruce CRM'}

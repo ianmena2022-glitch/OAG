@@ -7,7 +7,7 @@ import json
 import zipfile
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -76,6 +76,17 @@ def _save_resultado(db, exp_id, paso, subtipo, datos=None, archivo_path=None):
 
 
 PASO_FINAL = 5  # el Paso 6 (informe con glosario) se eliminó
+
+
+def _exigir_primera_revision(exp):
+    """Con los Pasos 1 y 2 hechos, no se sigue hasta que el revisor apruebe la
+    primera etapa (etapa 7 del CRM en adelante)."""
+    from ...models.crm import ETAPA_CODIGOS
+    actual = ETAPA_CODIGOS.index(exp.etapa) if exp.etapa in ETAPA_CODIGOS else 0
+    if actual < ETAPA_CODIGOS.index("APERTURA_A_SYN"):
+        raise HTTPException(
+            400, "La primera etapa (Pasos 1 y 2) tiene que estar revisada y aprobada por el revisor "
+                 "antes de seguir con los pasos siguientes. Mandala a revisión desde el expediente.")
 
 
 def _marcar_paso_completado(exp, paso, db):
@@ -807,6 +818,7 @@ def ejecutar_paso3(
     current_user: User = Depends(get_current_user),
 ):
     exp = _get_exp(exp_id, db, current_user)
+    _exigir_primera_revision(exp)
 
     if 2 not in (exp.pasos_completados or []):
         raise HTTPException(400, "Completar Paso 2 antes de ejecutar Paso 3")
@@ -934,6 +946,7 @@ def ejecutar_paso4(
     current_user: User = Depends(get_current_user),
 ):
     exp = _get_exp(exp_id, db, current_user)
+    _exigir_primera_revision(exp)
 
     path_recibidos = _get_archivo_path(exp_id, TipoArchivo.COMPROBANTES_RECIBIDOS, db)
 
@@ -1016,6 +1029,7 @@ def ejecutar_paso5(
     current_user: User = Depends(get_current_user),
 ):
     exp = _get_exp(exp_id, db, current_user)
+    _exigir_primera_revision(exp)
 
     reqs = [2, 3, 4]
     faltantes = [p for p in reqs if p not in (exp.pasos_completados or [])]
@@ -1062,6 +1076,62 @@ def ejecutar_paso5(
     _log_paso_fin(db, exp_id, current_user.id, 5, _t0, contexto={"totales": resultado.get("totales")})
 
     return {**resultado, "validacion": validacion}
+
+
+def _armar_informe_tmp(db, exp, destino: str):
+    def get_datos(paso, subtipo):
+        r = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp.id, ResultadoPaso.paso == paso,
+                                           ResultadoPaso.subtipo == subtipo).first()
+        return r.datos if r else []
+    faltantes = [p for p in (2, 3, 4) if p not in (exp.pasos_completados or [])]
+    if faltantes:
+        raise HTTPException(400, f"Para ver el informe tienen que estar completos los pasos {faltantes}")
+    info = {"nombre_distribuidor": exp.nombre_distribuidor, "cuit_distribuidor": exp.cuit_distribuidor,
+            "anio_analisis": exp.anio_analisis}
+    paso5_service._generar_excel(paso5_service._filtrar_top90(get_datos(4, "resumen")), get_datos(2, "tabla_apertura"),
+                                 get_datos(3, "conciliacion"), info, destino)
+
+
+@router.get("/5/vista-previa")
+def vista_previa_informe(exp_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """El informe final tal como saldría ahora (con las ediciones), hoja por hoja,
+    para que el revisor lo vea antes de aprobar. No toca el resultado del Paso 5."""
+    import tempfile
+    from openpyxl import load_workbook
+    exp = _get_exp(exp_id, db, current_user)
+    with tempfile.TemporaryDirectory() as tmp:
+        ruta = os.path.join(tmp, "vista_previa.xlsx")
+        _armar_informe_tmp(db, exp, ruta)
+        wb = load_workbook(ruta, data_only=True, read_only=True)
+        hojas = []
+        for ws in wb.worksheets:
+            filas = []
+            for fila in ws.iter_rows(values_only=True):
+                if len(filas) >= 3000:
+                    break
+                filas.append(["" if v is None else (v if isinstance(v, (int, float)) else str(v)) for v in fila])
+            # sacar columnas y filas vacías del final
+            while filas and not any(str(x).strip() for x in filas[-1]):
+                filas.pop()
+            ancho = max((max((i + 1 for i, x in enumerate(f) if str(x).strip()), default=0) for f in filas), default=0)
+            hojas.append({"nombre": ws.title, "filas": [f[:ancho] for f in filas], "total_filas": ws.max_row})
+        wb.close()
+    return {"hojas": hojas, "generado": datetime.utcnow().isoformat()}
+
+
+@router.get("/5/vista-previa/descargar")
+def descargar_vista_previa(exp_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    import tempfile
+    exp = _get_exp(exp_id, db, current_user)
+    tmp = tempfile.mkdtemp()
+    ruta = os.path.join(tmp, "vista_previa.xlsx")
+    _armar_informe_tmp(db, exp, ruta)
+    with open(ruta, "rb") as f:
+        data = f.read()
+    from urllib.parse import quote
+    nombre = f"Vista previa informe final - {exp.nombre_distribuidor} {exp.anio_analisis}.xlsx"
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nombre)}"})
 
 
 @router.get("/5/descargar")
