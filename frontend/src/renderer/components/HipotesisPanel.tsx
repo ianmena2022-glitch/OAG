@@ -277,8 +277,8 @@ export default function HipotesisPanel({ expId, datos, hayDiferencias, onGenerar
         </div>
       )}
 
-      {/* Chat siempre visible al pie (sobre el análisis ya hecho) */}
-      {hayAnalisis && <ChatAnalisis expId={expId} cita={cita} onQuitarCita={() => setCita(null)} />}
+      {/* Chat siempre visible al pie: con o sin análisis de la IA, tiene el contexto del cruce */}
+      <ChatAnalisis expId={expId} cita={cita} onQuitarCita={() => setCita(null)} />
     </div>
   )
 }

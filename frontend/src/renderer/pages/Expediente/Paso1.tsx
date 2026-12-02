@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
@@ -134,6 +134,20 @@ export default function Paso1({ expediente }: Props) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['paso1', expediente.id] }),
     onError: (err: any) => push('error', err.response?.data?.detail || 'No se pudo generar el análisis'),
   })
+
+  // El análisis de la IA se hace SIEMPRE que haya discrepancias (match con
+  // diferencia, solo gestión, solo ARCA, etc.): si el resultado no lo tiene
+  // (ej. se corrió cuando la IA no estaba disponible), se genera solo una vez.
+  const autoAnalisis = useRef(false)
+  useEffect(() => {
+    if (!resultado || resultado.hipotesis || autoAnalisis.current || hipotesisMutation.isPending) return
+    const hayDiscrepancias = ['solo_arca', 'solo_gestion', 'pv_no_electronico', 'con_diferencia', 'interno']
+      .some((k) => (resultado.resumen?.[k] ?? 0) > 0)
+    if (hayDiscrepancias && expediente.puede_editar !== false) {
+      autoAnalisis.current = true
+      hipotesisMutation.mutate()
+    }
+  }, [resultado])
 
   const ejecutarMutation = useMutation({
     mutationFn: () => pasosAPI.ejecutarPaso(expediente.id, 1),
