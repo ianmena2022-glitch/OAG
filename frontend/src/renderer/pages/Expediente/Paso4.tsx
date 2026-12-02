@@ -6,7 +6,7 @@ import { formatUSD } from '../../lib/utils'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
 import { Play, Loader, Info } from 'lucide-react'
-import PasoFeedback from '../../components/PasoFeedback'
+import PasoFeedback, { itemsDiagnostico } from '../../components/PasoFeedback'
 
 interface Props { expediente: any }
 
@@ -80,6 +80,7 @@ export default function Paso4({ expediente }: Props) {
             isLoading={uploading['COMPROBANTES_RECIBIDOS']}
             isUploaded={!!getArchivo('COMPROBANTES_RECIBIDOS')}
             uploadedName={getArchivo('COMPROBANTES_RECIBIDOS')?.nombre_original}
+            diagnostico={itemsDiagnostico(resultado?.parser_diagnostico).find((d: any) => d.archivo === 'Comprobantes Recibidos (ARCA)')}
           />
           <FileUpload
             expedienteId={expediente.id}
@@ -128,7 +129,7 @@ export default function Paso4({ expediente }: Props) {
             </div>
           </div>
 
-          <PasoFeedback validacion={resultado.validacion} parserDiagnostico={resultado.parser_diagnostico} />
+          <PasoFeedback validacion={resultado.validacion} parserDiagnostico={resultado.parser_diagnostico} omitirArchivos={['Comprobantes Recibidos (ARCA)']} />
 
           {/* Tabla resumen compras */}
           <div className="card p-5">

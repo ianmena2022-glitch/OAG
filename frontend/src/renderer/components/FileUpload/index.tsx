@@ -3,6 +3,7 @@ import { useDropzone } from 'react-dropzone'
 import { Upload, FileSpreadsheet, CheckCircle, Loader } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import DrivePicker from '../DrivePicker'
+import { DiagnosticoArchivo, ParserDiagnostico } from '../PasoFeedback'
 
 interface FileUploadProps {
   label: string
@@ -14,6 +15,8 @@ interface FileUploadProps {
   description?: string
   /** Si se pasa, muestra 'Elegir desde Drive' abierto en la carpeta de ese expediente */
   expedienteId?: number
+  /** Cómo se leyó este archivo en la última corrida del paso */
+  diagnostico?: ParserDiagnostico
 }
 
 export default function FileUpload({
@@ -29,6 +32,7 @@ export default function FileUpload({
   uploadedName,
   description,
   expedienteId,
+  diagnostico,
 }: FileUploadProps) {
   const onDrop = useCallback(
     (acceptedFiles: File[]) => {
@@ -87,6 +91,7 @@ export default function FileUpload({
           </div>
         </div>
       </div>
+      <DiagnosticoArchivo item={diagnostico} />
     </div>
   )
 }

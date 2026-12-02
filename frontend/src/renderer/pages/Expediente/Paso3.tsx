@@ -7,7 +7,7 @@ import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
 import { Play, Loader, Info } from 'lucide-react'
 import { cn } from '../../lib/utils'
-import PasoFeedback from '../../components/PasoFeedback'
+import PasoFeedback, { itemsDiagnostico } from '../../components/PasoFeedback'
 
 interface Props { expediente: any }
 
@@ -91,6 +91,7 @@ export default function Paso3({ expediente }: Props) {
             isLoading={uploading}
             isUploaded={!!getArchivo('CRM')}
             uploadedName={getArchivo('CRM')?.nombre_original}
+            diagnostico={itemsDiagnostico(resultado?.parser_diagnostico).find((d: any) => d.archivo === 'CRM Syngenta')}
           />
         </div>
       </div>
@@ -129,7 +130,7 @@ export default function Paso3({ expediente }: Props) {
             ))}
           </div>
 
-          <PasoFeedback validacion={resultado.validacion} parserDiagnostico={resultado.parser_diagnostico} />
+          <PasoFeedback validacion={resultado.validacion} parserDiagnostico={resultado.parser_diagnostico} omitirArchivos={['CRM Syngenta']} />
 
           <div className="card p-5">
             <h3 className="section-title">Conciliación CRM</h3>

@@ -15,7 +15,7 @@ interface Validacion {
   alertas?: ValidacionAlerta[]
 }
 
-interface ParserDiagnostico {
+export interface ParserDiagnostico {
   archivo: string
   metodo: 'keywords' | 'ia' | 'ia_thinking' | 'cache'
   confianza: number
@@ -31,6 +31,8 @@ interface ParserDiagnostico {
 interface Props {
   validacion?: Validacion | null
   parserDiagnostico?: ParserDiagnostico[] | { items?: ParserDiagnostico[] } | null
+  /** Archivos cuyo diagnóstico ya se muestra debajo de su input (no se repiten acá). */
+  omitirArchivos?: string[]
   /** Versión vieja (lista de strings). Si se pasa parserDiagnostico, se ignora. */
   parserWarnings?: string[] | { warnings?: string[] } | null
 }
@@ -40,6 +42,16 @@ const METODO_LABELS: Record<string, string> = {
   ia: 'IA (Claude)',
   ia_thinking: 'IA con razonamiento profundo',
   cache: 'Cache (archivo ya procesado)',
+}
+
+/** Lista de diagnósticos sin importar el formato en que vino. */
+export function itemsDiagnostico(d: any): ParserDiagnostico[] {
+  return Array.isArray(d) ? d : d?.items || []
+}
+
+/** Diagnóstico de lectura de un archivo: va debajo de su input. */
+export function DiagnosticoArchivo({ item }: { item?: ParserDiagnostico }) {
+  return item ? <div className="mt-1.5"><ParserDiagnosticoCard item={item} /></div> : null
 }
 
 function ParserDiagnosticoCard({ item }: { item: ParserDiagnostico }) {
@@ -183,16 +195,15 @@ function ParserDiagnosticoCard({ item }: { item: ParserDiagnostico }) {
 /**
  * Muestra el diagnóstico estructurado de parseo (por archivo) + alertas IA post-paso.
  */
-export default function PasoFeedback({ validacion, parserDiagnostico, parserWarnings }: Props) {
+export default function PasoFeedback({ validacion, parserDiagnostico, parserWarnings, omitirArchivos = [] }: Props) {
   // Compatibilidad con la versión vieja (strings)
   const legacyWarnings: string[] =
     Array.isArray(parserWarnings)
       ? parserWarnings
       : (parserWarnings as any)?.warnings || []
 
-  const diagItems: ParserDiagnostico[] = Array.isArray(parserDiagnostico)
-    ? parserDiagnostico
-    : (parserDiagnostico as any)?.items || []
+  const diagItems: ParserDiagnostico[] = itemsDiagnostico(parserDiagnostico)
+    .filter((i) => !omitirArchivos.includes(i.archivo))
 
   const alertas = validacion?.alertas || []
 

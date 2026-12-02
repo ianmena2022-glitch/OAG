@@ -8,7 +8,7 @@ import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
 import { Play, Loader, Info, Plus, Trash2, FileText, AlertTriangle, Pencil } from 'lucide-react'
 import { cn } from '../../lib/utils'
-import PasoFeedback from '../../components/PasoFeedback'
+import PasoFeedback, { DiagnosticoArchivo, itemsDiagnostico } from '../../components/PasoFeedback'
 import EditAnotacionModal from '../../components/EditAnotacionModal'
 import HipotesisPanel from '../../components/HipotesisPanel'
 
@@ -62,6 +62,9 @@ export default function Paso1({ expediente }: Props) {
   const archivos = expediente.archivos || []
   const getArchivo = (tipo: string) => archivos.find((a: any) => a.tipo === tipo)
   const archivosGestion: any[] = archivos.filter((a: any) => a.tipo === 'BAJADA_GESTION')
+  // El diagnóstico de lectura de cada archivo va debajo de su input
+  const diagPorArchivo = (nombre?: string) => (resultadoDiag || []).find((d: any) => d.archivo === nombre)
+  const ARCA_EMITIDOS = 'Comprobantes Emitidos (ARCA)'
 
   const handleUploadErp = async (file: File) => {
     setErpUploading((n) => n + 1)
@@ -115,6 +118,7 @@ export default function Paso1({ expediente }: Props) {
     enabled: expediente.pasos_completados?.includes(1),
     retry: false,
   })
+  const resultadoDiag = itemsDiagnostico(resultado?.parser_diagnostico)
 
   const hipotesisMutation = useMutation({
     mutationFn: () => pasosAPI.regenerarHipotesis(expediente.id),
@@ -283,8 +287,8 @@ export default function Paso1({ expediente }: Props) {
                 </div>
               )}
               {archivosGestion.map((a: any) => (
+                <div key={a.id}>
                 <div
-                  key={a.id}
                   className="flex items-center gap-2 px-3 py-2 rounded-lg border border-green-200 bg-green-50/50"
                 >
                   <FileText size={13} className="text-green-700 flex-shrink-0" />
@@ -308,6 +312,8 @@ export default function Paso1({ expediente }: Props) {
                     )}
                   </button>
                 </div>
+                <DiagnosticoArchivo item={diagPorArchivo(a.nombre_original)} />
+                </div>
               ))}
             </div>
           )}
@@ -323,6 +329,7 @@ export default function Paso1({ expediente }: Props) {
             isLoading={uploading['COMPROBANTES_EMITIDOS']}
             isUploaded={!!getArchivo('COMPROBANTES_EMITIDOS')}
             uploadedName={getArchivo('COMPROBANTES_EMITIDOS')?.nombre_original}
+            diagnostico={diagPorArchivo(ARCA_EMITIDOS)}
           />
         </div>
       </div>
@@ -414,10 +421,11 @@ export default function Paso1({ expediente }: Props) {
           })()}
 
           <PasoFeedback
-            validacion={resultado.validacion}
             parserDiagnostico={resultado.parser_diagnostico}
+            omitirArchivos={[ARCA_EMITIDOS, ...archivosGestion.map((a: any) => a.nombre_original)]}
           />
 
+          {/* Alertas del cruce, hipótesis, revisión del resultado y chat: todo en el análisis */}
           <HipotesisPanel
             expId={expediente.id}
             datos={resultado.hipotesis}
@@ -425,26 +433,9 @@ export default function Paso1({ expediente }: Props) {
               .some((k) => (resultado.resumen?.[k] ?? 0) > 0)}
             onGenerar={() => hipotesisMutation.mutate()}
             generando={hipotesisMutation.isPending}
+            alertas={resultado.alertas || []}
+            revision={resultado.validacion?.alertas || []}
           />
-
-          {/* Alertas estructurales (SOLO_GESTION, etc.) */}
-          {(resultado.alertas || []).map((alerta: any, i: number) => {
-            const est = ALERTA_ESTILOS[alerta.nivel] || ALERTA_ESTILOS.error
-            return (
-              <div key={i} className={cn('card p-4 flex items-start gap-3', est.box)}>
-                <AlertTriangle size={16} className={cn('flex-shrink-0 mt-0.5', est.icon)} />
-                <div>
-                  <p className={cn('text-sm font-semibold', est.title)}>{alerta.titulo}</p>
-                  <p className={cn('text-xs mt-0.5 leading-relaxed', est.text)}>{alerta.detalle}</p>
-                  {alerta.sugerencia && (
-                    <p className={cn('text-xs mt-1.5 leading-relaxed', est.text)}>
-                      <strong>Qué hacer:</strong> {alerta.sugerencia}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )
-          })}
 
           {/* Tabla de conciliación */}
           <div className="card p-5">
