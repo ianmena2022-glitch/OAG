@@ -436,9 +436,14 @@ ARCA_SCHEMA = {
         "importe neto", "neto", "gravado", "base imponible",
     ],
     "monto_total": ["importe total", "imp. total", "imp total", "total"],
+    # CUIT del cliente (receptor): completa el CUIT cuando la bajada del DS no lo trae
+    "cuit_cliente": ["nro. doc. receptor", "nro doc receptor", "nro. doc receptor",
+                     "número doc. receptor", "numero doc receptor", "doc. receptor",
+                     "cuit receptor", "cuit"],
 }
 
 ARCA_EXCLUSIONES = {
+    "cuit_cliente": ["tipo", "denominacion", "denominación"],
     # No queremos que estos campos se confundan con datos del receptor
     "numero_comprobante": [
         "cuit", "receptor", "comprador", "doc receptor", "denominacion", "denominación",
@@ -969,14 +974,28 @@ def ejecutar_paso1(
     parser_diagnostico = []
     diag_gestion = {"sin_fecha": [], "sin_tc": []}   # acumulador para las guardas
 
-    for path_bajada, nombre_archivo in paths_bajada:
-        df_gestion, gestion_mapping, gestion_info = leer_bajada_gestion(path_bajada)
-        metadata = gestion_info.get("metadata_reporte", {})
-        tipo_inferido = metadata.get("tipo_inferido")
+    for item in paths_bajada:
+        path_bajada, nombre_archivo = item[0], item[1]
+        conf = item[2] if len(item) > 2 else None
+        if conf:
+            # Columnas y moneda confirmadas por el auditor en la vista previa
+            from .lectura_service import _leer
+            df_gestion = _leer(path_bajada, conf.get("header_row", 0))
+            gestion_mapping = {k: v for k, v in (conf.get("mapping") or {}).items() if v}
+            gestion_info = {"metodo": "confirmado", "confianza": 1.0, "mapping": gestion_mapping,
+                            "columnas_archivo": [str(c) for c in df_gestion.columns],
+                            "columnas_faltantes": [], "columnas_no_mapeadas": [],
+                            "warnings": [f"Columnas y moneda confirmadas por el auditor "
+                                         f"(moneda: {dict(ARS='todo en pesos', USD='todo en dólares', COLUMNA='según columna de moneda')[conf.get('moneda_modo', 'ARS')]})"]}
+            tipo_inferido = None
+        else:
+            df_gestion, gestion_mapping, gestion_info = leer_bajada_gestion(path_bajada)
+            metadata = gestion_info.get("metadata_reporte", {})
+            tipo_inferido = metadata.get("tipo_inferido")
 
         registros = _procesar_gestion(
             df_gestion, tc_map, mapping=gestion_mapping, tipo_inferido=tipo_inferido,
-            archivo=nombre_archivo, diag=diag_gestion,
+            archivo=nombre_archivo, diag=diag_gestion, conf_lectura=conf,
         )
         all_registros_gestion.extend(registros)
 
@@ -1003,6 +1022,19 @@ def ejecutar_paso1(
     #    porque se usan para reconocer los códigos de documento del ERP.
     df_arca_raw, arca_mapping, arca_info = leer_comprobantes_emitidos_arca(path_emitidos)
     registros_arca = _procesar_arca(df_arca_raw, tc_map, mapping=arca_mapping)
+
+    # CUIT del cliente: si el listado del DS no lo trae, se completa desde ARCA
+    # por número de comprobante (más seguro que buscarlo por nombre)
+    cuit_arca = {r["key"]: r.get("cuit_cliente") for r in registros_arca if r.get("cuit_cliente")}
+    completados = 0
+    for r in all_registros_gestion:
+        if not str(r.get("cuit_cliente") or "").strip() or str(r.get("cuit_cliente")).lower() == "nan":
+            c = cuit_arca.get(r.get("key"))
+            if c:
+                r["cuit_cliente"] = c
+                completados += 1
+    if completados:
+        diag_gestion["cuit_desde_arca"] = completados
 
     all_registros_gestion = _clasificar_tipos_con_arca(all_registros_gestion, registros_arca, diag_gestion)
     all_registros_gestion = _calibrar_moneda_con_arca(all_registros_gestion, registros_arca, diag_gestion)
@@ -1047,6 +1079,14 @@ def ejecutar_paso1(
     # 4. Cruce / Conciliación
     conciliacion = _cruzar_comprobantes(registros_gestion, registros_arca)
 
+    # Diferencias que vienen de un comprobante en dólares sin su tipo de cambio
+    # (no se pudo pasar por pesos/BCRA): son de tipo de cambio, no un error del DS
+    keys_sin_tc = ({r["key"] for r in all_registros_gestion if r.get("_usd_sin_tc")}
+                   | {r["key"] for r in registros_arca if r.get("_usd_sin_tc")})
+    for r in conciliacion:
+        if r.get("estado") == "DIFERENCIA" and r.get("key") in keys_sin_tc:
+            r["estado"] = "DIF_CAMBIO"
+
     # 5. Guardar bajada normalizada consolidada (para Paso 2)
     #
     # FUENTE ÚNICA DE VERDAD: la bajada normalizada se construye a partir de los
@@ -1069,7 +1109,8 @@ def ejecutar_paso1(
     # 6. Calcular resumen
     solo_arca = [r for r in conciliacion if r["estado"] == "SOLO_ARCA"]
     solo_gestion = [r for r in conciliacion if r["estado"] == "SOLO_GESTION"]
-    diferencia = [r for r in conciliacion if r["estado"] == "DIFERENCIA"]
+    diferencia = [r for r in conciliacion if r["estado"] in ("DIFERENCIA", "DIF_CAMBIO")]
+    dif_cambio = [r for r in conciliacion if r["estado"] == "DIF_CAMBIO"]
     ok = [r for r in conciliacion if r["estado"] == "OK"]
     # INTERNO: NC/ND con PV=0, movimientos internos del ERP (auto-anulaciones,
     # traslados entre cuentas). No se facturan a ARCA, no son errores.
@@ -1089,6 +1130,8 @@ def ejecutar_paso1(
         "monto_pv_no_electronico_usd": round(sum(p["monto_usd"] for p in pvs_no_electronicos), 2),
         "pvs_no_electronicos": pvs_no_electronicos,
         "con_diferencia": len(diferencia),
+        "dif_cambio": len(dif_cambio),
+        "monto_dif_cambio_usd": round(sum(r.get("diferencia_usd") or 0 for r in dif_cambio), 2),
         "monto_total_arca_usd": sum(r["monto_usd_arca"] for r in registros_arca),
         "monto_total_gestion_usd": sum(r["monto_usd"] for r in registros_gestion),
     }
@@ -1289,6 +1332,24 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict) -> dict:
     """
     criticas = []
     revision = []
+
+    # 0. Escala: si gestión y ARCA quedan en órdenes de magnitud distintos, la
+    #    moneda elegida en la vista previa está mal (ej. GERMINARE: la columna
+    #    "Moneda" dice en qué se pactó, pero el importe está en pesos; si se
+    #    marca "Dólar" como USD, la gestión se multiplica por la cotización).
+    g, a = abs(resumen.get("monto_total_gestion_usd") or 0), abs(resumen.get("monto_total_arca_usd") or 0)
+    if g and a and (g / a > 3 or a / g > 3):
+        criticas.append({
+            "nivel": "error",
+            "titulo": "La moneda del archivo de gestión parece mal elegida",
+            "detalle": (
+                f"El total de gestión (USD {g:,.0f}) y el de ARCA (USD {a:,.0f}) están en escalas muy distintas "
+                f"({max(g, a) / min(g, a):,.1f} veces). Casi siempre es la moneda indicada en la vista previa."
+            ),
+            "sugerencia": ("Abrí 'columnas confirmadas' del archivo de gestión y revisá la moneda: si la columna de "
+                           "moneda solo dice en qué se pactó la venta pero el importe está en pesos, elegí "
+                           "'Todo en pesos'. Después volvé a ejecutar el paso."),
+        })
 
     # 1. Conservación: el total tiene que ser igual a la suma de sus partes
     suma_arca = resumen["ok"] + resumen["con_diferencia"] + resumen["solo_arca"]
@@ -1554,7 +1615,7 @@ def _columna_numero_partida(df: pd.DataFrame, col_num: str):
 
 def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                       tipo_inferido: str = None, archivo: str = "",
-                      diag: dict = None) -> list:
+                      diag: dict = None, conf_lectura: dict = None) -> list:
     """
     Procesa la bajada de gestión usando el mapping detectado por smart_parser.
     El df tiene columnas con sus nombres ORIGINALES del ERP.
@@ -1624,7 +1685,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
 
     # Pre-calcular moneda inferida si no hay columna de moneda ni de total USD
     moneda_global = None
-    if not col_moneda and not col_total_usd and col_monto_base:
+    if not conf_lectura and not col_moneda and not col_total_usd and col_monto_base:
         # Leer muestra de montos para inferir moneda por valor
         muestra_montos = []
         for _, row in df.head(50).iterrows():
@@ -1636,6 +1697,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
 
     registros = []
     for _, row in df.iterrows():
+        usd_sin_tc = False
         try:
             # Fecha — columna crítica
             fecha_raw = row.get(col_fecha) if col_fecha else None
@@ -1696,7 +1758,18 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
             # Caso C: el archivo exporta en USD real (moneda USD, sin TC o TC=0)
             #   → usar USD directamente (no hay ARS para reconstruir)
 
-            if col_monto_base:
+            tc_row = 0
+            if col_monto_base and conf_lectura:
+                # Lectura CONFIRMADA por el auditor (vista previa): la moneda de
+                # cada fila sale de lo que eligió (todo $, todo US$ o columna de
+                # moneda) y los pesos se pasan a USD con la cotización de la
+                # operación si el archivo la trae; si no, con el maestro.
+                from .lectura_service import moneda_de_fila
+                monto_original = normalizar_monto(row.get(col_monto_base))
+                moneda = moneda_de_fila(conf_lectura, row.get(col_moneda) if col_moneda else None)
+                tc_op = normalizar_monto(row.get(col_tc)) if col_tc else 0
+                monto_usd, usd_sin_tc = a_usd_bcra(monto_original, moneda, tc_op, fecha, tc_map)
+            elif col_monto_base:
                 # Caso A — fuente ARS disponible: usa SIEMPRE TC del usuario
                 monto_original = normalizar_monto(row.get(col_monto_base))
                 if col_moneda:
@@ -1815,6 +1888,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 "letra": letra_gestion(row.get(col_tipo) if col_tipo else None, numero_raw),
                 "key": clave_comprobante(
                     tipo, letra_gestion(row.get(col_tipo) if col_tipo else None, numero_raw), numero),
+                "_usd_sin_tc": bool(conf_lectura and usd_sin_tc),
             })
         except Exception:
             continue
@@ -1861,7 +1935,7 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
             if monto_base == 0 and col_total and col_neto:
                 monto_base = normalizar_monto(row.get(col_total, 0))
 
-            monto_usd = _convertir_a_usd(monto_base, moneda, tc, fecha, tc_map)
+            monto_usd, usd_sin_tc = a_usd_bcra(monto_base, moneda, tc, fecha, tc_map)
 
             # ARCA: NC siempre positivo → negativizar
             if tipo == "NC":
@@ -1877,12 +1951,43 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
                 "monto_original": monto_base,
                 "monto_usd_arca": round(monto_usd, 2),
                 "letra": letra_arca(row.get(col_tipo)),
+                "cuit_cliente": re.sub(r"\D", "", str(row.get(mapping.get("cuit_cliente")) or ""))
+                                if mapping.get("cuit_cliente") else "",
+                "_usd_sin_tc": usd_sin_tc,
                 "key": clave_comprobante(tipo, letra_arca(row.get(col_tipo)), numero),
             })
         except Exception as e:
             continue
 
     return registros
+
+
+MONEDAS_USD = ("USD", "U$S", "DOLAR", "DÓLAR", "DOL", "$U", "USD$")
+
+
+def a_usd_bcra(monto: float, moneda: str, tc_comprobante: float, fecha, tc_map: dict) -> tuple:
+    """Criterio OGSA: TODO se lleva a pesos y se convierte con la cotización del
+    BCRA del día (maestro de tipos de cambio), para ARCA y para gestión. Así la
+    información es homogénea entre DS y un mismo comprobante da igual de los dos
+    lados aunque uno esté en pesos y el otro en dólares.
+
+    - En pesos: pesos / BCRA.
+    - En dólares con su tipo de cambio: (USD x TC del comprobante) / BCRA.
+    - En dólares SIN tipo de cambio: no se puede pasar a pesos -> queda en USD y
+      se marca (True): si da diferencia, es de tipo de cambio, no un error del DS.
+    """
+    if not monto:
+        return 0.0, False
+    fecha_d = fecha.date() if hasattr(fecha, "date") else fecha
+    bcra = obtener_tipo_cambio_fecha(tc_map, fecha_d, "ARS")
+    if str(moneda or "").upper().strip() in MONEDAS_USD:
+        if tc_comprobante and tc_comprobante > 1 and bcra and bcra > 1:
+            return monto * tc_comprobante / bcra, False
+        return monto, True
+    if bcra and bcra > 1:
+        return monto / bcra, False
+    print(f"[WARN] Sin cotización BCRA para {fecha_d} -> monto={monto} se ignora en total USD")
+    return 0.0, False
 
 
 def _convertir_a_usd(monto_ars: float, moneda: str, tc_row: float, fecha, tc_map: dict) -> float:

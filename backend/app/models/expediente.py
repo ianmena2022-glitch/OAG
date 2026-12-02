@@ -73,6 +73,9 @@ class Archivo(Base):
     path = Column(String(1000), nullable=False)
     size_bytes = Column(Integer)
     created_at = Column(DateTime, default=datetime.utcnow)
+    # Cómo leer el archivo, confirmado por el auditor en la vista previa:
+    # {header_row, mapping, moneda_modo, valores_usd, confirmado_por, confirmado_en}
+    config_lectura = Column(JSON, nullable=True)
 
     expediente = relationship("Expediente", back_populates="archivos")
 

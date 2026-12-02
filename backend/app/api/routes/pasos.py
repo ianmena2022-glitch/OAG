@@ -333,7 +333,15 @@ def ejecutar_paso1(
                 f"El archivo '{a.nombre_original}' se perdió del servidor "
                 f"(probablemente por un redeploy). Volvé a subirlo desde el expediente."
             )
-        paths_bajada.append((a.path, a.nombre_original))
+        paths_bajada.append((a.path, a.nombre_original, a.config_lectura))
+    # Cada archivo de gestión tiene que tener su lectura confirmada por el
+    # auditor (vista previa: columnas clave y moneda del importe)
+    sin_confirmar = [a.nombre_original for a in archivos_bajada
+                     if not (a.config_lectura or {}).get("confirmado_en")]
+    if sin_confirmar:
+        raise HTTPException(
+            400, "Antes de ejecutar, confirmá las columnas y la moneda en la vista previa de: "
+                 + ", ".join(sin_confirmar))
 
     path_emitidos = _get_archivo_path(exp_id, TipoArchivo.COMPROBANTES_EMITIDOS, db)
 
@@ -408,6 +416,7 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
     con_diferencia  = sum(1 for r in conciliacion
                          if r.get("estado") not in _sin_par
                          and abs(r.get("diferencia_usd") or 0) > 1)
+    dif_cambio      = [r for r in conciliacion if r.get("estado") == "DIF_CAMBIO"]
     monto_arca      = round(sum(r.get("monto_usd_arca")    or 0 for r in conciliacion), 2)
     monto_gestion   = round(sum(r.get("monto_usd_gestion") or 0 for r in conciliacion), 2)
 
@@ -417,6 +426,8 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
         "total_gestion":            total_gestion,
         "ok":                       ok,
         "con_diferencia":           con_diferencia,
+        "dif_cambio":               len(dif_cambio),
+        "monto_dif_cambio_usd":     round(sum(r.get("diferencia_usd") or 0 for r in dif_cambio), 2),
         "solo_arca":                solo_arca,
         "solo_gestion":             solo_gestion,
         "interno":                  interno,

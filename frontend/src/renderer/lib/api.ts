@@ -62,6 +62,12 @@ export const expedientesAPI = {
   actualizar: (id: number, data: any) => api.put(`/api/expedientes/${id}`, data),
   eliminar: (id: number) => api.delete(`/api/expedientes/${id}`),
   listarArchivos: (id: number) => api.get(`/api/expedientes/${id}/archivos`),
+  vistaPreviaArchivo: (expId: number, archivoId: number, headerRow?: number) =>
+    api.get(`/api/expedientes/${expId}/archivos/${archivoId}/vista-previa`, { params: { header_row: headerRow } }),
+  valoresColumna: (expId: number, archivoId: number, columna: string, headerRow: number) =>
+    api.get(`/api/expedientes/${expId}/archivos/${archivoId}/valores`, { params: { columna, header_row: headerRow } }),
+  confirmarLectura: (expId: number, archivoId: number, data: any) =>
+    api.put(`/api/expedientes/${expId}/archivos/${archivoId}/lectura`, data),
   subirArchivo: (id: number, tipo: string, file: File) => {
     const form = new FormData()
     form.append('tipo', tipo)

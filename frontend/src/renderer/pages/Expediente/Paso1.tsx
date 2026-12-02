@@ -4,6 +4,7 @@ import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
 import { formatUSD } from '../../lib/utils'
 import DrivePicker from '../../components/DrivePicker'
+import VistaPreviaLectura from '../../components/VistaPreviaLectura'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
 import { Play, Loader, Info, Plus, Trash2, FileText, AlertTriangle, Pencil } from 'lucide-react'
@@ -17,6 +18,8 @@ interface Props { expediente: any }
 const ESTADO_COLORS: Record<string, string> = {
   OK: 'text-green-700 bg-green-50',
   DIFERENCIA: 'text-yellow-700 bg-yellow-50',
+  // Diferencia que sale de un comprobante en USD sin su tipo de cambio: no es error del DS
+  DIF_CAMBIO: 'text-cyan-800 bg-cyan-50',
   SOLO_ARCA: 'text-red-700 bg-red-50',
   SOLO_GESTION: 'text-orange-700 bg-orange-50',
   MANUAL: 'text-blue-700 bg-blue-50',
@@ -29,6 +32,7 @@ const ESTADO_COLORS: Record<string, string> = {
 
 const ESTADO_LABELS: Record<string, string> = {
   PV_NO_ELECTRONICO: 'PV NO ELECTR.',
+  DIF_CAMBIO: 'DIF. CAMBIO',
 }
 
 const ESTADO_TITULOS: Record<string, string> = {
@@ -36,6 +40,8 @@ const ESTADO_TITULOS: Record<string, string> = {
     'Punto de venta sin ningún comprobante en ARCA. Probablemente controlador fiscal ' +
     '(tickets) o facturas manuales: se cuenta como venta pero no se puede validar contra ARCA.',
   INTERNO: 'NC/ND interna del ERP: no se informa a ARCA.',
+  DIF_CAMBIO: 'Diferencia de tipo de cambio: el comprobante está en dólares sin su cotización, así que no se pudo ' +
+    'pasar por pesos y BCRA como el otro lado. No es un error del DS.',
 }
 
 // Estilo de los avisos según su nivel (antes todos se mostraban como error)
@@ -58,6 +64,8 @@ export default function Paso1({ expediente }: Props) {
   const [erpUploading, setErpUploading] = useState(0)   // contador de uploads ERP en curso
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [editingRow, setEditingRow] = useState<any | null>(null)
+  // Vista previa de lectura (columnas clave y moneda) del archivo de gestión
+  const [previa, setPrevia] = useState<number | null>(null)
 
   const archivos = expediente.archivos || []
   const getArchivo = (tipo: string) => archivos.find((a: any) => a.tipo === tipo)
@@ -69,9 +77,10 @@ export default function Paso1({ expediente }: Props) {
   const handleUploadErp = async (file: File) => {
     setErpUploading((n) => n + 1)
     try {
-      await expedientesAPI.subirArchivo(expediente.id, 'BAJADA_GESTION', file)
+      const r = await expedientesAPI.subirArchivo(expediente.id, 'BAJADA_GESTION', file)
       qc.invalidateQueries({ queryKey: ['expediente', String(expediente.id)] })
-      push('success', `"${file.name}" cargado`)
+      push('success', `"${file.name}" cargado: confirmá sus columnas`)
+      if (r.data?.id) setPrevia(r.data.id)   // abre la vista previa apenas se sube
     } catch (err: any) {
       push('error', err.response?.data?.detail || `Error al subir "${file.name}"`)
     } finally {
@@ -139,9 +148,11 @@ export default function Paso1({ expediente }: Props) {
   const conciliacion = resultado?.conciliacion || []
   const resumen = resultado?.resumen || {}
 
+  const sinConfirmar = archivosGestion.filter((a: any) => !a.config_lectura?.confirmado_en)
   const canRun =
     archivosGestion.length > 0 &&
-    getArchivo('COMPROBANTES_EMITIDOS')
+    getArchivo('COMPROBANTES_EMITIDOS') &&
+    sinConfirmar.length === 0
 
   const columns: Column<any>[] = [
     { key: 'fecha', label: 'Fecha', type: 'date', width: '90px' },
@@ -298,6 +309,13 @@ export default function Paso1({ expediente }: Props) {
                   {a.size_bytes && (
                     <span className="text-xs text-oag-muted flex-shrink-0">{formatSize(a.size_bytes)}</span>
                   )}
+                  {a.config_lectura?.confirmado_en ? (
+                    <button type="button" onClick={() => setPrevia(a.id)} title="Ver o cambiar las columnas elegidas"
+                      className="text-[11px] px-1.5 py-0.5 rounded bg-green-100 text-green-800 flex-shrink-0">columnas confirmadas</button>
+                  ) : (
+                    <button type="button" onClick={() => setPrevia(a.id)}
+                      className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium flex-shrink-0">confirmar columnas</button>
+                  )}
                   {expediente.puede_editar !== false && <button
                     type="button"
                     onClick={() => handleDeleteArchivo(a.id, a.nombre_original)}
@@ -318,6 +336,12 @@ export default function Paso1({ expediente }: Props) {
             </div>
           )}
         </div>
+
+        {sinConfirmar.length > 0 && (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 mb-3">
+            Antes de ejecutar, confirmá las columnas de: {sinConfirmar.map((a: any) => a.nombre_original).join(', ')}.
+          </p>
+        )}
 
         {/* ARCA — Tipos de Cambio se gestionan globalmente en Administración */}
         <div className="grid grid-cols-2 gap-4">
@@ -381,7 +405,9 @@ export default function Paso1({ expediente }: Props) {
               { label: 'Total ARCA', value: resumen.total_arca, color: '' },
               { label: 'Total Gestión', value: resumen.total_gestion, color: '' },
               { label: 'Match OK', value: resumen.ok, color: 'text-green-700' },
-              { label: 'Diferencias', value: resumen.con_diferencia, color: resumen.con_diferencia > 0 ? 'text-yellow-700' : 'text-green-700' },
+              { label: 'Diferencias', value: resumen.con_diferencia, color: resumen.con_diferencia > 0 ? 'text-yellow-700' : 'text-green-700',
+                title: resumen.dif_cambio ? `${resumen.dif_cambio} de tipo de cambio (comprobantes en USD sin cotización), no son errores del DS` : undefined,
+                sub: resumen.dif_cambio ? `${resumen.dif_cambio} de tipo de cambio` : undefined },
               { label: 'Solo ARCA', value: resumen.solo_arca, color: resumen.solo_arca > 0 ? 'text-red-700' : '' },
               { label: 'Solo Gestión', value: resumen.solo_gestion, color: resumen.solo_gestion > 0 ? 'text-red-700 font-extrabold' : '' },
               { label: 'Internos*', value: resumen.interno ?? 0, color: 'text-slate-700',
@@ -394,6 +420,7 @@ export default function Paso1({ expediente }: Props) {
               <div key={i} className="card p-3" title={s.title || undefined}>
                 <p className="text-xs text-oag-muted">{s.label}</p>
                 <p className={cn('text-xl font-bold mt-0.5', s.color || 'text-oag-text')}>{s.value}</p>
+                {s.sub && <p className="text-[10px] text-cyan-800">{s.sub}</p>}
               </div>
             ))}
           </div>
@@ -449,6 +476,7 @@ export default function Paso1({ expediente }: Props) {
               maxHeight="360px"
               rowClassName={(row) =>
                 row.estado === 'DIFERENCIA' ? 'bg-yellow-50/60' :
+                row.estado === 'DIF_CAMBIO' ? 'bg-cyan-50/50' :
                 row.estado === 'SOLO_ARCA' ? 'bg-red-50/40' :
                 row.estado === 'SOLO_GESTION' ? 'bg-orange-50/40' :
                 row.estado === 'MANUAL' ? 'bg-blue-50/40' :
@@ -459,6 +487,7 @@ export default function Paso1({ expediente }: Props) {
           </div>
         </>
       )}
+      {previa && <VistaPreviaLectura expId={expediente.id} archivoId={previa} cerrar={() => setPrevia(null)} />}
     </div>
   )
 }

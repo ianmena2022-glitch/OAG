@@ -203,6 +203,7 @@ def listar_archivos(
             "nombre_original": a.nombre_original,
             "size_bytes": a.size_bytes,
             "created_at": a.created_at,
+            "lectura_confirmada": bool((a.config_lectura or {}).get("confirmado_en")),
         }
         for a in archivos
     ]
@@ -373,3 +374,62 @@ def remover_colaborador(
         raise HTTPException(status_code=404, detail="El usuario no era colaborador")
     db.commit()
     return {"message": "Colaborador removido"}
+
+
+# ── Vista previa y lectura confirmada de la bajada de gestión (Paso 1) ───────
+
+def _archivo_gestion(exp_id: int, archivo_id: int, db: Session) -> Archivo:
+    a = db.query(Archivo).filter(Archivo.id == archivo_id, Archivo.expediente_id == exp_id).first()
+    if not a:
+        raise HTTPException(404, "Archivo no encontrado")
+    if a.tipo != TipoArchivo.BAJADA_GESTION:
+        raise HTTPException(400, "La vista previa con selección de columnas es para la bajada de gestión")
+    if not os.path.exists(a.path):
+        raise HTTPException(400, f"El archivo '{a.nombre_original}' no está en el servidor: volvé a subirlo")
+    return a
+
+
+@router.get("/{exp_id}/archivos/{archivo_id}/vista-previa")
+def vista_previa_archivo(exp_id: int, archivo_id: int, header_row: int | None = None,
+                         db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from ...services import lectura_service as ls
+    from ...models.crm import Distribuidor
+    exp = _get_exp(exp_id, db, current_user)
+    a = _archivo_gestion(exp_id, archivo_id, db)
+    ds = db.get(Distribuidor, exp.distribuidor_id) if exp.distribuidor_id else None
+    try:
+        out = ls.vista_previa(a.path, a.config_lectura, ds.perfil_lectura if ds else None, header_row)
+    except Exception as e:
+        raise HTTPException(400, f"No se pudo leer el archivo: {e}")
+    return {**out, "archivo_id": a.id, "nombre": a.nombre_original}
+
+
+@router.get("/{exp_id}/archivos/{archivo_id}/valores")
+def valores_columna(exp_id: int, archivo_id: int, columna: str, header_row: int = 0,
+                    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from ...services import lectura_service as ls
+    _get_exp(exp_id, db, current_user)
+    a = _archivo_gestion(exp_id, archivo_id, db)
+    return ls.valores_de_columna(a.path, header_row, columna)
+
+
+class ConfigLectura(BaseModel):
+    header_row: int = 0
+    mapping: dict
+    moneda_modo: str = "ARS"
+    valores_usd: List[str] = []
+
+
+@router.put("/{exp_id}/archivos/{archivo_id}/lectura")
+def confirmar_lectura(exp_id: int, archivo_id: int, data: ConfigLectura,
+                      db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from ...services import lectura_service as ls
+    from ...models.crm import Distribuidor
+    exp = _get_exp(exp_id, db, current_user)
+    a = _archivo_gestion(exp_id, archivo_id, db)
+    ds = db.get(Distribuidor, exp.distribuidor_id) if exp.distribuidor_id else None
+    try:
+        conf = ls.confirmar(db, a, ds, data.model_dump(), current_user.id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "config": conf}

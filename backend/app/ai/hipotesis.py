@@ -68,6 +68,12 @@ PARAMETROS_IA = [
     "Bonificaciones, comisiones, rebates, incentivos o acuerdos comerciales en la gestión pueden "
     "indicar que el DS vende otras marcas: tratalos como HALLAZGO a revisar (no como ruido), y "
     "si el texto menciona otra marca o empresa, señalalo.",
+    # Regla del negocio (OGSA): tipo de cambio homogéneo.
+    "Todos los montos en USD (ARCA y gestión) se convierten con la cotización del BCRA del día: lo "
+    "que está en pesos se divide por esa cotización, y lo que está en dólares se pasa primero a pesos "
+    "con el tipo de cambio del comprobante. Los comprobantes con estado DIF_CAMBIO estaban en dólares "
+    "sin su cotización: su diferencia es de tipo de cambio, no un error del DS; no los presentes como "
+    "venta no declarada ni como error de registración.",
 ]
 
 

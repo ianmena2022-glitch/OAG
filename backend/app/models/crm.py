@@ -1,7 +1,7 @@
 """CRM: distribuidores (DS), contactos y circuito de etapas de gestión."""
 import re
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from ..core.database import Base
 
@@ -43,6 +43,9 @@ class Distribuidor(Base):
     telefono = Column(String(50))
     localidad = Column(String(255))
     notas = Column(Text)
+    # Perfil de lectura de la bajada de gestión de este DS (columnas y moneda
+    # que confirmó el auditor): precarga la vista previa de los próximos archivos
+    perfil_lectura = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

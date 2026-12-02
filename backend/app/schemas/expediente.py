@@ -23,6 +23,7 @@ class ArchivoResponse(BaseModel):
     nombre_original: str
     size_bytes: Optional[int]
     created_at: datetime
+    config_lectura: Optional[dict] = None   # columnas/moneda confirmadas en la vista previa
 
     class Config:
         from_attributes = True

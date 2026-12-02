@@ -54,18 +54,22 @@ def _ensure_columnas_crm():
         ("etapa", "VARCHAR(40)"),  # sin DEFAULT: los viejos quedan NULL y se calculan por pasos
         ("etapa_desde", "TIMESTAMP"),
     ]
-    for col, tipo in cols:
+    cols = [("expedientes", c, t) for c, t in cols] + [
+        ("archivos", "config_lectura", "JSON" if pg else "TEXT"),
+        ("distribuidores", "perfil_lectura", "JSON" if pg else "TEXT"),
+    ]
+    for tabla, col, tipo in cols:
         try:
             with engine.connect() as conn:
                 if pg:
-                    conn.execute(text(f"ALTER TABLE expedientes ADD COLUMN IF NOT EXISTS {col} {tipo}"))
+                    conn.execute(text(f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {col} {tipo}"))
                 else:
-                    existentes = [r[1] for r in conn.execute(text("PRAGMA table_info(expedientes)"))]
+                    existentes = [r[1] for r in conn.execute(text(f"PRAGMA table_info({tabla})"))]
                     if col not in existentes:
-                        conn.execute(text(f"ALTER TABLE expedientes ADD COLUMN {col} {tipo}"))
+                        conn.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}"))
                 conn.commit()
         except Exception as e:
-            print(f"[migration] columna expedientes.{col}: {e}")
+            print(f"[migration] columna {tabla}.{col}: {e}")
 
 
 _ensure_columnas_crm()
