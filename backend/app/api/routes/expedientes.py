@@ -429,7 +429,7 @@ def confirmar_lectura(exp_id: int, archivo_id: int, data: ConfigLectura,
     a = _archivo_gestion(exp_id, archivo_id, db)
     ds = db.get(Distribuidor, exp.distribuidor_id) if exp.distribuidor_id else None
     try:
-        conf = ls.confirmar(db, a, ds, data.model_dump(), current_user.id)
+        conf = ls.confirmar(db, a, ds, data.model_dump(), current_user.id, current_user.nombre)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "config": conf}

@@ -139,9 +139,10 @@ def validar(config: dict, path: str) -> dict:
     return {"header_row": header_row, "mapping": mapping, "moneda_modo": modo, "valores_usd": valores_usd}
 
 
-def confirmar(db, archivo, ds, config: dict, user_id: int) -> dict:
+def confirmar(db, archivo, ds, config: dict, user_id: int, user_nombre: str = "") -> dict:
     conf = validar(config, archivo.path)
-    conf.update({"confirmado_por": user_id, "confirmado_en": datetime.utcnow().isoformat()})
+    conf.update({"confirmado_por": user_id, "confirmado_por_nombre": user_nombre,
+                 "confirmado_en": datetime.utcnow().isoformat()})
     archivo.config_lectura = conf
     if ds is not None:
         ds.perfil_lectura = {k: conf[k] for k in ("header_row", "mapping", "moneda_modo", "valores_usd")}

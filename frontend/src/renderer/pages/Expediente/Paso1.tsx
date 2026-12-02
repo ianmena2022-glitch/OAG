@@ -7,7 +7,7 @@ import DrivePicker from '../../components/DrivePicker'
 import VistaPreviaLectura from '../../components/VistaPreviaLectura'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
-import { Play, Loader, Info, Plus, Trash2, FileText, AlertTriangle, Pencil } from 'lucide-react'
+import { Play, Loader, Info, Plus, Trash2, FileText, AlertTriangle, Pencil, CheckCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback, { DiagnosticoArchivo, itemsDiagnostico } from '../../components/PasoFeedback'
 import EditAnotacionModal from '../../components/EditAnotacionModal'
@@ -309,10 +309,7 @@ export default function Paso1({ expediente }: Props) {
                   {a.size_bytes && (
                     <span className="text-xs text-oag-muted flex-shrink-0">{formatSize(a.size_bytes)}</span>
                   )}
-                  {a.config_lectura?.confirmado_en ? (
-                    <button type="button" onClick={() => setPrevia(a.id)} title="Ver o cambiar las columnas elegidas"
-                      className="text-[11px] px-1.5 py-0.5 rounded bg-green-100 text-green-800 flex-shrink-0">columnas confirmadas</button>
-                  ) : (
+                  {a.config_lectura?.confirmado_en ? null : (
                     <button type="button" onClick={() => setPrevia(a.id)}
                       className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium flex-shrink-0">confirmar columnas</button>
                   )}
@@ -330,7 +327,9 @@ export default function Paso1({ expediente }: Props) {
                     )}
                   </button>}
                 </div>
-                <DiagnosticoArchivo item={diagPorArchivo(a.nombre_original)} />
+                {a.config_lectura?.confirmado_en
+                  ? <LecturaConfirmada conf={a.config_lectura} diag={diagPorArchivo(a.nombre_original)} onVer={() => setPrevia(a.id)} />
+                  : <DiagnosticoArchivo item={diagPorArchivo(a.nombre_original)} />}
                 </div>
               ))}
             </div>
@@ -488,6 +487,29 @@ export default function Paso1({ expediente }: Props) {
         </>
       )}
       {previa && <VistaPreviaLectura expId={expediente.id} archivoId={previa} cerrar={() => setPrevia(null)} />}
+    </div>
+  )
+}
+
+
+const MONEDA_TXT: Record<string, string> = { ARS: 'todo en pesos', USD: 'todo en dólares', COLUMNA: 'según columna de moneda' }
+
+/** Resumen corto de un archivo de gestión con la lectura confirmada por el auditor. */
+function LecturaConfirmada({ conf, diag, onVer }: { conf: any; diag?: any; onVer: () => void }) {
+  const fecha = conf.confirmado_en ? new Date(conf.confirmado_en + (conf.confirmado_en.endsWith('Z') ? '' : 'Z')).toLocaleDateString('es-AR') : ''
+  // El diagnóstico es de la última corrida: si fue antes de confirmar, todavía no aplica
+  const aplicado = diag?.metodo === 'confirmado'
+  return (
+    <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs px-3 py-1.5 rounded border border-green-200 bg-green-50/40 text-green-900">
+      <CheckCircle size={12} className="text-green-700 flex-shrink-0" />
+      <span>Columnas confirmadas{conf.confirmado_por_nombre ? ` por ${conf.confirmado_por_nombre}` : ''}{fecha ? ` el ${fecha}` : ''}</span>
+      <span className="text-oag-muted">· moneda: {MONEDA_TXT[conf.moneda_modo] || conf.moneda_modo}{conf.moneda_modo === 'COLUMNA' && conf.valores_usd?.length ? ` (USD: ${conf.valores_usd.join(', ')})` : ''}</span>
+      {aplicado ? (
+        <span className="text-oag-muted">· {Number(diag.registros_procesados).toLocaleString('es-AR')} de {Number(diag.filas_en_archivo).toLocaleString('es-AR')} filas leídas</span>
+      ) : (
+        <span className="text-amber-800">· ejecutá el paso para aplicarlas</span>
+      )}
+      <button type="button" onClick={onVer} className="ml-auto text-oag-blue hover:underline">ver o cambiar</button>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 {
   "name": "ogsa-auditoria",
-  "version": "1.5.55",
+  "version": "1.5.56",
   "description": "OGSA Sistema de Auditorías Comerciales",
   "main": "out/main/index.js",
   "author": "OGSA Auditores",
