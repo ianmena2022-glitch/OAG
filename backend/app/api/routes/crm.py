@@ -85,6 +85,9 @@ class CambioEtapa(BaseModel):
 def mover_etapa(exp_id: int, data: CambioEtapa, db: Session = Depends(get_db),
                 u: User = Depends(get_current_user)):
     exp = _get_exp(exp_id, db, u)
+    from ...core.permisos import rol, ETAPAS_MANUALES_AUDITOR
+    if rol(u) == "AUDITOR" and data.etapa not in ETAPAS_MANUALES_AUDITOR:
+        raise HTTPException(403, "Esa etapa la mueve el sistema o el revisor (con los botones del flujo)")
     try:
         cambiar_etapa(db, exp, data.etapa, u.id, data.nota)
     except ValueError as e:
@@ -217,7 +220,7 @@ def borrar_contacto(c_id: int, db: Session = Depends(get_db), u: User = Depends(
 @router.get("/expedientes/{exp_id}/acciones")
 def acciones(exp_id: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     from ...services import flujo_service as fl
-    return fl.acciones_disponibles(_get_exp(exp_id, db, u), u)
+    return fl.acciones_disponibles(_get_exp(exp_id, db, u), u, db)
 
 
 @router.get("/expedientes/{exp_id}/acciones/{accion}")

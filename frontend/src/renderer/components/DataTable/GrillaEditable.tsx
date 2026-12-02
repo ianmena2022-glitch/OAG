@@ -17,6 +17,8 @@ type Props = {
   claves: string[]                                  // clave de cada fila de `data`
   editadasServidor: Map<string, any>                // "clave::col" → edición guardada
   onCerrar: (cambios: { fila_key: string; columna: string; valor: any }[]) => Promise<void>
+  /** Solo mirar (rol de solo lectura o expediente en revisión) */
+  soloLectura?: boolean
 }
 
 const esNumerica = (c: Column<any>) => c.type === 'usd' || c.type === 'number' || c.type === 'percent'
@@ -36,7 +38,7 @@ const paraEditar = (c: Column<any>, v: any) =>
  * Tabla en pantalla completa con cuadrícula tipo Excel, totalmente editable.
  * Al cerrar se guardan todos los cambios (onCerrar).
  */
-export default function GrillaEditable({ titulo, tabla, columns, data, claves, editadasServidor, onCerrar }: Props) {
+export default function GrillaEditable({ titulo, tabla, columns, data, claves, editadasServidor, onCerrar, soloLectura }: Props) {
   // Solo columnas que son datos (no columnas de acciones con render propio sin campo)
   const cols = useMemo(
     () => columns.filter((c) => data.some((r) => Object.prototype.hasOwnProperty.call(r, c.key as string))),
@@ -75,7 +77,7 @@ export default function GrillaEditable({ titulo, tabla, columns, data, claves, e
     const k = ck(r, c)
     return cambios.has(k) ? cambios.get(k) : data[idxVisibles[r]][cols[c].key as string]
   }
-  const editable = (c: number) => esColumnaEditable(tabla, cols[c].key as string)
+  const editable = (c: number) => !soloLectura && esColumnaEditable(tabla, cols[c].key as string)
 
   const fijar = (r: number, c: number, texto: string) => {
     if (!editable(c)) return

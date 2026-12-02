@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from .database import get_db
@@ -9,6 +9,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 
 def get_current_user(
+    request: Request,
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> User:
@@ -26,13 +27,18 @@ def get_current_user(
     user = db.query(User).filter(User.id == int(user_id)).first()
     if not user or not user.is_active:
         raise credentials_exception
+    # Permisos generales por rol (ver core/permisos.py)
+    from .permisos import controlar_solo_lectura
+    user._pedido = (request.method, request.url.path)
+    controlar_solo_lectura(user, request.method, request.url.path)
     return user
 
 
-def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    # ADMIN y TECNICO comparten privilegios de administración.
-    # TECNICO adicionalmente accede a los logs de debugging.
-    if current_user.role not in (UserRole.ADMIN, UserRole.TECNICO):
+def require_admin(request: Request, current_user: User = Depends(get_current_user)) -> User:
+    # Administración (usuarios, casillas, maestros, plantillas): solo ADMIN.
+    # El TECNICO ve todo pero no modifica (ver core/permisos.py).
+    if current_user.role != UserRole.ADMIN and not (
+            current_user.role == UserRole.TECNICO and request.method in ("GET", "HEAD")):
         raise HTTPException(status_code=403, detail="Se requiere rol de administrador")
     return current_user
 

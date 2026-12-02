@@ -242,8 +242,8 @@ export default function Paso1({ expediente }: Props) {
               </p>
             </div>
             <div className="flex items-center gap-3">
-            <DrivePicker expedienteId={expediente.id} onPick={handleUploadErp} />
-            <label
+            {expediente.puede_editar !== false && <DrivePicker expedienteId={expediente.id} onPick={handleUploadErp} />}
+            {expediente.puede_editar !== false && <label
               htmlFor="erp-file-input"
               className={cn(
                 'flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium border transition-colors cursor-pointer',
@@ -259,7 +259,7 @@ export default function Paso1({ expediente }: Props) {
               )}
               {archivosGestion.length === 0 ? 'Agregar archivo ERP' : 'Agregar otro'}
               {erpUploading > 0 && ` (${erpUploading} subiendo...)`}
-            </label>
+            </label>}
             </div>
           </div>
 
@@ -298,7 +298,7 @@ export default function Paso1({ expediente }: Props) {
                   {a.size_bytes && (
                     <span className="text-xs text-oag-muted flex-shrink-0">{formatSize(a.size_bytes)}</span>
                   )}
-                  <button
+                  {expediente.puede_editar !== false && <button
                     type="button"
                     onClick={() => handleDeleteArchivo(a.id, a.nombre_original)}
                     disabled={deletingId === a.id}
@@ -310,7 +310,7 @@ export default function Paso1({ expediente }: Props) {
                     ) : (
                       <Trash2 size={12} />
                     )}
-                  </button>
+                  </button>}
                 </div>
                 <DiagnosticoArchivo item={diagPorArchivo(a.nombre_original)} />
                 </div>
@@ -347,7 +347,7 @@ export default function Paso1({ expediente }: Props) {
         <button
           className="btn-primary flex items-center gap-2 flex-shrink-0"
           onClick={() => ejecutarMutation.mutate()}
-          disabled={!canRun || ejecutarMutation.isPending}
+          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending}
         >
           {ejecutarMutation.isPending ? (
             <Loader size={14} className="animate-spin" />

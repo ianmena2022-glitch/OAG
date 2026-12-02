@@ -3,6 +3,7 @@ import { useDropzone } from 'react-dropzone'
 import { Upload, FileSpreadsheet, CheckCircle, Loader } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import DrivePicker from '../DrivePicker'
+import { useSoloLectura } from '../../lib/soloLectura'
 import { DiagnosticoArchivo, ParserDiagnostico } from '../PasoFeedback'
 
 interface FileUploadProps {
@@ -34,6 +35,7 @@ export default function FileUpload({
   expedienteId,
   diagnostico,
 }: FileUploadProps) {
+  const soloLectura = useSoloLectura()
   const onDrop = useCallback(
     (acceptedFiles: File[]) => {
       if (acceptedFiles[0]) onUpload(acceptedFiles[0])
@@ -45,14 +47,14 @@ export default function FileUpload({
     onDrop,
     accept,
     maxFiles: 1,
-    disabled: isLoading,
+    disabled: isLoading || !!soloLectura,
   })
 
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between">
         <p className="label">{label}</p>
-        {expedienteId && !isLoading && <DrivePicker expedienteId={expedienteId} onPick={onUpload} />}
+        {expedienteId && !isLoading && !soloLectura && <DrivePicker expedienteId={expedienteId} onPick={onUpload} />}
       </div>
       {description && <p className="text-xs text-oag-muted mb-2">{description}</p>}
       <div

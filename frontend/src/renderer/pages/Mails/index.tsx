@@ -6,7 +6,7 @@ import {
   Trash2, ExternalLink, X, Search, Mail as MailIcon, AlertTriangle, MessagesSquare, ArrowDownLeft, ArrowUpRight,
 } from 'lucide-react'
 import { mailAPI, expedientesAPI, driveAPI } from '../../lib/api'
-import { useAuthStore, isAdminRole, useNotificationStore } from '../../store'
+import { useAuthStore, isAdminRole, useNotificationStore, esRevisor, esSoloLectura } from '../../store'
 import { cn, formatDate, downloadBlob } from '../../lib/utils'
 import { useEtapas } from '../CRM'
 
@@ -60,7 +60,7 @@ export default function MailsPage() {
     { k: 'entrada', label: 'Recibidos', icon: Inbox },
     { k: 'pendientes', label: `Para aprobar${estado?.pendientes ? ` (${estado.pendientes})` : ''}`, icon: Clock },
     { k: 'enviados', label: 'Enviados', icon: Send },
-    ...(esAdmin ? [{ k: 'sin_asignar', label: 'Sin asignar', icon: HelpCircle }] : []),
+    ...(esRevisor(user?.role) || esSoloLectura(user?.role) ? [{ k: 'sin_asignar', label: 'Sin asignar', icon: HelpCircle }] : []),
     { k: 'plantillas', label: 'Plantillas', icon: FileText },
   ] as { k: Carpeta; label: string; icon: any }[]
 
@@ -77,12 +77,12 @@ export default function MailsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button className="btn-secondary !text-xs flex items-center gap-1" disabled={leyendo} onClick={leerAhora}>
+          {esRevisor(user?.role) && <button className="btn-secondary !text-xs flex items-center gap-1" disabled={leyendo} onClick={leerAhora}>
             {leyendo ? <Loader size={12} className="animate-spin" /> : <RefreshCw size={12} />} Leer casillas ahora
-          </button>
-          <button className="btn-primary !text-xs flex items-center gap-1" onClick={() => setRedactar({ expediente_id: expFiltro })}>
+          </button>}
+          {!esSoloLectura(user?.role) && <button className="btn-primary !text-xs flex items-center gap-1" onClick={() => setRedactar({ expediente_id: expFiltro })}>
             <Plus size={12} /> Redactar
-          </button>
+          </button>}
         </div>
       </div>
 

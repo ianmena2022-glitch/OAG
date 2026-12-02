@@ -46,6 +46,10 @@ class ExpedienteResponse(BaseModel):
     created_at: datetime
     updated_at: Optional[datetime]
     archivos: List[ArchivoResponse] = []
+    puede_editar: bool = True
+    motivo_solo_lectura: Optional[str] = None
+    soy_miembro: bool = True
+    mi_rol: Optional[str] = None
 
     class Config:
         from_attributes = True

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { useAuthStore, isAdminRole, canSeeLogs, useNotificationStore } from '../../store'
 import { cn, PASO_LABELS, downloadBlob } from '../../lib/utils'
-import { Loader, CheckCircle, Circle, ArrowRight, Users, Terminal, Download, History, AlertTriangle, Mail } from 'lucide-react'
+import { Loader, CheckCircle, Circle, ArrowRight, Users, Terminal, Download, History, AlertTriangle, Mail, Lock } from 'lucide-react'
 import Paso1 from './Paso1'
 import Paso2 from './Paso2'
 import Paso3 from './Paso3'
@@ -16,6 +16,7 @@ import { EtapaSelect, ComunicacionMail } from '../CRM'
 import { useNavigate } from 'react-router-dom'
 import HistorialEdiciones from '../../components/HistorialEdiciones'
 import FlujoAcciones from '../../components/FlujoAcciones'
+import { SoloLecturaContext } from '../../lib/soloLectura'
 import { tablasAPI } from '../../lib/api'
 import RevisionPanel from '../../components/RevisionPanel'
 
@@ -71,8 +72,9 @@ export default function ExpedientePage() {
     refetchInterval: 5000,
   })
 
+  // Colaborador = invitado al expediente (no el dueño). Admin, revisor y lector lo ven por su rol.
   const esColaborador =
-    expediente && currentUser && expediente.user_id !== currentUser.id && !isAdminRole(currentUser.role)
+    expediente && currentUser && expediente.user_id !== currentUser.id && currentUser.role === 'AUDITOR'
 
   if (isLoading) {
     return (
@@ -152,7 +154,7 @@ export default function ExpedientePage() {
             {exportando ? <Loader size={12} className="animate-spin" /> : <Download size={12} />}
             Descargar paso {pasoActivo}
           </button>
-          {expediente.pasos_completados?.includes(pasoActivo) && (
+          {expediente.pasos_completados?.includes(pasoActivo) && (currentUser?.role === 'TECNICO' || (currentUser?.role !== 'LECTOR' && expediente.puede_editar !== false)) && (
             <div className="mt-2">
               <RevisionPanel
                 expedienteId={id!}
@@ -216,7 +218,16 @@ export default function ExpedientePage() {
         {logsOpen && puedeVerLogs ? (
           <LogsPanel expedienteId={Number(id)} />
         ) : (
-          PasoComponent && <PasoComponent expediente={{ ...expediente, refetch }} />
+          PasoComponent && (
+            <SoloLecturaContext.Provider value={expediente.puede_editar === false ? (expediente.motivo_solo_lectura || 'Solo lectura') : null}>
+              {expediente.puede_editar === false && (
+                <div className="card p-3 mb-4 border-slate-300 bg-slate-50 text-xs text-slate-700 flex items-center gap-2">
+                  <Lock size={13} /> {expediente.motivo_solo_lectura || 'Solo lectura'}: podés ver todo, pero no modificarlo.
+                </div>
+              )}
+              <PasoComponent expediente={{ ...expediente, refetch }} />
+            </SoloLecturaContext.Provider>
+          )
         )}
       </div>
 

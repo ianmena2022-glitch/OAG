@@ -69,6 +69,10 @@ def snapshot(exp_id: int, snap_id: int, db: Session = Depends(get_db), u: User =
 @router.post("/ediciones/{edicion_id}/revertir")
 def revertir(exp_id: int, edicion_id: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     _get_exp(exp_id, db, u)
+    from ...core.permisos import rol
+    e = db.get(EdicionTabla, edicion_id)
+    if e and rol(u) == "AUDITOR" and e.user_id != u.id:
+        raise HTTPException(403, "Solo podés revertir tus propias ediciones (las de otros, el revisor)")
     try:
         ts.revertir(db, exp_id, edicion_id, u.id)
     except ValueError as e:

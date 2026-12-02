@@ -166,8 +166,10 @@ def _msg(db: Session, u: User, mid: int) -> EmailMensaje:
         raise HTTPException(404, "Mail no encontrado")
     if m.expediente_id:
         _get_exp(m.expediente_id, db, u)
-    elif not _es_admin(u):
-        raise HTTPException(403, "Sin acceso a este mail")
+    else:
+        from ...core.permisos import es_revisor, ve_todos
+        if not (es_revisor(u) or ve_todos(u)):
+            raise HTTPException(403, "Sin acceso a este mail")
     return m
 
 
@@ -202,7 +204,8 @@ def mensajes(carpeta: str = "entrada", expediente_id: Optional[int] = None, q: O
         _get_exp(expediente_id, db, u)
         query = query.filter(EmailMensaje.expediente_id == expediente_id)
     elif carpeta == "sin_asignar":
-        if not _es_admin(u):
+        from ...core.permisos import es_revisor, ve_todos
+        if not (es_revisor(u) or ve_todos(u)):
             return []
         query = query.filter(EmailMensaje.expediente_id.is_(None))
     else:
@@ -375,6 +378,9 @@ def reinterpretar(mid: int, db: Session = Depends(get_db), u: User = Depends(get
 
 @router.post("/leer-ahora")
 def leer_ahora(_u: User = Depends(get_current_user)):
+    from ...core.permisos import es_revisor
+    if not es_revisor(_u):
+        raise HTTPException(403, "Las casillas las lee el sistema solo; forzarlo es para revisores o el admin")
     return {"nuevos": ms.leer_todas()}
 
 
@@ -394,8 +400,9 @@ def previsualizar(plantilla_id: int, expediente_id: int, db: Session = Depends(g
 # ── Conversaciones por DS (hilo completo, para tener todo el contexto) ──────
 
 def _mensajes_visibles(db: Session, u: User):
+    from ...core.permisos import ve_todos
     q = db.query(EmailMensaje).filter(EmailMensaje.estado != "descartado")
-    if _es_admin(u):
+    if ve_todos(u):
         return q
     return q.filter(EmailMensaje.expediente_id.in_(_visibles_ids(db, u) or [-1]))
 
@@ -449,6 +456,9 @@ def aplicar_etapa(exp_id: int, db: Session = Depends(get_db), u: User = Depends(
     r = db.get(ResumenComunicacion, exp_id)
     if not r or not r.etapa_sugerida:
         raise HTTPException(400, "No hay etapa sugerida")
+    from ...core.permisos import rol, ETAPAS_MANUALES_AUDITOR
+    if rol(u) == "AUDITOR" and r.etapa_sugerida not in ETAPAS_MANUALES_AUDITOR:
+        raise HTTPException(403, "Esa etapa la mueve el sistema o el revisor (con los botones del flujo)")
     from ...models.crm import ETAPA_CODIGOS
     if exp.etapa in ETAPA_CODIGOS and ETAPA_CODIGOS.index(r.etapa_sugerida) <= ETAPA_CODIGOS.index(exp.etapa):
         r.etapa_sugerida, r.motivo_etapa = None, None

@@ -217,6 +217,7 @@ function TabUsuarios() {
                 <option value="ADMIN">Administrador</option>
                 <option value="TECNICO">Técnico (admin + logs de debugging)</option>
                 <option value="REVISOR">Revisor (revisa, devuelve y edita; envía a SYN)</option>
+                <option value="LECTOR">Solo lectura (socio / supervisor)</option>
               </select>
             </div>
           </div>
@@ -259,6 +260,7 @@ function TabUsuarios() {
                       {u.role === 'ADMIN' ? 'Administrador'
                         : u.role === 'TECNICO' ? 'Técnico'
                         : u.role === 'REVISOR' ? 'Revisor'
+                        : u.role === 'LECTOR' ? 'Solo lectura'
                         : 'Auditor'}
                     </span>
                   </td>

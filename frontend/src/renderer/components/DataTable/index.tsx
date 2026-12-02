@@ -6,6 +6,7 @@ import { tablasAPI } from '../../lib/api'
 import { clavesFilas, TITULOS_TABLA } from '../../lib/tablas'
 import { useNotificationStore } from '../../store'
 import GrillaEditable from './GrillaEditable'
+import { useSoloLectura } from '../../lib/soloLectura'
 import FiltroColumna from './FiltroColumna'
 import { Filtros, Orden, filtroActivo, indicesFiltrados, ordenar } from '../../lib/filtros'
 
@@ -46,6 +47,7 @@ export default function DataTable<T extends Record<string, any>>({
 }: DataTableProps<T>) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
+  const soloLectura = useSoloLectura()
   const [grilla, setGrilla] = useState(false)
   const [exportando, setExportando] = useState(false)
   const claves = useMemo(() => (editable ? clavesFilas(data, editable.tabla) : []), [data, editable?.tabla])
@@ -170,7 +172,7 @@ export default function DataTable<T extends Record<string, any>>({
     <div className="flex flex-col gap-2">
       {grilla && editable && (
         <GrillaEditable titulo={titulo} tabla={editable.tabla} columns={columns as any} data={data}
-          claves={claves} editadasServidor={editadas} onCerrar={guardarGrilla} />
+          claves={claves} editadasServidor={editadas} onCerrar={guardarGrilla} soloLectura={!!soloLectura} />
       )}
       {editable && (
         <div className="flex items-center justify-end gap-2 -mb-1">
@@ -184,7 +186,7 @@ export default function DataTable<T extends Record<string, any>>({
           </button>
           <button type="button" onClick={() => setGrilla(true)} disabled={!data.length}
             className="flex items-center gap-1 text-xs px-2 py-1 rounded border border-oag-border hover:bg-oag-zebra text-oag-text">
-            <Maximize2 size={12} /> Pantalla completa / editar
+            <Maximize2 size={12} /> {soloLectura ? 'Pantalla completa' : 'Pantalla completa / editar'}
           </button>
         </div>
       )}

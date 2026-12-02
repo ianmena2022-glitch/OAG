@@ -27,8 +27,9 @@ router = APIRouter(prefix="/expedientes", tags=["expedientes"])
 
 
 def ve_todos(u: User) -> bool:
-    """El admin y el revisor (que revisa, devuelve y edita cualquier expediente) ven todos."""
-    return u.role.value in ("ADMIN", "REVISOR")
+    """Admin, revisor, técnico y lector ven todos (ver core/permisos.py)."""
+    from ...core.permisos import ve_todos as _vt
+    return _vt(u)
 
 
 @router.get("", response_model=List[ExpedienteListItem])
@@ -59,6 +60,8 @@ def crear_expediente(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if current_user.role.value not in ("AUDITOR", "ADMIN"):
+        raise HTTPException(403, "Los expedientes los crean los auditores")
     exp = Expediente(
         nombre_distribuidor=data.nombre_distribuidor,
         cuit_distribuidor=data.cuit_distribuidor,
@@ -89,6 +92,11 @@ def obtener_expediente(
     current_user: User = Depends(get_current_user),
 ):
     exp = _get_exp(exp_id, db, current_user)
+    # Para la pantalla: si este usuario puede modificarlo (y por qué no)
+    from ...core.permisos import puede_editar, es_miembro, rol
+    exp.puede_editar, exp.motivo_solo_lectura = puede_editar(current_user, exp)
+    exp.soy_miembro = es_miembro(db, current_user, exp)
+    exp.mi_rol = rol(current_user)
     return exp
 
 
@@ -223,6 +231,14 @@ def eliminar_archivo(
 
 
 def _get_exp(exp_id: int, db: Session, user: User) -> Expediente:
+    exp = _get_exp_acceso(exp_id, db, user)
+    # Escrituras: con el expediente en revisión, el auditor no lo modifica
+    from ...core.permisos import controlar_edicion_expediente
+    controlar_edicion_expediente(user, exp)
+    return exp
+
+
+def _get_exp_acceso(exp_id: int, db: Session, user: User) -> Expediente:
     exp = db.query(Expediente).filter(Expediente.id == exp_id).first()
     if not exp:
         raise HTTPException(status_code=404, detail="Expediente no encontrado")

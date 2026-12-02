@@ -37,8 +37,10 @@ def _fila(db: Session, u: User, archivo_id: int) -> DriveArchivo:
         raise HTTPException(404, "Archivo no encontrado")
     if f.expediente_id:
         _get_exp(f.expediente_id, db, u)
-    elif u.role.value != "ADMIN":
-        raise HTTPException(403, "Sin acceso a este archivo")
+    else:
+        from ...core.permisos import ve_todos
+        if not ve_todos(u):
+            raise HTTPException(403, "Sin acceso a este archivo")
     return f
 
 
@@ -131,6 +133,9 @@ def descargar(archivo_id: int, db: Session = Depends(get_db), u: User = Depends(
 def eliminar(archivo_id: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     _requiere_drive()
     f = _fila(db, u, archivo_id)
+    from ...core.permisos import rol
+    if rol(u) == "AUDITOR" and f.subido_por not in (None, u.id):
+        raise HTTPException(403, "Solo podés borrar archivos que subiste vos (pedíselo al revisor)")
     drive.borrar(db, f)
     db.commit()
     return {"ok": True}

@@ -24,7 +24,7 @@ def _ensure_enum_values():
         return
     # Map: enum name in DB -> valores del Python enum
     enums = {
-        "userrole": ["ADMIN", "AUDITOR", "TECNICO", "REVISOR"],
+        "userrole": ["ADMIN", "AUDITOR", "TECNICO", "REVISOR", "LECTOR"],
         "estadoexpediente": ["BORRADOR", "EN_PROCESO", "COMPLETADO"],
     }
     for enum_name, values in enums.items():

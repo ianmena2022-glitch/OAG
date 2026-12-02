@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, FolderOpen, Trash2, Calendar, Building2, Loader, Pencil, X } from 'lucide-react'
 import { expedientesAPI } from '../lib/api'
-import { useNotificationStore } from '../store'
+import { useNotificationStore, useAuthStore, puedeCrearExpedientes } from '../store'
 import { formatDate, PASO_LABELS } from '../lib/utils'
 import { cn } from '../lib/utils'
 
@@ -20,6 +20,7 @@ const ESTADO_LABELS: Record<string, string> = {
 }
 
 export default function Dashboard() {
+  const { user } = useAuthStore()
   const navigate = useNavigate()
   const { push } = useNotificationStore()
   const qc = useQueryClient()
@@ -75,10 +76,12 @@ export default function Dashboard() {
             {expedientes?.length ?? 0} expediente{expedientes?.length !== 1 ? 's' : ''}
           </p>
         </div>
-        <button className="btn-primary flex items-center gap-2" onClick={() => setShowForm(true)}>
-          <Plus size={15} />
-          Nuevo Expediente
-        </button>
+        {puedeCrearExpedientes(user?.role) && (
+          <button className="btn-primary flex items-center gap-2" onClick={() => setShowForm(true)}>
+            <Plus size={15} />
+            Nuevo Expediente
+          </button>
+        )}
       </div>
 
       {/* Formulario nuevo expediente */}

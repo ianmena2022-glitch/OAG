@@ -164,6 +164,7 @@ export default function Sidebar() {
             {user?.role === 'ADMIN' ? 'Administrador'
               : user?.role === 'TECNICO' ? 'Técnico'
               : user?.role === 'REVISOR' ? 'Revisor'
+              : user?.role === 'LECTOR' ? 'Solo lectura'
               : 'Auditor'}
           </span>
         </div>

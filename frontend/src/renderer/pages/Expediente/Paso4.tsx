@@ -111,7 +111,7 @@ export default function Paso4({ expediente }: Props) {
         <button
           className="btn-primary flex items-center gap-2 flex-shrink-0"
           onClick={() => ejecutarMutation.mutate()}
-          disabled={!canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente.etapa)}
+          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente.etapa)}
         >
           {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
           {ejecutarMutation.isPending ? 'Procesando...' : 'Ejecutar Análisis'}

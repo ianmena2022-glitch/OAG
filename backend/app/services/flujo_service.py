@@ -5,8 +5,8 @@
 | enviar_revision     | auditor  | 5 → 6 (primera etapa) / 8 → 9 (antes del final) | —                          |
 | devolver            | revisor  | 6 → 5 / 9 → 8 (con observaciones)              | —                          |
 | aprobar             | revisor  | 6 → 7 (manda apertura a SYN) / 9 → 10          | apertura a SYN (solo 6→7)  |
-| pedir_cierre        | auditor  | 10 → 11                                        | pedido de reunión al DS    |
-| enviar_informe_ds   | auditor  | 10-13 → 14 (Paso 5 completo)                   | informe final al DS        |
+| pedir_cierre        | revisor  | 10 → 11                                        | pedido de reunión al DS    |
+| enviar_informe_ds   | revisor  | 10-13 → 14 (Paso 5 completo)                   | informe final al DS        |
 | enviar_informe_syn  | revisor  | 15 → 16                                        | informe final a SYN        |
 
 El texto de cada mail sale de la plantilla de la etapa destino (Mails → Plantillas);
@@ -49,6 +49,11 @@ ES_REVISOR = ("REVISOR", "ADMIN")
 
 class FlujoError(ValueError):
     pass
+
+
+def _es_de_permiso(e: Exception) -> bool:
+    t = str(e)
+    return t.startswith("Solo un revisor") or t.startswith("Esto lo hace") or t.startswith("No podés revisar")
 
 
 def _idx(etapa: Optional[str]) -> int:
@@ -98,22 +103,36 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
     raise FlujoError("Acción desconocida")
 
 
-def _permiso(accion: str, u: User) -> None:
-    if accion in ("devolver", "aprobar", "enviar_informe_syn") and u.role.value not in ES_REVISOR:
-        raise FlujoError("Solo un revisor puede hacer esto")
+DEL_REVISOR = ("devolver", "aprobar", "pedir_cierre", "enviar_informe_ds", "enviar_informe_syn")
 
 
-def acciones_disponibles(exp: Expediente, u: User) -> list[dict]:
+def _permiso(accion: str, u: User, db: Session = None, exp: Expediente = None) -> None:
+    """enviar_revision → el auditor del expediente (o el admin).
+    El resto → revisor o admin; el revisor no actúa sobre expedientes propios."""
+    from ..core.permisos import rol, es_miembro
+    r = rol(u)
+    if accion == "enviar_revision":
+        if r not in ("AUDITOR", "ADMIN"):
+            raise FlujoError("Esto lo hace el auditor del expediente")
+        return
+    if accion in DEL_REVISOR:
+        if r not in ES_REVISOR:
+            raise FlujoError("Solo un revisor puede hacer esto")
+        if r == "REVISOR" and db is not None and exp is not None and es_miembro(db, u, exp):
+            raise FlujoError("No podés revisar un expediente donde sos auditor o colaborador")
+
+
+def acciones_disponibles(exp: Expediente, u: User, db: Session = None) -> list[dict]:
     out = []
     for accion in ("enviar_revision", "devolver", "aprobar", "pedir_cierre", "enviar_informe_ds", "enviar_informe_syn"):
         try:
-            _permiso(accion, u)
+            _permiso(accion, u, db, exp)
             destino, etapa_mail = _destino(accion, exp)
             out.append({"accion": accion, "destino": destino, "destino_nombre": ETAPA_NOMBRE[destino],
                         "manda_mail": bool(etapa_mail)})
         except FlujoError as e:
             # Se informa por qué no se puede todavía (solo las del rol del usuario)
-            if "Solo un revisor" not in str(e) and accion in ("enviar_revision", "enviar_informe_ds"):
+            if not _es_de_permiso(e) and accion in ("enviar_revision", "enviar_informe_ds", "pedir_cierre"):
                 out.append({"accion": accion, "bloqueada": str(e)})
     return out
 
@@ -150,7 +169,7 @@ def borrador(db: Session, exp: Expediente, etapa_mail: str, u: User) -> dict:
 
 
 def previsualizar(db: Session, exp: Expediente, accion: str, u: User) -> dict:
-    _permiso(accion, u)
+    _permiso(accion, u, db, exp)
     destino, etapa_mail = _destino(accion, exp)
     out = {"accion": accion, "destino": destino, "destino_nombre": ETAPA_NOMBRE[destino], "mail": None}
     if etapa_mail:
@@ -160,7 +179,7 @@ def previsualizar(db: Session, exp: Expediente, accion: str, u: User) -> dict:
 
 def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[str] = None,
              mail: Optional[dict] = None) -> dict:
-    _permiso(accion, u)
+    _permiso(accion, u, db, exp)
     destino, etapa_mail = _destino(accion, exp)
     if accion == "devolver" and not (nota or "").strip():
         raise FlujoError("Escribí las observaciones para el auditor")

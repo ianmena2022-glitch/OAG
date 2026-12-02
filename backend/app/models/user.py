@@ -13,6 +13,8 @@ class UserRole(str, enum.Enum):
     # REVISOR: revisa las etapas del expediente (aprueba, devuelve y edita) y
     # envía a Syngenta la tabla de apertura y el informe final.
     REVISOR = "REVISOR"
+    # LECTOR: solo lectura (socio/supervisor): ve CRM, expedientes, informes y mails.
+    LECTOR = "LECTOR"
 
 
 class User(Base):

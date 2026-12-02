@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader, Building2, X, Plus, Trash2, Search, ExternalLink, Clock, Mail, Sparkles } from 'lucide-react'
 import { crmAPI, mailAPI } from '../../lib/api'
-import { useNotificationStore } from '../../store'
+import { useNotificationStore, useAuthStore, esSoloLectura, ETAPAS_MANUALES_AUDITOR } from '../../store'
 import { cn, formatDate } from '../../lib/utils'
 
 type Etapa = { codigo: string; nombre: string }
@@ -22,6 +22,7 @@ export function useEtapas() {
 
 export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa: string | null; className?: string }) {
   const etapas = useEtapas()
+  const { user } = useAuthStore()
   const qc = useQueryClient()
   const { push } = useNotificationStore()
   const mut = useMutation({
@@ -38,11 +39,17 @@ export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa:
     <select
       className={cn('input-field !py-1 !text-xs', className)}
       value={etapa ?? ''}
-      disabled={mut.isPending}
+      disabled={mut.isPending || esSoloLectura(user?.role)}
       onClick={e => e.stopPropagation()}
       onChange={e => mut.mutate(e.target.value)}
+      title={user?.role === 'AUDITOR' ? 'Como auditor podés marcar las etapas manuales; el resto las mueve el sistema o el revisor' : undefined}
     >
-      {etapas.map(et => <option key={et.codigo} value={et.codigo}>{et.nombre}</option>)}
+      {etapas.map(et => (
+        <option key={et.codigo} value={et.codigo}
+          disabled={user?.role === 'AUDITOR' && et.codigo !== etapa && !ETAPAS_MANUALES_AUDITOR.includes(et.codigo)}>
+          {et.nombre}
+        </option>
+      ))}
     </select>
   )
 }
