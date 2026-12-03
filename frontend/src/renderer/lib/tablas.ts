@@ -33,6 +33,7 @@ export function clavesFilas(filas: any[], tabla: string): string[] {
 /** Columnas que se recalculan solas al guardar: no se editan a mano. */
 export const SOLO_LECTURA: Record<string, string[]> = {
   p1_conciliacion: ['diferencia_usd'],
+  p2_clasificacion: ['criterio_match'],
   p3_conciliacion: ['diferencia_cantidad', 'diferencia_monto'],
   p2_tabla_apertura: ['Total'],
   p4_resumen: ['Total'],

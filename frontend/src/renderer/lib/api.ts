@@ -139,6 +139,15 @@ export const anotacionesAPI = {
 
 export const adminAPI = {
   listarUsuarios: () => api.get('/api/admin/usuarios'),
+  competidores: () => api.get('/api/admin/competidores'),
+  stockTerceros: () => api.get('/api/admin/stock-terceros'),
+  cargarStockTerceros: (anio: number, file: File) => {
+    const form = new FormData()
+    form.append('anio', String(anio))
+    form.append('file', file)
+    return api.post('/api/admin/stock-terceros', form, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
+  guardarCompetidores: (nombres: string[]) => api.put('/api/admin/competidores', { nombres }),
   crearUsuario: (data: any) => api.post('/api/admin/usuarios', data),
   toggleUsuario: (id: number) => api.put(`/api/admin/usuarios/${id}/estado`),
   cargarMaestro: (file: File) => {
@@ -173,6 +182,26 @@ export const revisionAPI = {
   toggleAprendizaje: (id: number) => api.put(`/api/expedientes/aprendizajes/${id}/toggle`),
 }
 
+export const dashboardAPI = { get: () => api.get('/api/dashboard') }
+
+// ── Dashboard de Syngenta (publicaciones) ─────────────────────────────────────
+export const portalAPI = {
+  syngenta: () => api.get('/api/portal/syngenta'),
+  publicaciones: (expId: number) => api.get('/api/portal/publicaciones', { params: { expediente_id: expId } }),
+  publicar: (expId: number, d: { tipo: string; titulo: string; texto: string; adjuntar_informe: boolean; archivos: File[] }) => {
+    const form = new FormData()
+    form.append('expediente_id', String(expId))
+    form.append('tipo', d.tipo)
+    form.append('titulo', d.titulo)
+    form.append('texto', d.texto)
+    form.append('adjuntar_informe', String(d.adjuntar_informe))
+    d.archivos.forEach((f) => form.append('files', f))
+    return api.post('/api/portal/publicaciones', form, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
+  borrar: (id: number) => api.delete(`/api/portal/publicaciones/${id}`),
+  archivo: (url: string) => api.get(url, { responseType: 'blob' }),
+}
+
 // ── CRM ───────────────────────────────────────────────────────────────────────
 
 export const crmAPI = {
@@ -192,6 +221,7 @@ export const crmAPI = {
   ejecutarAccion: (expId: number, accion: string, data: { nota?: string; mail?: any }) =>
     api.post(`/api/crm/expedientes/${expId}/acciones/${accion}`, data),
   revisiones: () => api.get('/api/crm/revisiones'),
+  observaciones: (expId: number, observaciones: string) => api.put(`/api/crm/expedientes/${expId}/observaciones`, { observaciones }),
 }
 
 // ── Drive ─────────────────────────────────────────────────────────────────────

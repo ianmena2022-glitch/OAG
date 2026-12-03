@@ -1,14 +1,16 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type UserRole = 'ADMIN' | 'AUDITOR' | 'TECNICO' | 'REVISOR' | 'LECTOR'
+export type UserRole = 'ADMIN' | 'AUDITOR' | 'TECNICO' | 'REVISOR' | 'LECTOR' | 'SYNGENTA'
 /** Roles que no modifican nada (ver backend/app/core/permisos.py) */
-export const esSoloLectura = (role?: UserRole) => role === 'TECNICO' || role === 'LECTOR'
+export const esSoloLectura = (role?: UserRole) => role === 'TECNICO' || role === 'LECTOR' || role === 'SYNGENTA'
+/** Syngenta (el cliente): solo ve el CRM y el dashboard */
+export const esSyngenta = (role?: UserRole) => role === 'SYNGENTA'
 export const puedeCrearExpedientes = (role?: UserRole) => role === 'AUDITOR' || role === 'ADMIN'
 /** Etapas del CRM que el auditor marca a mano (el resto las mueve el sistema o el revisor) */
-export const ETAPAS_MANUALES_AUDITOR = ['BAJADA_AGENDADA', 'BAJADA_REALIZADA', 'CIERRE_AGENDADO', 'CIERRE_REALIZADO', 'DS_APROBO', 'FIN']
+export const ETAPAS_MANUALES_AUDITOR = ['CONTACTADO', 'BAJADA_PROGRAMADA', 'BAJADA_PENDIENTE']
 export const NOMBRE_ROL: Record<string, string> = {
-  ADMIN: 'Administrador', AUDITOR: 'Auditor', TECNICO: 'Técnico', REVISOR: 'Revisor', LECTOR: 'Solo lectura',
+  ADMIN: 'Administrador', AUDITOR: 'Auditor', TECNICO: 'Técnico', REVISOR: 'Revisor', LECTOR: 'Solo lectura', SYNGENTA: 'Syngenta',
 }
 export const esRevisor = (role?: UserRole) => role === 'REVISOR' || role === 'ADMIN'
 

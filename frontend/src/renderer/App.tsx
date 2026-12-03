@@ -10,6 +10,8 @@ import CRMPage from './pages/CRM'
 import DrivePage from './pages/Drive'
 import MailsPage from './pages/Mails'
 import RevisionesPage from './pages/Revisiones'
+import PanelPage from './pages/Panel'
+import SyngentaPage from './pages/Syngenta'
 import Layout from './components/Layout/Layout'
 import Notifications from './components/Notifications'
 import UpdateBanner from './components/UpdateBanner'
@@ -17,6 +19,13 @@ import UpdateBanner from './components/UpdateBanner'
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { token } = useAuthStore()
   if (!token) return <Navigate to="/login" replace />
+  return <>{children}</>
+}
+
+/** La cuenta de Syngenta solo ve su dashboard: el resto la manda ahí. */
+function SoloEquipo({ children }: { children: React.ReactNode }) {
+  const { user } = useAuthStore()
+  if (user?.role === 'SYNGENTA') return <Navigate to="/syngenta" replace />
   return <>{children}</>
 }
 
@@ -41,12 +50,14 @@ export default function App() {
             </PrivateRoute>
           }
         >
-          <Route index element={<Dashboard />} />
-          <Route path="expediente/:id" element={<ExpedientePage />} />
-          <Route path="crm" element={<CRMPage />} />
-          <Route path="drive" element={<DrivePage />} />
-          <Route path="mails" element={<MailsPage />} />
-          <Route path="revisiones" element={<RevisionesPage />} />
+          <Route index element={<SoloEquipo><Dashboard /></SoloEquipo>} />
+          <Route path="expediente/:id" element={<SoloEquipo><ExpedientePage /></SoloEquipo>} />
+          <Route path="crm" element={<SoloEquipo><CRMPage /></SoloEquipo>} />
+          <Route path="drive" element={<SoloEquipo><DrivePage /></SoloEquipo>} />
+          <Route path="mails" element={<SoloEquipo><MailsPage /></SoloEquipo>} />
+          <Route path="revisiones" element={<SoloEquipo><RevisionesPage /></SoloEquipo>} />
+          <Route path="panel" element={<SoloEquipo><PanelPage /></SoloEquipo>} />
+          <Route path="syngenta" element={<SyngentaPage />} />
           <Route
             path="admin"
             element={

@@ -4,10 +4,12 @@ import { adminAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
 import FileUpload from '../../components/FileUpload'
 import CasillasMail from './CasillasMail'
-import { Mail, Users, Database, DollarSign, Loader, CheckCircle, XCircle, Plus, Sparkles, AlertTriangle } from 'lucide-react'
+import Competencia from './Competencia'
+import StockTerceros from './StockTerceros'
+import { Boxes, Swords, Mail, Users, Database, DollarSign, Loader, CheckCircle, XCircle, Plus, Sparkles, AlertTriangle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
-type Tab = 'usuarios' | 'maestro' | 'tipos_cambio' | 'casillas'
+type Tab = 'usuarios' | 'maestro' | 'tipos_cambio' | 'casillas' | 'competencia' | 'stock'
 
 interface ParserInfo {
   count?: number
@@ -131,6 +133,8 @@ export default function AdminPage() {
           { key: 'maestro', label: 'Maestro Syngenta', icon: Database },
           { key: 'tipos_cambio', label: 'Tipos de Cambio', icon: DollarSign },
           { key: 'casillas', label: 'Casillas de mail', icon: Mail },
+          { key: 'competencia', label: 'Competencia', icon: Swords },
+          { key: 'stock', label: 'Stock de terceros', icon: Boxes },
         ].map(({ key, label, icon: Icon }) => (
           <button
             key={key}
@@ -151,6 +155,8 @@ export default function AdminPage() {
       {tab === 'usuarios' && <TabUsuarios />}
       {tab === 'maestro' && <TabMaestro />}
       {tab === 'casillas' && <CasillasMail />}
+      {tab === 'competencia' && <Competencia />}
+      {tab === 'stock' && <StockTerceros />}
       {tab === 'tipos_cambio' && <TabTiposCambio />}
     </div>
   )
@@ -218,6 +224,7 @@ function TabUsuarios() {
                 <option value="TECNICO">Técnico (admin + logs de debugging)</option>
                 <option value="REVISOR">Revisor (revisa, devuelve y edita; envía a SYN)</option>
                 <option value="LECTOR">Solo lectura (socio / supervisor)</option>
+                <option value="SYNGENTA">Syngenta (solo su dashboard)</option>
               </select>
             </div>
           </div>
@@ -261,6 +268,7 @@ function TabUsuarios() {
                         : u.role === 'TECNICO' ? 'Técnico'
                         : u.role === 'REVISOR' ? 'Revisor'
                         : u.role === 'LECTOR' ? 'Solo lectura'
+                        : u.role === 'SYNGENTA' ? 'Syngenta'
                         : 'Auditor'}
                     </span>
                   </td>
@@ -400,8 +408,8 @@ function TabTiposCambio() {
         <p className="text-xs text-oag-muted mb-4">
           Archivo Excel con dos columnas: <strong>fecha</strong> y <strong>cotización</strong> (ARS/USD).
           Al cargar, reemplaza el maestro completo. Este maestro se usa para
-          convertir a USD en el Paso 1 y Paso 4 de <em>todos</em> los expedientes —
-          ya no hace falta subir el archivo de TC por expediente.
+          convertir a USD en el Paso 1 y Paso 4 de <em>todos</em> los distribuidores —
+          ya no hace falta subir el archivo de TC por distribuidor.
         </p>
         <div className="max-w-sm">
           <FileUpload

@@ -122,7 +122,7 @@ export default function DrivePage() {
           </div>
           {isAdminRole(user?.role) && (
             <button className="btn-secondary !text-xs" disabled={migrando} onClick={migrar}
-              title="Copia al Drive los insumos ya cargados en los expedientes">
+              title="Copia al Drive los insumos ya cargados en los distribuidores">
               {migrando ? <Loader size={12} className="animate-spin inline mr-1" /> : null}Migrar insumos existentes
             </button>
           )}
@@ -173,7 +173,7 @@ export default function DrivePage() {
               ))}
             </div>
           ))}
-          {!isLoading && !arbol.length && <p className="text-xs text-oag-muted p-3">No hay expedientes.</p>}
+          {!isLoading && !arbol.length && <p className="text-xs text-oag-muted p-3">No hay distribuidores.</p>}
         </div>
 
         {/* Archivos */}
@@ -185,7 +185,7 @@ export default function DrivePage() {
                   <span className="flex items-center gap-2 truncate">
                     <span className="text-oag-muted truncate">{sel.exp.ruta} /</span>
                     <b>{sel.carpeta.nombre}</b>
-                    <button title="Abrir expediente" onClick={() => navigate(`/expediente/${sel.exp.expediente_id}`)}>
+                    <button title="Abrir distribuidor" onClick={() => navigate(`/expediente/${sel.exp.expediente_id}`)}>
                       <ExternalLink size={13} className="text-oag-muted" />
                     </button>
                   </span>

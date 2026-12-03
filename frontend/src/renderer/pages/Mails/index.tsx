@@ -216,7 +216,7 @@ function Detalle({ id, onResponder, onCambio }: { id: number; onResponder: (m: a
       {m.adjuntos?.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {m.adjuntos.map((a: any, i: number) => (
-            <button key={i} disabled={!a.drive_id} onClick={() => bajar(a)} title={a.drive_id ? 'Descargar (está en el Drive del expediente)' : 'No se guardó en el Drive'}
+            <button key={i} disabled={!a.drive_id} onClick={() => bajar(a)} title={a.drive_id ? 'Descargar (está en el Drive del distribuidor)' : 'No se guardó en el Drive'}
               className="text-xs border border-oag-border rounded px-2 py-1 flex items-center gap-1 hover:bg-oag-zebra">
               <Paperclip size={11} />{a.nombre}
             </button>
@@ -234,9 +234,9 @@ function Asignar({ m, onCambio }: { m: any; onCambio: () => void }) {
   const { push } = useNotificationStore()
   return (
     <div className="flex items-center gap-2 text-xs bg-amber-50 border border-amber-200 rounded p-2">
-      <span>Este mail no se pudo asociar a un expediente:</span>
+      <span>Este mail no se pudo asociar a un distribuidor:</span>
       <select className="input-field !py-1 !text-xs w-64" value={exp} onChange={(e) => setExp(e.target.value)}>
-        <option value="">Elegí el expediente…</option>
+        <option value="">Elegí el distribuidor…</option>
         {exps.map((e) => <option key={e.id} value={e.id}>{e.nombre_distribuidor} {e.anio_analisis}</option>)}
       </select>
       <button className="btn-primary !text-xs !py-1" disabled={!exp}
@@ -299,7 +299,7 @@ function Editor({ m, onCambio }: { m: any; onCambio: () => void }) {
       </div>
       {archivos.length > 0 && (
         <div>
-          <label className="label">Adjuntar del Drive del expediente</label>
+          <label className="label">Adjuntar del Drive del distribuidor</label>
           <div className="max-h-32 overflow-y-auto border border-oag-border rounded p-1">
             {archivos.map((a) => (
               <label key={a.id} className="flex items-center gap-2 text-xs px-1 py-0.5 hover:bg-oag-zebra cursor-pointer">
@@ -343,9 +343,9 @@ function Redactar({ inicial, cerrar, creado }: { inicial: { expediente_id?: numb
           <button onClick={cerrar}><X size={16} className="text-oag-muted" /></button>
         </div>
         <div>
-          <label className="label">Expediente</label>
+          <label className="label">Distribuidor</label>
           <select className="input-field" value={exp} disabled={!!inicial.responde_a} onChange={(e) => setExp(e.target.value)}>
-            <option value="">Elegí el expediente…</option>
+            <option value="">Elegí el distribuidor…</option>
             {exps.map((e) => <option key={e.id} value={e.id}>{e.nombre_distribuidor} {e.anio_analisis}</option>)}
           </select>
         </div>
@@ -365,6 +365,13 @@ function Redactar({ inicial, cerrar, creado }: { inicial: { expediente_id?: numb
     </div>
   )
 }
+
+const MAILS_FLUJO: [string, string][] = [
+  ['MAIL_APERTURA_SYN', 'Botón: tabla de apertura a SYN (al aprobar la 1ª revisión)'],
+  ['MAIL_CIERRE', 'Botón: pedido de reunión de cierre al DS'],
+  ['MAIL_INFORME_DS', 'Botón: informe final y certificación al DS'],
+  ['MAIL_INFORME_SYN', 'Botón: informe final a SYN'],
+]
 
 const VARIABLES = ['ds', 'cuit', 'anio', 'contacto', 'auditor', 'auditor_email', 'etapa', 'fecha_hoy', 'expediente']
 
@@ -399,7 +406,7 @@ function Plantillas({ esAdmin }: { esAdmin: boolean }) {
           <button key={p.id} onClick={() => setF({ ...p, etapa: p.etapa || '' })}
             className={cn('w-full text-left px-3 py-2 border-b border-oag-border hover:bg-oag-zebra', !p.activa && 'opacity-50', f?.id === p.id && 'bg-oag-accent/15')}>
             <div className="text-sm font-medium">{p.nombre}</div>
-            <div className="text-xs text-oag-muted">{p.etapa ? `Al entrar a: ${porEtapa.get(p.etapa) ?? p.etapa}` : 'Manual'}{!p.activa && ' · desactivada'}</div>
+            <div className="text-xs text-oag-muted">{p.etapa ? (MAILS_FLUJO.find(([c]) => c === p.etapa)?.[1] ?? `Al entrar a: ${porEtapa.get(p.etapa) ?? p.etapa}`) : 'Manual'}{!p.activa && ' · desactivada'}</div>
           </button>
         ))}
       </div>
@@ -412,7 +419,12 @@ function Plantillas({ esAdmin }: { esAdmin: boolean }) {
                 <label className="label">Se arma al entrar a la etapa</label>
                 <select className="input-field" disabled={!esAdmin} value={f.etapa} onChange={(e) => setF({ ...f, etapa: e.target.value })}>
                   <option value="">Ninguna (uso manual)</option>
-                  {etapas.map((e) => <option key={e.codigo} value={e.codigo}>{e.nombre}</option>)}
+                  <optgroup label="Al entrar a un estado del CRM">
+                    {etapas.map((e) => <option key={e.codigo} value={e.codigo}>{e.nombre}</option>)}
+                  </optgroup>
+                  <optgroup label="Mails de los botones del flujo">
+                    {MAILS_FLUJO.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+                  </optgroup>
                 </select>
               </div>
               <div>
@@ -431,7 +443,7 @@ function Plantillas({ esAdmin }: { esAdmin: boolean }) {
             <div><label className="label">Asunto</label><input className="input-field" disabled={!esAdmin} value={f.asunto} onChange={(e) => setF({ ...f, asunto: e.target.value })} /></div>
             <div><label className="label">Mensaje</label><textarea className="input-field h-64 font-sans" disabled={!esAdmin} value={f.cuerpo} onChange={(e) => setF({ ...f, cuerpo: e.target.value })} /></div>
             <p className="text-xs text-oag-muted">Variables: {VARIABLES.map((v) => <code key={v} className="mr-1.5 bg-oag-zebra px-1 rounded">{`{{${v}}}`}</code>)}
-              <br />La referencia del expediente ([OGSA-n]) se agrega sola al asunto: así se reconocen las respuestas.</p>
+              <br />La referencia del distribuidor ([OGSA-n]) se agrega sola al asunto: así se reconocen las respuestas.</p>
             {esAdmin && (
               <div className="flex gap-2">
                 <label className="text-xs flex items-center gap-1 mr-auto"><input type="checkbox" checked={f.activa} onChange={(e) => setF({ ...f, activa: e.target.checked })} /> Activa</label>
@@ -536,7 +548,7 @@ function Conversaciones({ dsInicial, onResponder }: { dsInicial?: number; onResp
                             <button className="text-xs text-oag-blue hover:underline inline-flex items-center gap-1" onClick={() => onResponder(m)}><Reply size={11} />Responder</button>
                           )}
                           {m.expediente_id && (
-                            <button className="text-xs text-oag-blue hover:underline inline-flex items-center gap-1" onClick={() => navigate(`/expediente/${m.expediente_id}`)}>Abrir expediente <ExternalLink size={11} /></button>
+                            <button className="text-xs text-oag-blue hover:underline inline-flex items-center gap-1" onClick={() => navigate(`/expediente/${m.expediente_id}`)}>Abrir distribuidor <ExternalLink size={11} /></button>
                           )}
                         </div>
                       </div>

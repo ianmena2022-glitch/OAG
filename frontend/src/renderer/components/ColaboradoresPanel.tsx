@@ -67,7 +67,7 @@ export default function ColaboradoresPanel({ expedienteId, onClose }: Props) {
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-oag-border">
           <div className="flex items-center gap-2">
             <Users size={16} className="text-oag-blue" />
-            <h2 className="text-sm font-semibold text-oag-text">Colaboradores del expediente</h2>
+            <h2 className="text-sm font-semibold text-oag-text">Colaboradores del distribuidor</h2>
           </div>
           <button onClick={onClose} className="text-oag-muted hover:text-oag-text">
             <X size={16} />
@@ -135,7 +135,7 @@ export default function ColaboradoresPanel({ expedienteId, onClose }: Props) {
                         {puedeGestionar && (
                           <button
                             onClick={() => {
-                              if (confirm(`¿Remover a ${c.nombre} de este expediente?`)) {
+                              if (confirm(`¿Remover a ${c.nombre} de este distribuidor?`)) {
                                 removerMut.mutate(c.id)
                               }
                             }}
@@ -192,7 +192,7 @@ export default function ColaboradoresPanel({ expedienteId, onClose }: Props) {
 
               {!puedeGestionar && (
                 <div className="border-t border-oag-border pt-4 text-xs text-oag-muted italic">
-                  Sos colaborador en este expediente. Solo el propietario o un admin pueden invitar o remover colaboradores.
+                  Sos colaborador en este distribuidor. Solo el propietario o un admin pueden invitar o remover colaboradores.
                 </div>
               )}
             </>

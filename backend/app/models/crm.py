@@ -5,28 +5,46 @@ from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from ..core.database import Base
 
-# Circuito de gestión de cada expediente, en orden.
+# Estados del CRM (reunión OGSA 1/12/2026), en orden. El avance dentro de
+# "En proceso" se ve como % de pasos completos; la primera revisión aprobada se
+# guarda aparte (Expediente.revision1_aprobada) porque habilita los Pasos 3-5.
 ETAPAS = [
-    ("CREACION", "1. Creación de expediente"),
-    ("CONTACTO_INICIAL", "2. Contacto inicial"),
-    ("BAJADA_AGENDADA", "3. Reunión de bajada agendada"),
-    ("BAJADA_REALIZADA", "4. Reunión de bajada realizada"),
-    ("EJECUCION_P1", "5. Paso 1 + tabla apertura"),
-    ("REVISION_P1", "6. Primera etapa en revisión"),
-    ("APERTURA_A_SYN", "7. Tabla apertura enviada a SYN"),
-    ("EJECUCION_RESTO", "8. Ejecución pasos siguientes"),
-    ("ENVIADO_REVISION", "9. Enviado a revisión"),
-    ("REVISION_EJECUTADA", "10. Revisión ejecutada"),
-    ("CIERRE_SOLICITADO", "11. Email al DS para cierre"),
-    ("CIERRE_AGENDADO", "12. Reunión de cierre agendada"),
-    ("CIERRE_REALIZADO", "13. Reunión de cierre realizada"),
-    ("INFORME_A_DS", "14. Informe y certificación al DS"),
-    ("DS_APROBO", "15. DS aprobó y firmó"),
-    ("INFORME_A_SYN", "16. Informe final a SYN"),
-    ("FIN", "17. Fin"),
+    ("CONTACTADO", "1. Distribuidor contactado"),
+    ("BAJADA_PROGRAMADA", "2. Programada reunión de bajada de datos"),
+    ("BAJADA_PENDIENTE", "3. Pendiente reunión bajada de datos"),
+    ("EN_PROCESO", "4. En proceso"),
+    ("EN_SUPERVISION", "5. En supervisión"),
+    ("PENDIENTE_CIERRE", "6. Pendiente reunión de cierre"),
+    ("PENDIENTE_VALIDACION", "7. Pendiente de validación - Reporte final - Certificación"),
+    ("REPORTADO", "8. Reportado"),
 ]
 ETAPA_CODIGOS = [c for c, _ in ETAPAS]
 ETAPA_INICIAL = ETAPA_CODIGOS[0]
+
+# Etapas del circuito anterior (17) → estado nuevo, y si ya tenía aprobada la primera revisión
+ETAPAS_VIEJAS = {
+    "CREACION": ("CONTACTADO", False), "CONTACTO_INICIAL": ("CONTACTADO", False),
+    "BAJADA_AGENDADA": ("BAJADA_PROGRAMADA", False), "BAJADA_REALIZADA": ("EN_PROCESO", False),
+    "INICIO_AUDITORIA": ("EN_PROCESO", False), "AUDITORIA": ("EN_PROCESO", False),
+    "EJECUCION_P1": ("EN_PROCESO", False), "REVISION_P1": ("EN_SUPERVISION", False),
+    "APERTURA_A_SYN": ("EN_PROCESO", True), "EJECUCION_RESTO": ("EN_PROCESO", True),
+    "ENVIADO_REVISION": ("EN_SUPERVISION", True), "REVISION_EJECUTADA": ("PENDIENTE_CIERRE", True),
+    "CIERRE_SOLICITADO": ("PENDIENTE_CIERRE", True), "CIERRE_AGENDADO": ("PENDIENTE_CIERRE", True),
+    "CIERRE_REALIZADO": ("PENDIENTE_CIERRE", True), "INFORME_A_DS": ("PENDIENTE_VALIDACION", True),
+    "DS_APROBO": ("PENDIENTE_VALIDACION", True), "INFORME_ENVIADO": ("PENDIENTE_VALIDACION", True),
+    "INFORME_A_SYN": ("REPORTADO", True), "CERRADO": ("REPORTADO", True), "FIN": ("REPORTADO", True),
+}
+
+# Mails de los botones del flujo (Mails → Plantillas): código → nombre
+MAILS_FLUJO = [
+    ("MAIL_APERTURA_SYN", "Botón: tabla de apertura a SYN (al aprobar la primera revisión)"),
+    ("MAIL_CIERRE", "Botón: pedido de reunión de cierre al DS"),
+    ("MAIL_INFORME_DS", "Botón: informe final y certificación al DS"),
+    ("MAIL_INFORME_SYN", "Botón: informe final a SYN"),
+]
+PLANTILLAS_VIEJAS = {"APERTURA_A_SYN": "MAIL_APERTURA_SYN", "CIERRE_SOLICITADO": "MAIL_CIERRE",
+                     "INFORME_A_DS": "MAIL_INFORME_DS", "INFORME_A_SYN": "MAIL_INFORME_SYN",
+                     "CONTACTO_INICIAL": "CONTACTADO", "CREACION": "CONTACTADO"}
 
 
 def normalizar_cuit(cuit: str | None) -> str:

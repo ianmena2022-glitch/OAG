@@ -78,12 +78,25 @@ def _save_resultado(db, exp_id, paso, subtipo, datos=None, archivo_path=None):
 PASO_FINAL = 5  # el Paso 6 (informe con glosario) se eliminó
 
 
+def stock_del_ds(db, exp_id: int) -> list:
+    """Stock de terceros del DS (por CUIT) para el año del expediente."""
+    import re as _re
+    from ...models.stock import StockTercero
+    exp = db.get(Expediente, exp_id)
+    cuit = _re.sub(r"\D", "", exp.cuit_distribuidor or "") if exp else ""
+    if not cuit:
+        return []
+    rows = db.query(StockTercero).filter(StockTercero.cuit == cuit, StockTercero.anio == exp.anio_analisis) \
+        .order_by(StockTercero.empresa, StockTercero.producto).all()
+    return [{"empresa": r.empresa, "producto": r.producto, "principio_activo": r.principio_activo, "activo": r.activo,
+             "volumen": r.volumen, "presentacion": r.presentacion,
+             "fecha": r.fecha.isoformat() if r.fecha else None} for r in rows]
+
+
 def _exigir_primera_revision(exp):
     """Con los Pasos 1 y 2 hechos, no se sigue hasta que el revisor apruebe la
     primera etapa (etapa 7 del CRM en adelante)."""
-    from ...models.crm import ETAPA_CODIGOS
-    actual = ETAPA_CODIGOS.index(exp.etapa) if exp.etapa in ETAPA_CODIGOS else 0
-    if actual < ETAPA_CODIGOS.index("APERTURA_A_SYN"):
+    if not exp.revision1_aprobada:
         raise HTTPException(
             400, "La primera etapa (Pasos 1 y 2) tiene que estar revisada y aprobada por el revisor "
                  "antes de seguir con los pasos siguientes. Mandala a revisión desde el expediente.")
@@ -417,6 +430,18 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
                          if r.get("estado") not in _sin_par
                          and abs(r.get("diferencia_usd") or 0) > 1)
     dif_cambio      = [r for r in conciliacion if r.get("estado") == "DIF_CAMBIO"]
+
+    def _usd(estados, campo):
+        return round(sum(r.get(campo) or 0 for r in conciliacion if r.get("estado") in estados), 2)
+    usd_por_tipo = {
+        "ok": _usd(("OK", "MANUAL"), "monto_usd_arca"),
+        "con_diferencia": round(sum(r.get("diferencia_usd") or 0 for r in conciliacion
+                                    if r.get("estado") not in _sin_par and abs(r.get("diferencia_usd") or 0) > 1), 2),
+        "solo_arca": _usd(("SOLO_ARCA",), "monto_usd_arca"),
+        "solo_gestion": _usd(("SOLO_GESTION",), "monto_usd_gestion"),
+        "interno": _usd(("INTERNO",), "monto_usd_gestion"),
+        "pv_no_electronico": _usd(("PV_NO_ELECTRONICO",), "monto_usd_gestion"),
+    }
     monto_arca      = round(sum(r.get("monto_usd_arca")    or 0 for r in conciliacion), 2)
     monto_gestion   = round(sum(r.get("monto_usd_gestion") or 0 for r in conciliacion), 2)
 
@@ -427,6 +452,7 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
         "ok":                       ok,
         "con_diferencia":           con_diferencia,
         "dif_cambio":               len(dif_cambio),
+        "usd_por_tipo":             usd_por_tipo,
         "monto_dif_cambio_usd":     round(sum(r.get("diferencia_usd") or 0 for r in dif_cambio), 2),
         "solo_arca":                solo_arca,
         "solo_gestion":             solo_gestion,
@@ -803,6 +829,60 @@ def resultado_paso2(
     if not res:
         raise HTTPException(404, "Paso 2 no ejecutado aún")
     datos = {r.subtipo: r.datos for r in res}
+    # Control: Paso 2 (productos + no productos) tiene que sumar lo mismo que la
+    # gestión del Paso 1 (misma bajada, mismos registros convertidos)
+    tot2 = datos.get("totales") if isinstance(datos.get("totales"), dict) else {}
+    r1 = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1,
+                                        ResultadoPaso.subtipo == "resumen").first()
+    if tot2 and r1 and r1.datos:
+        g1 = round(float(r1.datos.get("monto_total_gestion_usd") or 0), 2)
+        g2 = round(float(tot2.get("total_facturado_usd") or 0) + float(tot2.get("excluido_no_producto_usd") or 0), 2)
+        datos["control_paso1"] = {"total_paso1_usd": g1, "total_paso2_usd": g2,
+                                  "diferencia_usd": round(g2 - g1, 2), "ok": abs(g2 - g1) <= 1}
+    # Facturas a revisar (bonificaciones/comisiones y competencia): resultados
+    # anteriores no las tienen → se calculan una vez desde la bajada del Paso 1
+    if tot2 and "facturas_revisar" not in tot2:
+        try:
+            import pandas as pd
+            from ...services.paso2_service import facturas_a_revisar
+            from ...models.competidor import Competidor
+            rb = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1,
+                                                ResultadoPaso.subtipo == "bajada_normalizada").first()
+            if rb and rb.archivo_path and os.path.exists(rb.archivo_path):
+                fr = facturas_a_revisar(pd.read_excel(rb.archivo_path), [c.nombre for c in db.query(Competidor).all()])
+                rt = next(r for r in res if r.subtipo == "totales")
+                rt.datos = {**tot2, "facturas_revisar": fr}
+                db.commit()
+                tot2 = rt.datos
+                datos["totales"] = tot2
+        except Exception as e:
+            print(f"[paso2] facturas a revisar: {e}")
+    # Stock de la competencia (archivo de Syngenta): forma parte de la tabla de
+    # apertura; solo para los DS que figuran en el archivo de ese año
+    datos["stock_competencia"] = stock_del_ds(db, exp_id)
+    # Clasificación: con qué producto del maestro Syngenta matcheó cada producto
+    # facturado (para que el auditor revise el criterio). Si el auditor ya lo
+    # editó, se respeta lo guardado.
+    if isinstance(datos.get("clasificacion"), list):
+        from ...services.marcas import match_maestro
+        maestro = [m.nombre_estandar for m in db.query(MaestroSyngenta).filter(MaestroSyngenta.is_active == True).all()]  # noqa: E712
+        matches = match_maestro([c.get("articulo") for c in datos["clasificacion"]], maestro)
+        filas = []
+        for c in datos["clasificacion"]:
+            f = dict(c)
+            if "producto_maestro" in f and not f.get("criterio_match"):
+                f["criterio_match"] = "definido por el auditor"
+            if "producto_maestro" not in f:
+                mt = matches.get(f.get("articulo"))
+                f["producto_maestro"] = mt["producto_maestro"] if mt else ""
+                f["criterio_match"] = (mt["criterio"] if mt else
+                                       ("solo IA (no está en el maestro)" if f.get("syngenta") == "SI" else "sin match"))
+            filas.append(f)
+        datos["clasificacion"] = filas
+        datos["sin_match_maestro"] = {
+            "syngenta_solo_ia": sum(1 for f in filas if f.get("syngenta") == "SI" and not f.get("producto_maestro")),
+            "sin_match": sum(1 for f in filas if not f.get("producto_maestro")),
+        }
     # Alerta de exclusividad calculada al leer: vale también para resultados
     # calculados antes de que existiera la regla, sin volver a correr el paso.
     tot = datos.get("totales")

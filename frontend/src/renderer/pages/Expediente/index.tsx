@@ -12,10 +12,11 @@ import Paso4 from './Paso4'
 import Paso5 from './Paso5'
 import ColaboradoresPanel from '../../components/ColaboradoresPanel'
 import LogsPanel from '../../components/LogsPanel'
-import { EtapaSelect, ComunicacionMail } from '../CRM'
+import { EtapaSelect, ComunicacionMail, Observaciones } from '../CRM'
 import { useNavigate } from 'react-router-dom'
 import HistorialEdiciones from '../../components/HistorialEdiciones'
 import FlujoAcciones from '../../components/FlujoAcciones'
+import PublicarSyngenta from '../../components/PublicarSyngenta'
 import { SoloLecturaContext } from '../../lib/soloLectura'
 import { tablasAPI } from '../../lib/api'
 import RevisionPanel from '../../components/RevisionPanel'
@@ -84,7 +85,7 @@ export default function ExpedientePage() {
     )
   }
 
-  if (!expediente) return <div>Expediente no encontrado</div>
+  if (!expediente) return <div>Distribuidor no encontrado</div>
 
   const PasoComponent = PASO_COMPONENTS[pasoActivo]
 
@@ -108,14 +109,17 @@ export default function ExpedientePage() {
           </div>
           <label className="block text-xs text-oag-muted mt-3 mb-1">Etapa (CRM)</label>
           <EtapaSelect expId={expediente.id} etapa={expediente.etapa ?? null} className="w-full" />
+          <label className="block text-xs text-oag-muted mt-2 mb-1">Observaciones</label>
+          <Observaciones expId={expediente.id} valor={expediente.observaciones} />
           <FlujoAcciones expId={expediente.id} className="mt-2" />
+          <PublicarSyngenta expId={expediente.id} className="mt-1.5" />
           <div className="mt-2"><ComunicacionMail expId={expediente.id} compacto /></div>
           <button
             onClick={() => navigate(`/mails?exp=${expediente.id}`)}
             className="mt-2 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text"
           >
             <Mail size={12} />
-            Mails del expediente
+            Mails del distribuidor
           </button>
           <button
             onClick={() => setColabOpen(true)}

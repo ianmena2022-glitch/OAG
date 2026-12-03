@@ -7,6 +7,7 @@ import { Play, Download, Loader, FileSpreadsheet, CheckCircle } from 'lucide-rea
 import { AvisoRevision, bloqueadoPorRevision } from '../../components/VistaPreviaInforme'
 import PasoFeedback from '../../components/PasoFeedback'
 import FlujoAcciones from '../../components/FlujoAcciones'
+import PublicarSyngenta from '../../components/PublicarSyngenta'
 import { BotonVistaPrevia } from '../../components/VistaPreviaInforme'
 
 interface Props { expediente: any }
@@ -48,7 +49,7 @@ export default function Paso5({ expediente }: Props) {
 
   return (
     <div className="space-y-5">
-      <AvisoRevision etapa={expediente.etapa} />
+      <AvisoRevision expediente={expediente} />
       <div>
         <h2 className="text-base font-semibold text-oag-text">Paso 5 — Informe Ejecutivo</h2>
         <p className="text-xs text-oag-muted mt-0.5">
@@ -58,12 +59,13 @@ export default function Paso5({ expediente }: Props) {
 
       {/* Antes del informe final se manda a revisión; con el informe generado, se envía al DS */}
       <div className="card p-4">
-        <p className="text-xs font-semibold text-oag-text mb-2">Flujo del expediente</p>
+        <p className="text-xs font-semibold text-oag-text mb-2">Flujo del distribuidor</p>
         <div className="max-w-sm">
           <FlujoAcciones expId={expediente.id} solo={['enviar_revision', 'enviar_informe_ds']} />
           {[2, 3, 4].every((p) => (expediente.pasos_completados || []).includes(p)) && (
             <BotonVistaPrevia expId={expediente.id} className="w-full mt-1.5" />
           )}
+          {resultado && <PublicarSyngenta expId={expediente.id} informeFinal className="mt-1.5" />}
         </div>
       </div>
 
@@ -99,7 +101,7 @@ export default function Paso5({ expediente }: Props) {
         <button
           className="btn-primary flex items-center gap-2"
           onClick={() => ejecutarMutation.mutate()}
-          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente.etapa)}
+          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente)}
         >
           {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
           {ejecutarMutation.isPending ? 'Generando informe...' : 'Generar Informe'}

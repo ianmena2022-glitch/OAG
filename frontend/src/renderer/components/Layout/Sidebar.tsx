@@ -1,8 +1,8 @@
 import logo from '../../assets/logo.png'
 ﻿import React from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, Contact, HardDrive, Mail, ClipboardCheck } from 'lucide-react'
-import { useAuthStore, isAdminRole, esRevisor } from '../../store'
+import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, Contact, HardDrive, Mail, ClipboardCheck, BarChart3, Send } from 'lucide-react'
+import { useAuthStore, isAdminRole, esRevisor, esSyngenta } from '../../store'
 import { useQuery } from '@tanstack/react-query'
 import { mailAPI, crmAPI } from '../../lib/api'
 import { cn } from '../../lib/utils'
@@ -11,6 +11,7 @@ export default function Sidebar() {
   const { user, logout } = useAuthStore()
   const { data: mailEstado } = useQuery<any>({
     queryKey: ['mail-estado'], queryFn: () => mailAPI.estado().then((r) => r.data), refetchInterval: 60_000,
+    enabled: !esSyngenta(user?.role),
   })
   const { data: revisiones } = useQuery<any[]>({
     queryKey: ['revisiones'], queryFn: () => crmAPI.revisiones().then((r) => r.data),
@@ -39,8 +40,7 @@ export default function Sidebar() {
       {/* Nav */}
       <nav className="flex-1 px-3 py-4 space-y-0.5">
         <NavLink
-          to="/"
-          end
+          to={esSyngenta(user?.role) ? '/syngenta' : '/panel'}
           className={({ isActive }) =>
             cn(
               'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
@@ -50,10 +50,29 @@ export default function Sidebar() {
             )
           }
         >
-          <LayoutDashboard size={15} />
-          Expedientes
+          <BarChart3 size={15} />
+          Dashboard
         </NavLink>
 
+        {!esSyngenta(user?.role) && (
+          <NavLink
+            to="/"
+            end
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
+                isActive
+                  ? 'bg-white/15 text-white font-medium'
+                  : 'text-white/70 hover:bg-white/10 hover:text-white'
+              )
+            }
+          >
+            <LayoutDashboard size={15} />
+            Distribuidores
+          </NavLink>
+        )}
+
+        {!esSyngenta(user?.role) && (<>
         <NavLink
           to="/crm"
           className={({ isActive }) =>
@@ -68,9 +87,8 @@ export default function Sidebar() {
           <Contact size={15} />
           CRM
         </NavLink>
-
         <NavLink
-          to="/drive"
+          to="/syngenta"
           className={({ isActive }) =>
             cn(
               'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
@@ -80,27 +98,47 @@ export default function Sidebar() {
             )
           }
         >
-          <HardDrive size={15} />
-          Drive
+          <Send size={15} />
+          Vista Syngenta
         </NavLink>
+        </>)}
 
-        <NavLink
-          to="/mails"
-          className={({ isActive }) =>
-            cn(
-              'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
-              isActive
-                ? 'bg-white/15 text-white font-medium'
-                : 'text-white/70 hover:bg-white/10 hover:text-white'
-            )
-          }
-        >
-          <Mail size={15} />
-          Mails
-          {(mailEstado?.pendientes ?? 0) > 0 && (
-            <span className="ml-auto text-[10px] bg-oag-accent text-oag-dark font-bold rounded-full px-1.5">{mailEstado.pendientes}</span>
-          )}
-        </NavLink>
+        {!esSyngenta(user?.role) && (
+          <NavLink
+            to="/drive"
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
+                isActive
+                  ? 'bg-white/15 text-white font-medium'
+                  : 'text-white/70 hover:bg-white/10 hover:text-white'
+              )
+            }
+          >
+            <HardDrive size={15} />
+            Drive
+          </NavLink>
+        )}
+
+        {!esSyngenta(user?.role) && (
+          <NavLink
+            to="/mails"
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
+                isActive
+                  ? 'bg-white/15 text-white font-medium'
+                  : 'text-white/70 hover:bg-white/10 hover:text-white'
+              )
+            }
+          >
+            <Mail size={15} />
+            Mails
+            {(mailEstado?.pendientes ?? 0) > 0 && (
+              <span className="ml-auto text-[10px] bg-oag-accent text-oag-dark font-bold rounded-full px-1.5">{mailEstado.pendientes}</span>
+            )}
+          </NavLink>
+        )}
 
         {esRevisor(user?.role) && (
           <NavLink
@@ -165,6 +203,7 @@ export default function Sidebar() {
               : user?.role === 'TECNICO' ? 'Técnico'
               : user?.role === 'REVISOR' ? 'Revisor'
               : user?.role === 'LECTOR' ? 'Solo lectura'
+              : user?.role === 'SYNGENTA' ? 'Syngenta'
               : 'Auditor'}
           </span>
         </div>

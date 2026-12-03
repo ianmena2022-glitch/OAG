@@ -8,9 +8,20 @@ export default function TopBar() {
 
   const segments = location.pathname.split('/').filter(Boolean)
 
-  const crumbs = [{ label: 'Expedientes', path: '/' }]
+  // Secciones sueltas: solo su nombre; distribuidor/admin cuelgan de "Distribuidores"
+  const SECCIONES: Record<string, string> = {
+    panel: 'Dashboard', syngenta: 'Estado de auditorías (vista Syngenta)', crm: 'CRM', drive: 'Drive', mails: 'Mails', revisiones: 'Revisiones', testing: 'Testing',
+  }
+  if (SECCIONES[segments[0]]) {
+    return (
+      <div className="h-11 bg-white border-b border-oag-border flex items-center px-6 flex-shrink-0">
+        <span className="text-xs text-oag-text font-medium">{SECCIONES[segments[0]]}</span>
+      </div>
+    )
+  }
+  const crumbs = [{ label: 'Distribuidores', path: '/' }]
   if (segments[0] === 'expediente' && segments[1]) {
-    crumbs.push({ label: `Expediente #${segments[1]}`, path: '' })
+    crumbs.push({ label: `Distribuidor #${segments[1]}`, path: '' })
   }
   if (segments[0] === 'admin') {
     crumbs.push({ label: 'Administración', path: '' })

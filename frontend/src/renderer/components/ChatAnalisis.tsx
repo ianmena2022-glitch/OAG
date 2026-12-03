@@ -103,7 +103,7 @@ export default function ChatAnalisis({ expId, cita, onQuitarCita }: Props) {
         </button>
         {mensajes.length > 0 && (
           <button type="button" className="p-1 rounded hover:bg-red-50 text-oag-muted hover:text-red-700" title="Borrar la conversación"
-            onClick={() => { if (window.confirm('¿Borrar toda la conversación de este expediente?')) borrar.mutate() }}>
+            onClick={() => { if (window.confirm('¿Borrar toda la conversación de este distribuidor?')) borrar.mutate() }}>
             <Trash2 size={13} />
           </button>
         )}

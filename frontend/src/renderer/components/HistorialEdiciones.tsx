@@ -98,7 +98,7 @@ export default function HistorialEdiciones({ expId, cerrar }: { expId: number; c
         </div>
         <div className="overflow-y-auto flex-1">
           {isLoading ? <Loader className="animate-spin text-oag-muted m-6" /> : !data.length ? (
-            <p className="text-sm text-oag-muted text-center py-12">Todavía no se editó ninguna tabla de este expediente.</p>
+            <p className="text-sm text-oag-muted text-center py-12">Todavía no se editó ninguna tabla de este distribuidor.</p>
           ) : (
             <table className="w-full text-xs">
               <thead className="bg-oag-zebra text-oag-muted text-left sticky top-0">

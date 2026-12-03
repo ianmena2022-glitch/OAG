@@ -10,7 +10,7 @@ const TEXTO: Record<string, { label: string; icon: any; clase: string }> = {
   devolver: { label: 'Devolver al auditor', icon: Undo2, clase: 'btn-secondary' },
   aprobar: { label: 'Aprobar revisión', icon: CheckCircle, clase: 'btn-primary' },
   pedir_cierre: { label: 'Pedir reunión de cierre al DS', icon: Send, clase: 'btn-primary' },
-  enviar_informe_ds: { label: 'Enviar informe al DS', icon: Send, clase: 'btn-primary' },
+  enviar_informe_ds: { label: 'Enviar informe y certificación al DS', icon: Send, clase: 'btn-primary' },
   enviar_informe_syn: { label: 'Enviar informe final a SYN', icon: Send, clase: 'btn-primary' },
 }
 
@@ -26,8 +26,13 @@ export default function FlujoAcciones({ expId, solo, className }: { expId: numbe
   return (
     <div className={cn('space-y-1.5', className)}>
       {lista.map((a) => {
-        const t = TEXTO[a.accion]
-        if (!t) return null
+        const base = TEXTO[a.accion]
+        if (!base) return null
+        const t = a.accion === 'aprobar'
+          ? { ...base, label: a.primera_revision ? 'Aprobar 1ª etapa y enviar apertura a SYN' : 'Aprobar revisión final' }
+          : a.accion === 'enviar_revision'
+            ? { ...base, label: a.primera_revision ? 'Enviar 1ª etapa a revisión' : 'Enviar a revisión final' }
+            : base
         const Icon = t.icon
         if (a.bloqueada) {
           return (
@@ -39,7 +44,7 @@ export default function FlujoAcciones({ expId, solo, className }: { expId: numbe
         return (
           <button key={a.accion} onClick={() => setAbierta(a.accion)}
             className={cn(t.clase, '!text-xs w-full flex items-center justify-center gap-1.5')}
-            title={`Pasa el expediente a "${a.destino_nombre}"${a.manda_mail ? ' y envía el mail' : ''}`}>
+            title={`Pasa el distribuidor a "${a.destino_nombre}"${a.manda_mail ? ' y envía el mail' : ''}`}>
             <Icon size={12} /> {t.label}
           </button>
         )
@@ -85,7 +90,7 @@ function Confirmar({ expId, accion, cerrar }: { expId: number; accion: string; c
         {error && <p className="text-xs text-red-700">{(error as any).response?.data?.detail || 'No se puede hacer esta acción ahora'}</p>}
         {pv && (
           <>
-            <p className="text-xs text-oag-muted">El expediente va a pasar a <b className="text-oag-text">{pv.destino_nombre}</b>.</p>
+            <p className="text-xs text-oag-muted">El distribuidor va a pasar a <b className="text-oag-text">{pv.destino_nombre}</b>.</p>
             {accion === 'devolver' && (
               <div>
                 <label className="label">Observaciones para el auditor (obligatorio)</label>

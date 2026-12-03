@@ -253,7 +253,7 @@ export default function RevisionPanel({ expedienteId, paso, onApplied }: Props) 
                   {fix && (
                     <div>
                       <h3 className="text-xs font-semibold text-oag-text mb-1">
-                        Fix inmediato para este expediente
+                        Fix inmediato para este distribuidor
                       </h3>
                       <div className="text-xs bg-purple-50/40 border border-purple-200 rounded p-3">
                         <p className="mb-2">

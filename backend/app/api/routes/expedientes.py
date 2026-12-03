@@ -61,7 +61,7 @@ def crear_expediente(
     current_user: User = Depends(get_current_user),
 ):
     if current_user.role.value not in ("AUDITOR", "ADMIN"):
-        raise HTTPException(403, "Los expedientes los crean los auditores")
+        raise HTTPException(403, "Los distribuidores los crean los auditores")
     exp = Expediente(
         nombre_distribuidor=data.nombre_distribuidor,
         cuit_distribuidor=data.cuit_distribuidor,
@@ -77,7 +77,7 @@ def crear_expediente(
     # expediente pasa solo a la etapa 2
     try:
         from ...services.mail_service import borrador_por_etapa
-        borrador_por_etapa(db, exp, current_user.id, etapa="CONTACTO_INICIAL")
+        borrador_por_etapa(db, exp, current_user.id, etapa="CONTACTADO")
     except Exception as e:
         print(f"[mail] borrador de contacto inicial: {e}")
     db.commit()
@@ -126,7 +126,7 @@ def eliminar_expediente(
 ):
     exp = _get_exp(exp_id, db, current_user)
     if not _es_owner_o_admin(exp, current_user):
-        raise HTTPException(status_code=403, detail="Solo el dueño del expediente puede eliminarlo")
+        raise HTTPException(status_code=403, detail="Solo el dueño del distribuidor puede eliminarlo")
     # Eliminar archivos físicos
     upload_dir = os.path.join(settings.UPLOAD_DIR, str(exp_id))
     if os.path.exists(upload_dir):
@@ -242,7 +242,7 @@ def _get_exp(exp_id: int, db: Session, user: User) -> Expediente:
 def _get_exp_acceso(exp_id: int, db: Session, user: User) -> Expediente:
     exp = db.query(Expediente).filter(Expediente.id == exp_id).first()
     if not exp:
-        raise HTTPException(status_code=404, detail="Expediente no encontrado")
+        raise HTTPException(status_code=404, detail="Distribuidor no encontrado")
     if exp.user_id == user.id:
         return exp
     if ve_todos(user):
@@ -254,7 +254,7 @@ def _get_exp_acceso(exp_id: int, db: Session, user: User) -> Expediente:
     ).first()
     if es_colab:
         return exp
-    raise HTTPException(status_code=403, detail="Sin acceso a este expediente")
+    raise HTTPException(status_code=403, detail="Sin acceso a este distribuidor")
 
 
 def _es_owner_o_admin(exp: Expediente, user: User) -> bool:
@@ -322,7 +322,7 @@ def invitar_colaborador(
     if not target.is_active:
         raise HTTPException(status_code=400, detail="El usuario está deshabilitado")
     if target.id == exp.user_id:
-        raise HTTPException(status_code=400, detail="El usuario ya es dueño de este expediente")
+        raise HTTPException(status_code=400, detail="El usuario ya es dueño de este distribuidor")
 
     # Verificar si ya es colaborador
     ya_existe = db.query(expediente_colaboradores).filter(
@@ -330,7 +330,7 @@ def invitar_colaborador(
         expediente_colaboradores.c.user_id == target.id,
     ).first()
     if ya_existe:
-        raise HTTPException(status_code=400, detail=f"{data.email} ya es colaborador de este expediente")
+        raise HTTPException(status_code=400, detail=f"{data.email} ya es colaborador de este distribuidor")
 
     db.execute(
         expediente_colaboradores.insert().values(

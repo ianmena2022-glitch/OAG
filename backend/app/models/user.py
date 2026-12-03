@@ -15,6 +15,8 @@ class UserRole(str, enum.Enum):
     REVISOR = "REVISOR"
     # LECTOR: solo lectura (socio/supervisor): ve CRM, expedientes, informes y mails.
     LECTOR = "LECTOR"
+    # SYNGENTA: el cliente. Solo ve el CRM (estado de cada DS) y el dashboard.
+    SYNGENTA = "SYNGENTA"
 
 
 class User(Base):

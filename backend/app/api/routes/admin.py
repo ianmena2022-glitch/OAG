@@ -1,5 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session
+from typing import List
+from pydantic import BaseModel
 import pandas as pd
 import io
 import os
@@ -175,6 +177,68 @@ def obtener_maestro_syngenta(
         }
         for i in items
     ]
+
+
+# ── Proveedores de la competencia (lista global) ─────────────────────────────
+
+class CompetidoresIn(BaseModel):
+    nombres: List[str]
+
+
+@router.get("/competidores")
+def listar_competidores(db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
+    from ...models.competidor import Competidor
+    return [c.nombre for c in db.query(Competidor).order_by(Competidor.nombre).all()]
+
+
+@router.put("/competidores")
+def guardar_competidores(data: CompetidoresIn, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    """Reemplaza la lista completa. Los resultados del Paso 2 se recalculan al volver a leerlos."""
+    from ...models.competidor import Competidor
+    from ...models.expediente import ResultadoPaso
+    nombres = sorted({n.strip().upper() for n in data.nombres if n and n.strip()})
+    db.query(Competidor).delete()
+    db.add_all([Competidor(nombre=n) for n in nombres])
+    # Forzar que las facturas a revisar se vuelvan a calcular con la lista nueva
+    for r in db.query(ResultadoPaso).filter(ResultadoPaso.paso == 2, ResultadoPaso.subtipo == "totales").all():
+        if isinstance(r.datos, dict) and "facturas_revisar" in r.datos:
+            r.datos = {k: v for k, v in r.datos.items() if k != "facturas_revisar"}
+    db.commit()
+    return {"ok": True, "cantidad": len(nombres)}
+
+
+# ── Stock de terceros (archivo consolidado de Syngenta) ──────────────────────
+
+@router.post("/stock-terceros")
+def cargar_stock(anio: int = Form(...), file: UploadFile = File(...), db: Session = Depends(get_db),
+                 _admin: User = Depends(require_admin)):
+    """Reemplaza el stock de terceros del año con el archivo nuevo."""
+    from ...models.stock import StockTercero
+    from ...services.stock_service import leer_stock
+    with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(file.filename or "")[1] or ".xlsx") as tmp:
+        tmp.write(file.file.read())
+        ruta = tmp.name
+    try:
+        filas = leer_stock(ruta)
+    finally:
+        os.unlink(ruta)
+    if not filas:
+        raise HTTPException(400, "No se encontraron filas con CUIT y EMPRESA en el archivo")
+    db.query(StockTercero).filter(StockTercero.anio == anio).delete()
+    db.add_all([StockTercero(anio=anio, archivo=file.filename, **{k: f[k] for k in (
+        "cuit", "nombre_ds", "empresa", "producto", "principio_activo", "activo", "volumen", "presentacion", "fecha")})
+        for f in filas])
+    db.commit()
+    return {"ok": True, "filas": len(filas), "distribuidores": len({f["cuit"] for f in filas})}
+
+
+@router.get("/stock-terceros")
+def resumen_stock(db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
+    from sqlalchemy import func
+    from ...models.stock import StockTercero
+    rows = db.query(StockTercero.anio, StockTercero.cuit, func.max(StockTercero.nombre_ds), func.count(StockTercero.id),
+                    func.max(StockTercero.archivo)).group_by(StockTercero.anio, StockTercero.cuit).all()
+    return [{"anio": a, "cuit": c, "nombre_ds": n, "filas": k, "archivo": f} for a, c, n, k, f in rows]
 
 
 # ── Tipos de Cambio (maestro global) ─────────────────────────────────────────

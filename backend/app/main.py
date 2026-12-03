@@ -4,8 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .core.config import settings
 from .core.database import engine, Base
-from .models import user, expediente, crm, drive, edicion, mail  # noqa: F401 — importar para crear tablas
-from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes
+from .models import user, expediente, crm, drive, edicion, mail, competidor, stock, portal  # noqa: F401 — importar para crear tablas
+from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes, dashboard as dashboard_routes, portal as portal_routes
 
 # Crear tablas
 Base.metadata.create_all(bind=engine)
@@ -24,7 +24,7 @@ def _ensure_enum_values():
         return
     # Map: enum name in DB -> valores del Python enum
     enums = {
-        "userrole": ["ADMIN", "AUDITOR", "TECNICO", "REVISOR", "LECTOR"],
+        "userrole": ["ADMIN", "AUDITOR", "TECNICO", "REVISOR", "LECTOR", "SYNGENTA"],
         "estadoexpediente": ["BORRADOR", "EN_PROCESO", "COMPLETADO"],
     }
     for enum_name, values in enums.items():
@@ -53,6 +53,8 @@ def _ensure_columnas_crm():
         ("distribuidor_id", "INTEGER REFERENCES distribuidores(id)" if pg else "INTEGER"),
         ("etapa", "VARCHAR(40)"),  # sin DEFAULT: los viejos quedan NULL y se calculan por pasos
         ("etapa_desde", "TIMESTAMP"),
+        ("revision1_aprobada", "BOOLEAN DEFAULT FALSE" if pg else "BOOLEAN DEFAULT 0"),
+        ("observaciones", "TEXT"),
     ]
     cols = [("expedientes", c, t) for c, t in cols] + [
         ("archivos", "config_lectura", "JSON" if pg else "TEXT"),
@@ -111,6 +113,16 @@ app.include_router(crm_routes.router, prefix="/api")
 app.include_router(drive_routes.router, prefix="/api")
 app.include_router(tablas_routes.router, prefix="/api")
 app.include_router(mail_routes.router, prefix="/api")
+app.include_router(dashboard_routes.router, prefix="/api")
+app.include_router(portal_routes.router, prefix="/api")
+
+
+@app.get("/syngenta", include_in_schema=False)
+def portal_syngenta():
+    """Dashboard de Syngenta en el navegador: entra con su usuario y contraseña (rol SYNGENTA)."""
+    from fastapi.responses import FileResponse
+    return FileResponse(os.path.join(os.path.dirname(__file__), "static", "portal_syngenta.html"),
+                        media_type="text/html", headers={"X-Robots-Tag": "noindex"})
 
 
 @app.get("/logo.png", include_in_schema=False)

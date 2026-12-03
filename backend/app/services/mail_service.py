@@ -230,7 +230,7 @@ def enviar(db: Session, msg: EmailMensaje, archivos: list[tuple[str, bytes]] = (
             from .crm_service import avanzar_a
             exp = db.get(Expediente, msg.expediente_id)
             if exp:
-                avanzar_a(db, exp, "CONTACTO_INICIAL", "Automático: se envió el primer mail al DS",
+                avanzar_a(db, exp, "CONTACTADO", "Automático: se envió el primer mail al DS",
                           msg.user_id, armar_borrador=False)
         except Exception as e:
             print(f"[crm] contacto inicial: {e}")
@@ -394,7 +394,7 @@ actual del expediente. Respondé SOLO un JSON con:
  "motivo_etapa": "por qué esa etapa, o ''"
 }
 Etapa sugerida: solo si el mail da evidencia clara de que el expediente avanzó (ej. confirmó la
-fecha de la reunión de bajada → BAJADA_AGENDADA; mandó la firma/aprobación → DS_APROBO). Nunca
+fecha de la reunión de bajada → BAJADA_PROGRAMADA). Nunca
 sugieras retroceder. No inventes fechas ni datos que no estén en el mail."""
 
 

@@ -5,23 +5,20 @@ import { pasosAPI } from '../lib/api'
 import { useNotificationStore } from '../store'
 import { cn, downloadBlob } from '../lib/utils'
 
-// Orden de las etapas del CRM hasta la aprobación de la primera revisión (backend: models/crm.ETAPAS)
-const ANTES_DE_APROBAR = ['CREACION', 'CONTACTO_INICIAL', 'BAJADA_AGENDADA', 'BAJADA_REALIZADA', 'EJECUCION_P1', 'REVISION_P1']
-
 /** Los pasos 3-5 no se ejecutan hasta que el revisor aprueba la primera etapa (Pasos 1 y 2). */
-export const bloqueadoPorRevision = (etapa?: string | null) => !etapa || ANTES_DE_APROBAR.includes(etapa)
+export const bloqueadoPorRevision = (exp: { revision1_aprobada?: boolean }) => !exp?.revision1_aprobada
 
-export function AvisoRevision({ etapa }: { etapa?: string | null }) {
-  if (!bloqueadoPorRevision(etapa)) return null
-  const enRevision = etapa === 'REVISION_P1'
+export function AvisoRevision({ expediente }: { expediente: { revision1_aprobada?: boolean; etapa?: string } }) {
+  if (!bloqueadoPorRevision(expediente)) return null
+  const enRevision = expediente.etapa === 'EN_SUPERVISION'
   return (
     <div className="card p-3 border-amber-300 bg-amber-50 flex items-start gap-2">
       <Lock size={14} className="text-amber-700 flex-shrink-0 mt-0.5" />
       <p className="text-xs text-amber-900">
         {enRevision
-          ? <>La primera etapa (Pasos 1 y 2) <b>está en revisión</b>. Cuando el revisor la apruebe vas a poder seguir con este paso.</>
+          ? <>La primera etapa (Pasos 1 y 2) <b>está en supervisión</b>. Cuando el revisor la apruebe vas a poder seguir con este paso.</>
           : <>Para seguir, la primera etapa (Pasos 1 y 2) tiene que estar <b>revisada y aprobada</b>. Mandala a revisión con el botón
-            "Enviar a revisión" del panel del expediente.</>}
+            "Enviar a revisión" del panel del distribuidor.</>}
       </p>
     </div>
   )

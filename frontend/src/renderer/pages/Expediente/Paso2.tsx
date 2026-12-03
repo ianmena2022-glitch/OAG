@@ -5,7 +5,7 @@ import { useNotificationStore } from '../../store'
 import { formatUSD, formatPercent } from '../../lib/utils'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
-import { Play, Loader, Info, AlertTriangle } from 'lucide-react'
+import { Play, Loader, Info, AlertTriangle, CheckCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback from '../../components/PasoFeedback'
 
@@ -17,7 +17,7 @@ const MESES_FULL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Juli
 export default function Paso2({ expediente }: Props) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
-  const [tab, setTab] = useState<'ranking_c' | 'ranking_p' | 'muestreo' | 'clasificacion' | 'apertura' | 'excluidos'>('ranking_c')
+  const [tab, setTab] = useState<'ranking_c' | 'ranking_p' | 'muestreo' | 'clasificacion' | 'apertura' | 'excluidos' | 'facturas'>('ranking_c')
   const [uploading, setUploading] = useState<Record<string, boolean>>({})
   // ran: true después de ejecutar por primera vez en esta sesión,
   // para que el query se dispare aunque pasos_completados aún no esté actualizado
@@ -84,6 +84,28 @@ export default function Paso2({ expediente }: Props) {
     },
   ]
 
+  const colsStock: Column<any>[] = [
+    { key: 'empresa', label: 'Empresa', width: '140px' },
+    { key: 'producto', label: 'Producto', width: '220px' },
+    { key: 'principio_activo', label: 'Principio activo', width: '180px' },
+    { key: 'activo', label: 'Activo', width: '140px' },
+    { key: 'volumen', label: 'Volumen', type: 'number', align: 'right', width: '100px' },
+    { key: 'presentacion', label: 'Presentación', width: '110px' },
+    { key: 'fecha', label: 'Fecha', width: '100px' },
+  ]
+
+  const colsFacturas: Column<any>[] = [
+    { key: 'fecha', label: 'Fecha', width: '95px' },
+    { key: 'tipo', label: 'Tipo', width: '60px' },
+    { key: 'numero', label: 'Comprobante', width: '140px' },
+    { key: 'cliente', label: 'Cliente', width: '200px' },
+    { key: 'renglones', label: 'Renglones que lo marcaron', render: (v) => <span className="text-xs">{v}</span> },
+    { key: 'motivo', label: 'Motivo', width: '200px',
+      render: (v, row: any) => <span className={cn('text-xs', row.competidor ? 'text-red-700 font-medium' : 'text-oag-text')} title={row.nota || undefined}>
+        {v}{row.nota ? <span className="block text-[10px] text-oag-muted">{row.nota}</span> : null}</span> },
+    { key: 'monto_usd', label: 'Monto USD', type: 'usd', align: 'right', width: '120px' },
+  ]
+
   const colsApertura: Column<any>[] = [
     { key: 'articulo', label: 'Producto', width: '220px' },
     { key: 'syngenta', label: 'Syngenta', width: '80px', align: 'center',
@@ -93,7 +115,11 @@ export default function Paso2({ expediente }: Props) {
   ]
 
   const colsClasificacion: Column<any>[] = [
-    { key: 'articulo', label: 'Producto' },
+    { key: 'articulo', label: 'Producto facturado' },
+    { key: 'producto_maestro', label: 'Producto según maestro Syngenta',
+      render: (v, row: any) => v ? <span>{v}</span> : <span className={cn('text-xs', row.syngenta === 'SI' ? 'text-amber-700' : 'text-oag-muted')}>— sin match</span> },
+    { key: 'criterio_match', label: 'Criterio del match', width: '150px',
+      render: (v) => <span className={cn('text-xs', String(v).startsWith('solo IA') ? 'text-amber-700' : 'text-oag-muted')}>{v}</span> },
     {
       key: 'agroquimico', label: 'Agroquímico', width: '100px', align: 'center',
       render: (v) => v === 'SI' ? <span className="badge-ok">SÍ</span> :
@@ -189,6 +215,19 @@ export default function Paso2({ expediente }: Props) {
             ))}
           </div>
 
+          {resultado.control_paso1 && (
+            <div className={cn('card p-3 flex items-center gap-2 text-xs',
+              resultado.control_paso1.ok ? 'border-green-200 bg-green-50/50 text-green-900' : 'border-red-200 bg-red-50/60 text-red-900')}>
+              {resultado.control_paso1.ok ? <CheckCircle size={14} className="text-green-700" /> : <AlertTriangle size={14} className="text-red-600" />}
+              <span>
+                <b>{resultado.control_paso1.ok ? 'Misma bajada que el Paso 1' : 'La bajada no coincide con la del Paso 1'}:</b>{' '}
+                productos {formatUSD(resultado.totales?.total_facturado_usd)} + no productos {formatUSD(resultado.totales?.excluido_no_producto_usd)}
+                {' '}= {formatUSD(resultado.control_paso1.total_paso2_usd)} · gestión del Paso 1: {formatUSD(resultado.control_paso1.total_paso1_usd)}
+                {!resultado.control_paso1.ok && <> · diferencia {formatUSD(resultado.control_paso1.diferencia_usd)}. Volvé a correr el Paso 2 con el Paso 1 actual.</>}
+              </span>
+            </div>
+          )}
+
           {(resultado.totales?.alerta_exclusividad?.renglones ?? 0) > 0 && (
             <div className="card p-3 border-red-200 bg-red-50/60 flex items-start gap-2">
               <AlertTriangle size={15} className="text-red-600 flex-shrink-0 mt-0.5" />
@@ -203,7 +242,7 @@ export default function Paso2({ expediente }: Props) {
                 )}
               </p>
               <button className="text-xs text-red-700 font-medium hover:underline whitespace-nowrap"
-                onClick={() => setTab('excluidos')}>Ver en No productos</button>
+                onClick={() => setTab('facturas')}>Ver las facturas</button>
             </div>
           )}
 
@@ -219,6 +258,7 @@ export default function Paso2({ expediente }: Props) {
                 { key: 'clasificacion', label: 'Clasificación IA' },
                 { key: 'apertura', label: 'Tabla de Apertura' },
                 { key: 'excluidos', label: `No productos (${resultado.totales?.excluidos_no_producto?.length ?? 0})` },
+                { key: 'facturas', label: `Facturas a revisar (${resultado.totales?.facturas_revisar?.length ?? 0})` },
               ].map((t) => (
                 <button
                   key={t.key}
@@ -231,7 +271,7 @@ export default function Paso2({ expediente }: Props) {
                   )}
                 >
                   {t.label}
-                  {t.key === 'excluidos' && (resultado.totales?.alerta_exclusividad?.renglones ?? 0) > 0 && (
+                  {(t.key === 'excluidos' || t.key === 'facturas') && (resultado.totales?.alerta_exclusividad?.renglones ?? 0) > 0 && (
                     <span className="inline-block w-2 h-2 rounded-full bg-red-500 ml-1.5 align-middle"
                       title="Hay bonificaciones / comisiones: posible venta de otras marcas" />
                   )}
@@ -266,14 +306,62 @@ export default function Paso2({ expediente }: Props) {
                     rowClassName={(row: any) => (row.alerta_exclusividad ? '!bg-red-50' : '')} editable={{ expId: expediente.id, tabla: 'p2_excluidos', ds: expediente.nombre_distribuidor }} searchable searchKeys={['articulo']} maxHeight="340px" />
                 </>
               )}
-              {tab === 'clasificacion' && (
-                <DataTable columns={colsClasificacion} data={resultado.clasificacion || []} editable={{ expId: expediente.id, tabla: 'p2_clasificacion', ds: expediente.nombre_distribuidor }} searchable searchKeys={['articulo']} maxHeight="340px" />
+              {tab === 'facturas' && (
+                <>
+                  <p className="text-xs text-oag-muted mb-3">
+                    Comprobantes con renglones de bonificaciones, comisiones o similares, y comprobantes a proveedores de la competencia
+                    (lista en Administración → Competencia). Syngenta tiene exclusividad con el DS: revisá de qué marca son.
+                    Arriba, los que cruzan las dos señales.
+                  </p>
+                  <DataTable columns={colsFacturas} data={resultado.totales?.facturas_revisar || []} searchable
+                    searchKeys={['numero', 'cliente', 'renglones', 'motivo']} maxHeight="400px"
+                    rowClassName={(row: any) => (row.competidor ? '!bg-red-50' : '')} />
+                </>
               )}
-              {tab === 'apertura' && (
+              {tab === 'clasificacion' && (
+                <>
+                {resultado.sin_match_maestro && (
+                  <div className={cn('mb-2 flex items-center gap-2 text-xs rounded px-3 py-2 border',
+                    resultado.sin_match_maestro.syngenta_solo_ia ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-green-200 bg-green-50/50 text-green-900')}>
+                    {resultado.sin_match_maestro.syngenta_solo_ia ? <AlertTriangle size={13} className="text-amber-600" /> : <CheckCircle size={13} className="text-green-700" />}
+                    <span>
+                      {resultado.sin_match_maestro.syngenta_solo_ia
+                        ? <><b>{resultado.sin_match_maestro.syngenta_solo_ia} producto(s) Syngenta sin match en el maestro</b> (los marcó solo la IA): revisalos.</>
+                        : <b>Todos los productos Syngenta matchean con el maestro.</b>}
+                      {' '}{resultado.sin_match_maestro.sin_match} producto(s) sin match en total (filtrá la columna "Producto según maestro" por vacías para verlos).
+                      La columna del maestro se puede corregir en pantalla completa.
+                    </span>
+                  </div>
+                )}
+                <DataTable columns={colsClasificacion} data={resultado.clasificacion || []} editable={{ expId: expediente.id, tabla: 'p2_clasificacion', ds: expediente.nombre_distribuidor }} searchable searchKeys={['articulo', 'producto_maestro']} maxHeight="340px" />
+                </>
+              )}
+              {tab === 'apertura' && (() => {
+                const totalApertura = (resultado.tabla_apertura || []).reduce((a: number, r: any) => a + (Number(r.Total) || 0), 0)
+                const totalAgro = Number(resultado.totales?.total_agro_usd) || 0
+                const ok = Math.abs(totalApertura - totalAgro) <= 1
+                return (
+                <>
+                <div className={cn('mb-2 flex items-center gap-2 text-xs rounded px-3 py-2 border',
+                  ok ? 'border-green-200 bg-green-50/50 text-green-900' : 'border-red-200 bg-red-50/60 text-red-900')}>
+                  {ok ? <CheckCircle size={13} className="text-green-700" /> : <AlertTriangle size={13} className="text-red-600" />}
+                  <span><b>Total de la tabla de apertura: {formatUSD(totalApertura)}</b> · Total agroquímicos: {formatUSD(totalAgro)}
+                    {ok ? ' · coinciden' : ` · no coinciden (diferencia ${formatUSD(totalApertura - totalAgro)})`}</span>
+                </div>
                 <DataTable columns={colsApertura} data={resultado.tabla_apertura || []} searchable searchKeys={['articulo']} maxHeight="340px"
                   rowClassName={(row: any) => (row.syngenta === 'SI' ? 'bg-blue-50/60' : '')}
                   editable={{ expId: expediente.id, tabla: 'p2_tabla_apertura', ds: expediente.nombre_distribuidor }} />
-              )}
+                <div className="mt-5">
+                  <p className="text-xs font-semibold text-oag-text mb-1">Stock de productos de la competencia (informado por Syngenta)</p>
+                  {(resultado.stock_competencia || []).length ? (
+                    <DataTable columns={colsStock} data={resultado.stock_competencia} searchable searchKeys={['empresa', 'producto', 'activo']} maxHeight="300px" />
+                  ) : (
+                    <p className="text-xs text-oag-muted">No aplica: este distribuidor no figura en el archivo de stock de terceros de {expediente.anio_analisis} (Administración → Stock de terceros).</p>
+                  )}
+                </div>
+                </>
+                )
+              })()}
             </div>
           </div>
         </>

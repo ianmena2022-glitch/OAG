@@ -7,11 +7,10 @@ import FlujoAcciones from '../../components/FlujoAcciones'
 import { BotonVistaPrevia } from '../../components/VistaPreviaInforme'
 import { cn } from '../../lib/utils'
 
-const QUE: Record<string, string> = {
-  REVISION_P1: 'Revisar primera etapa (Pasos 1 y 2) y enviar la tabla de apertura a SYN',
-  ENVIADO_REVISION: 'Revisión final antes del informe',
-  DS_APROBO: 'El DS aprobó: enviar el informe final a SYN',
-}
+const que = (e: any) =>
+  e.etapa === 'PENDIENTE_VALIDACION' ? 'El DS tiene que validar el informe: cuando lo valide, enviá el informe final a SYN'
+    : e.revision1_aprobada ? 'Revisión final antes del informe (Pasos 3 y 4)'
+      : 'Revisar primera etapa (Pasos 1 y 2): al aprobarla se envía la tabla de apertura a SYN'
 
 /** Bandeja del revisor: lo que espera revisión o el envío final a SYN. */
 export default function RevisionesPage() {
@@ -31,7 +30,7 @@ export default function RevisionesPage() {
             <div key={e.id} className="card p-4 flex items-center gap-4">
               <div className="flex-1 min-w-0">
                 <div className="font-medium text-sm">{e.nombre_distribuidor} <span className="text-oag-muted font-normal">{e.anio_analisis}</span></div>
-                <div className="text-xs text-oag-muted">{QUE[e.etapa] || e.etapa} · auditor: {e.auditor ?? '—'}</div>
+                <div className="text-xs text-oag-muted">{que(e)} · auditor: {e.auditor ?? '—'}</div>
                 {e.dias_en_etapa != null && (
                   <div className={cn('text-xs flex items-center gap-1 mt-0.5', e.dias_en_etapa > 3 ? 'text-red-600' : 'text-oag-muted')}>
                     <Clock size={11} /> esperando hace {e.dias_en_etapa} día(s)

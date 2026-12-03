@@ -168,6 +168,22 @@ def generar_excel(db: Session, exp, tabla: str, cols: Optional[list] = None) -> 
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
 
+    if tabla == "p2_tabla_apertura":
+        from .pasos import stock_del_ds
+        stock = stock_del_ds(db, exp.id)
+        if stock:
+            ws2 = wb.create_sheet("Stock competencia")
+            cab = ["Empresa", "Producto", "Principio activo", "Activo", "Volumen", "Presentación", "Fecha"]
+            for j, c in enumerate(cab, 1):
+                cell = ws2.cell(row=1, column=j, value=c)
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = head_fill
+            for i, f in enumerate(stock, 2):
+                for j, k in enumerate(["empresa", "producto", "principio_activo", "activo", "volumen", "presentacion", "fecha"], 1):
+                    ws2.cell(row=i, column=j, value=f.get(k))
+            for j in range(1, 8):
+                ws2.column_dimensions[get_column_letter(j)].width = 22
+            ws2.freeze_panes = "A2"
     buf = io.BytesIO()
     wb.save(buf)
     return f"{conf['titulo']} - {exp.nombre_distribuidor} {exp.anio_analisis}.xlsx", buf.getvalue()

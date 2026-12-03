@@ -23,6 +23,41 @@ def compilar_marcas(marcas: Iterable[str]) -> Optional[re.Pattern]:
     return re.compile(rf"(?<![A-Z0-9])(?:{alternativas})S?(?![A-Z0-9])")
 
 
+def match_maestro(productos: Iterable[str], maestro: Iterable[str]) -> dict:
+    """{producto facturado: {"producto_maestro", "criterio"}} para los que matchean.
+
+    Mismo criterio que la clasificación (palabra completa): primero el nombre
+    completo del maestro; si no, la marca (primera palabra) y, entre los
+    productos del maestro de esa marca, el que más palabras comparte."""
+    nombres = sorted({str(m).strip().upper() for m in maestro if m and str(m).strip()}, key=len, reverse=True)
+    GENERICAS = {"PRODUCTO", "ARTICULO", "ITEM", "DESC", "VARIOS", "OTROS"}
+    por_marca: dict[str, list] = {}
+    for n in nombres:
+        p = n.split()[0]
+        if len(p) > 2 and p.isalpha() and p not in GENERICAS:
+            por_marca.setdefault(p, []).append(n)
+    pat_nombres = compilar_marcas(nombres)
+    pat_marcas = compilar_marcas(por_marca.keys())
+    out = {}
+    for prod in productos:
+        if not prod:
+            continue
+        t = str(prod).upper()
+        m = pat_nombres.search(t) if pat_nombres else None
+        if m:
+            nombre = m.group(0).rstrip("S") if m.group(0).rstrip("S") in nombres else m.group(0)
+            out[prod] = {"producto_maestro": nombre, "criterio": "nombre completo"}
+            continue
+        m = pat_marcas.search(t) if pat_marcas else None
+        if m:
+            marca = m.group(0) if m.group(0) in por_marca else m.group(0)[:-1]
+            candidatos = por_marca.get(marca, [])
+            palabras = set(re.findall(r"[A-Z0-9]+", t))
+            mejor = max(candidatos, key=lambda n: len(palabras & set(n.split()))) if candidatos else marca
+            out[prod] = {"producto_maestro": mejor, "criterio": f"marca {marca}"}
+    return out
+
+
 def contiene_marca(texto, patron: Optional[re.Pattern]) -> bool:
     if patron is None or texto is None:
         return False

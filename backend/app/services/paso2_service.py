@@ -195,7 +195,13 @@ def ejecutar_paso2(
         e["nota_alerta"] = nota_concepto_comercial(e.get("articulo"))
     comerciales = [e for e in excluidos_todos if e["alerta_exclusividad"]]
 
+    facturas_revisar = []
+    if db is not None:
+        from ..models.competidor import Competidor
+        facturas_revisar = facturas_a_revisar(df_completo, [c.nombre for c in db.query(Competidor).all()])
+
     totales = {
+        "facturas_revisar": facturas_revisar,
         "total_facturado_usd": round(df["monto_usd"].sum(), 2),
         # Intereses, diferencias de cambio, servicios, etc. (no son productos).
         # Paso 2 + esto = total de gestión del Paso 1.
@@ -228,6 +234,54 @@ def ejecutar_paso2(
         # Guardas determinísticas (no dependen de IA) para mostrar como alertas
         "guardas": _guardas_paso2(df, totales) + _guarda_sin_clasificar(reporte_clasificacion),
     }
+
+
+def facturas_a_revisar(df: pd.DataFrame, competidores: list) -> list:
+    """Comprobantes a revisar por la exclusividad con Syngenta:
+      - los que tienen renglones de bonificaciones/comisiones o similares,
+      - los facturados a un proveedor de la competencia (o que lo mencionan).
+    Una fila por comprobante, con los renglones que lo marcaron."""
+    from .paso1_service import es_concepto_comercial, nota_concepto_comercial
+    from .marcas import compilar_marcas
+    if df is None or df.empty:
+        return []
+    pat = compilar_marcas([c for c in competidores if c and len(str(c).strip()) > 2])
+
+    def competidor_en(texto):
+        if pat is None or texto is None:
+            return None
+        m = pat.search(str(texto).upper())
+        return m.group(0) if m else None
+
+    col = lambda n: n if n in df.columns else None
+    grupos: dict = {}
+    for _, r in df.iterrows():
+        art = r.get("articulo")
+        comercial = es_concepto_comercial(art)
+        comp = competidor_en(r.get(col("cliente"))) or competidor_en(art)
+        if not comercial and not comp:
+            continue
+        clave = (str(r.get(col("tipo")) or ""), str(r.get(col("numero")) or ""), str(r.get(col("cliente")) or ""))
+        g = grupos.setdefault(clave, {
+            "tipo": clave[0], "numero": clave[1], "cliente": clave[2],
+            "fecha": str(r.get(col("fecha")) or "")[:10], "renglones": [], "monto_usd": 0.0,
+            "bonificacion": False, "competidor": None, "nota": "",
+        })
+        g["renglones"].append(str(art or ""))
+        g["monto_usd"] += float(r.get("monto_usd") or 0)
+        g["bonificacion"] = g["bonificacion"] or comercial
+        g["competidor"] = g["competidor"] or comp
+        if comercial and not g["nota"]:
+            g["nota"] = nota_concepto_comercial(art)
+    out = []
+    for g in grupos.values():
+        motivos = (["bonificación / comisión"] if g["bonificacion"] else []) + \
+                  ([f"competencia: {g['competidor']}"] if g["competidor"] else [])
+        out.append({"tipo": g["tipo"], "numero": g["numero"], "fecha": g["fecha"], "cliente": g["cliente"],
+                    "renglones": " | ".join(sorted(set(g["renglones"])))[:500], "monto_usd": round(g["monto_usd"], 2),
+                    "motivo": " + ".join(motivos), "competidor": g["competidor"] or "", "nota": g["nota"]})
+    # Primero los que cruzan las dos señales, después por monto
+    return sorted(out, key=lambda x: (-(("+" in x["motivo"]) * 1), -abs(x["monto_usd"])))
 
 
 def _productos_syngenta_por_marca(productos_unicos: list, maestro: list,
@@ -357,7 +411,7 @@ def _guardas_paso2(df: pd.DataFrame, totales: dict) -> list:
                 f"Pediste analizar el año {pedido}, pero los archivos tienen datos de "
                 f"{', '.join(map(str, anios)) or 'otro año'}. Se analizaron todos los datos disponibles."
             ),
-            "sugerencia": f"Si el período correcto es {', '.join(map(str, anios)) or 'otro'}, cambiá el año del expediente.",
+            "sugerencia": f"Si el período correcto es {', '.join(map(str, anios)) or 'otro'}, cambiá el año del distribuidor.",
         })
 
     return alertas

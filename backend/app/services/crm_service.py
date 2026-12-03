@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from ..core.database import SessionLocal
 from ..models.expediente import Expediente
 from ..models.crm import (
-    Distribuidor, HistorialEtapa, ETAPA_CODIGOS, ETAPA_INICIAL, normalizar_cuit,
+    Distribuidor, HistorialEtapa, ETAPA_CODIGOS, ETAPA_INICIAL, ETAPAS_VIEJAS, normalizar_cuit,
 )
 
 
@@ -26,16 +26,17 @@ def vincular_expediente(db: Session, exp: Expediente) -> None:
     ds = obtener_o_crear_distribuidor(db, exp.nombre_distribuidor, exp.cuit_distribuidor)
     if ds:
         exp.distribuidor_id = ds.id
+    if exp.etapa in ETAPAS_VIEJAS:      # estados del circuito anterior → los 8 nuevos
+        nueva, r1 = ETAPAS_VIEJAS[exp.etapa]
+        exp.etapa = nueva
+        exp.revision1_aprobada = bool(exp.revision1_aprobada or r1)
     if not exp.etapa or exp.etapa not in ETAPA_CODIGOS:
         exp.etapa = _etapa_segun_pasos(exp)
         exp.etapa_desde = exp.updated_at or exp.created_at or datetime.utcnow()
 
 
 def _etapa_segun_pasos(exp: Expediente) -> str:
-    p = exp.pasos_completados or []
-    if any(x > 2 for x in p):
-        return "EJECUCION_RESTO"
-    return "EJECUCION_P1" if p else ETAPA_INICIAL
+    return "EN_PROCESO" if exp.pasos_completados else ETAPA_INICIAL
 
 
 def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None, nota: str | None = None,
@@ -72,9 +73,8 @@ def avanzar_a(db: Session, exp: Expediente, etapa: str, nota: str, user_id: int 
     return False
 
 
-# Al EJECUTAR un paso (no al terminarlo): pasos 1-2 → etapa 5, pasos 3-5 → etapa 8
-ETAPA_AL_EJECUTAR = {1: "EJECUCION_P1", 2: "EJECUCION_P1", 3: "EJECUCION_RESTO",
-                     4: "EJECUCION_RESTO", 5: "EJECUCION_RESTO"}
+# Al EJECUTAR cualquier paso: "En proceso"
+ETAPA_AL_EJECUTAR = {p: "EN_PROCESO" for p in (1, 2, 3, 4, 5)}
 
 
 def avance_al_ejecutar(db: Session, exp: Expediente, paso: int, user_id: int | None) -> None:
@@ -104,6 +104,11 @@ def sincronizar_distribuidores() -> None:
         ).all()
         for exp in pendientes:
             vincular_expediente(db, exp)
+        # Plantillas de mail atadas a etapas del circuito anterior
+        from ..models.mail import PlantillaMail
+        from ..models.crm import PLANTILLAS_VIEJAS
+        for pl in db.query(PlantillaMail).filter(PlantillaMail.etapa.in_(list(PLANTILLAS_VIEJAS) + list(ETAPAS_VIEJAS))).all():
+            pl.etapa = PLANTILLAS_VIEJAS.get(pl.etapa) or ETAPAS_VIEJAS[pl.etapa][0]
         db.commit()
         if pendientes:
             print(f"[crm] {len(pendientes)} expedientes vinculados a distribuidores")

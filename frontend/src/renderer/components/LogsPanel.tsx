@@ -132,7 +132,7 @@ export default function LogsPanel({ expedienteId }: { expedienteId: number }) {
 
       {!isLoading && logs.length === 0 && (
         <p className="text-xs text-oag-muted text-center py-8">
-          No hay eventos registrados para este expediente todavía.
+          No hay eventos registrados para este distribuidor todavía.
         </p>
       )}
 

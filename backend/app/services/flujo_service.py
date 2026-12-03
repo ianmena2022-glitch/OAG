@@ -1,15 +1,21 @@
-"""Botones del flujo del expediente que mueven la etapa del CRM (y mandan su mail).
+"""Botones del flujo del expediente que mueven el estado del CRM (y mandan su mail).
 
-| acción              | quién    | desde → hasta                                  | mail                       |
-|---------------------|----------|------------------------------------------------|----------------------------|
-| enviar_revision     | auditor  | 5 → 6 (primera etapa) / 8 → 9 (antes del final) | —                          |
-| devolver            | revisor  | 6 → 5 / 9 → 8 (con observaciones)              | —                          |
-| aprobar             | revisor  | 6 → 7 (manda apertura a SYN) / 9 → 10          | apertura a SYN (solo 6→7)  |
-| pedir_cierre        | revisor  | 10 → 11                                        | pedido de reunión al DS    |
-| enviar_informe_ds   | revisor  | 10-13 → 14 (Paso 5 completo)                   | informe final al DS        |
-| enviar_informe_syn  | revisor  | 15 → 16                                        | informe final a SYN        |
+Estados: 1 contactado · 2 bajada programada · 3 bajada pendiente · 4 en proceso ·
+5 en supervisión · 6 pendiente reunión de cierre · 7 pendiente de validación ·
+8 reportado. La primera revisión aprobada (Pasos 1-2) se guarda en
+Expediente.revision1_aprobada: habilita los Pasos 3-5.
 
-El texto de cada mail sale de la plantilla de la etapa destino (Mails → Plantillas);
+| acción              | quién    | estado                                   | mail                      |
+|---------------------|----------|------------------------------------------|---------------------------|
+| enviar_revision     | auditor  | en proceso → en supervisión              | —                         |
+| devolver            | revisor  | en supervisión → en proceso              | —                         |
+| aprobar (1ª, P1-2)  | revisor  | en supervisión → en proceso (+ habilita) | tabla de apertura a SYN   |
+| aprobar (final)     | revisor  | en supervisión → pendiente cierre        | —                         |
+| pedir_cierre        | revisor  | pendiente cierre (se queda)              | pedido de reunión al DS   |
+| enviar_informe_ds   | revisor  | pendiente cierre → pendiente validación  | informe y certificación   |
+| enviar_informe_syn  | revisor  | pendiente validación → reportado         | informe final a SYN       |
+
+El texto de cada mail sale de su plantilla (Mails → Plantillas, "botón: …");
 si no hay, se usa un texto base. Antes de enviar, el usuario ve el mail y puede
 editarlo: confirmar es la aprobación.
 """
@@ -28,18 +34,18 @@ from .crm_service import cambiar_etapa
 ETAPA_NOMBRE = dict(ETAPAS)
 
 TEXTO_BASE = {
-    "APERTURA_A_SYN": ("Tabla de apertura - {{ds}} {{anio}}",
+    "MAIL_APERTURA_SYN": ("Tabla de apertura - {{ds}} {{anio}}",
                        "Hola,\n\nles enviamos la tabla de apertura de {{ds}} (CUIT {{cuit}}) correspondiente a {{anio}}.\n\nSaludos,\n{{auditor}}",
                        "fijo"),
-    "CIERRE_SOLICITADO": ("Reunión de cierre - Auditoría {{anio}} {{ds}}",
+    "MAIL_CIERRE": ("Reunión de cierre - Auditoría {{anio}} {{ds}}",
                           "Hola {{contacto}},\n\nterminamos la auditoría {{anio}} de {{ds}} y queremos coordinar la reunión de cierre. "
                           "¿Qué día y horario les queda bien?\n\nSaludos,\n{{auditor}}",
                           "ds"),
-    "INFORME_A_DS": ("Informe final - Auditoría {{anio}} {{ds}}",
+    "MAIL_INFORME_DS": ("Informe final - Auditoría {{anio}} {{ds}}",
                      "Hola {{contacto}},\n\nles adjuntamos el informe final de la auditoría {{anio}} de {{ds}}. "
                      "Les pedimos que nos confirmen su aprobación respondiendo este mail.\n\nSaludos,\n{{auditor}}",
                      "ds"),
-    "INFORME_A_SYN": ("Informe final - {{ds}} {{anio}}",
+    "MAIL_INFORME_SYN": ("Informe final - {{ds}} {{anio}}",
                       "Hola,\n\nles enviamos el informe final de la auditoría {{anio}} de {{ds}} (CUIT {{cuit}}), aprobado por el distribuidor.\n\nSaludos,\n{{auditor}}",
                       "fijo"),
 }
@@ -61,45 +67,40 @@ def _idx(etapa: Optional[str]) -> int:
 
 
 def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
-    """(etapa destino, etapa cuyo mail se manda o None)."""
+    """(estado destino, mail que se manda o None)."""
     e = exp.etapa
     pasos = set(exp.pasos_completados or [])
+    primera = not exp.revision1_aprobada
     if accion == "enviar_revision":
-        if e == "EJECUCION_P1":
-            if not {1, 2} <= pasos:
-                raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos los Pasos 1 y 2")
-            return "REVISION_P1", None
-        if e == "EJECUCION_RESTO":
-            if not {3, 4} <= pasos:
-                raise FlujoError("Para mandar a revisión antes del informe final tienen que estar completos los Pasos 3 y 4")
-            return "ENVIADO_REVISION", None
-        raise FlujoError("El expediente no está en una etapa que se pueda mandar a revisión (5 u 8)")
+        if e != "EN_PROCESO":
+            raise FlujoError("Se manda a revisión desde \"En proceso\"")
+        if primera and not {1, 2} <= pasos:
+            raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos los Pasos 1 y 2")
+        if not primera and not {3, 4} <= pasos:
+            raise FlujoError("Para mandar a revisión antes del informe final tienen que estar completos los Pasos 3 y 4")
+        return "EN_SUPERVISION", None
     if accion == "devolver":
-        if e == "REVISION_P1":
-            return "EJECUCION_P1", None
-        if e == "ENVIADO_REVISION":
-            return "EJECUCION_RESTO", None
-        raise FlujoError("El expediente no está en revisión")
+        if e != "EN_SUPERVISION":
+            raise FlujoError("El distribuidor no está en supervisión")
+        return "EN_PROCESO", None
     if accion == "aprobar":
-        if e == "REVISION_P1":
-            return "APERTURA_A_SYN", "APERTURA_A_SYN"
-        if e == "ENVIADO_REVISION":
-            return "REVISION_EJECUTADA", None
-        raise FlujoError("El expediente no está en revisión")
+        if e != "EN_SUPERVISION":
+            raise FlujoError("El distribuidor no está en supervisión")
+        return ("EN_PROCESO", "MAIL_APERTURA_SYN") if primera else ("PENDIENTE_CIERRE", None)
     if accion == "pedir_cierre":
-        if e != "REVISION_EJECUTADA":
-            raise FlujoError("El pedido de reunión de cierre se manda después de la revisión final (etapa 10)")
-        return "CIERRE_SOLICITADO", "CIERRE_SOLICITADO"
+        if e != "PENDIENTE_CIERRE":
+            raise FlujoError("El pedido de reunión de cierre se manda con el distribuidor en \"Pendiente reunión de cierre\"")
+        return "PENDIENTE_CIERRE", "MAIL_CIERRE"
     if accion == "enviar_informe_ds":
         if 5 not in pasos:
             raise FlujoError("Primero hay que generar el informe (Paso 5)")
-        if not (_idx("REVISION_EJECUTADA") <= _idx(e) <= _idx("CIERRE_REALIZADO")):
-            raise FlujoError("El informe se manda al DS después de la revisión final y antes de su aprobación (etapas 10 a 13)")
-        return "INFORME_A_DS", "INFORME_A_DS"
+        if e != "PENDIENTE_CIERRE":
+            raise FlujoError("El informe se manda al DS después de la revisión final (estado \"Pendiente reunión de cierre\")")
+        return "PENDIENTE_VALIDACION", "MAIL_INFORME_DS"
     if accion == "enviar_informe_syn":
-        if e != "DS_APROBO":
-            raise FlujoError("El informe final se manda a SYN cuando el DS ya lo aprobó (etapa 15)")
-        return "INFORME_A_SYN", "INFORME_A_SYN"
+        if e != "PENDIENTE_VALIDACION":
+            raise FlujoError("El informe final se manda a SYN cuando el DS ya lo validó (estado 7)")
+        return "REPORTADO", "MAIL_INFORME_SYN"
     raise FlujoError("Acción desconocida")
 
 
@@ -113,13 +114,13 @@ def _permiso(accion: str, u: User, db: Session = None, exp: Expediente = None) -
     r = rol(u)
     if accion == "enviar_revision":
         if r not in ("AUDITOR", "ADMIN"):
-            raise FlujoError("Esto lo hace el auditor del expediente")
+            raise FlujoError("Esto lo hace el auditor del distribuidor")
         return
     if accion in DEL_REVISOR:
         if r not in ES_REVISOR:
             raise FlujoError("Solo un revisor puede hacer esto")
         if r == "REVISOR" and db is not None and exp is not None and es_miembro(db, u, exp):
-            raise FlujoError("No podés revisar un expediente donde sos auditor o colaborador")
+            raise FlujoError("No podés revisar un distribuidor donde sos auditor o colaborador")
 
 
 def acciones_disponibles(exp: Expediente, u: User, db: Session = None) -> list[dict]:
@@ -129,7 +130,7 @@ def acciones_disponibles(exp: Expediente, u: User, db: Session = None) -> list[d
             _permiso(accion, u, db, exp)
             destino, etapa_mail = _destino(accion, exp)
             out.append({"accion": accion, "destino": destino, "destino_nombre": ETAPA_NOMBRE[destino],
-                        "manda_mail": bool(etapa_mail)})
+                        "manda_mail": bool(etapa_mail), "primera_revision": not exp.revision1_aprobada})
         except FlujoError as e:
             # Se informa por qué no se puede todavía (solo las del rol del usuario)
             if not _es_de_permiso(e) and accion in ("enviar_revision", "enviar_informe_ds", "pedir_cierre"):
@@ -138,10 +139,10 @@ def acciones_disponibles(exp: Expediente, u: User, db: Session = None) -> list[d
 
 
 def _adjuntos(db: Session, exp: Expediente, etapa_mail: str) -> list[tuple[str, bytes]]:
-    if etapa_mail == "APERTURA_A_SYN":
+    if etapa_mail == "MAIL_APERTURA_SYN":
         from ..api.routes.tablas import generar_excel
         return [generar_excel(db, exp, "p2_tabla_apertura")]
-    if etapa_mail in ("INFORME_A_DS", "INFORME_A_SYN"):
+    if etapa_mail in ("MAIL_INFORME_DS", "MAIL_INFORME_SYN"):
         r = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp.id, ResultadoPaso.paso == 5,
                                            ResultadoPaso.subtipo == "informe").first()
         if not r or not r.archivo_path or not os.path.exists(r.archivo_path):
@@ -171,7 +172,8 @@ def borrador(db: Session, exp: Expediente, etapa_mail: str, u: User) -> dict:
 def previsualizar(db: Session, exp: Expediente, accion: str, u: User) -> dict:
     _permiso(accion, u, db, exp)
     destino, etapa_mail = _destino(accion, exp)
-    out = {"accion": accion, "destino": destino, "destino_nombre": ETAPA_NOMBRE[destino], "mail": None}
+    out = {"accion": accion, "destino": destino, "destino_nombre": ETAPA_NOMBRE[destino], "mail": None,
+           "primera_revision": not exp.revision1_aprobada}
     if etapa_mail:
         out["mail"] = borrador(db, exp, etapa_mail, u)
     return out
@@ -205,6 +207,14 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
             raise FlujoError(f"No se pudo enviar el mail: {e}")
         enviado = m.para
     nota_hist = nota or (f"Mail enviado a {enviado}" if enviado else None)
-    cambiar_etapa(db, exp, destino, u.id, nota_hist, armar_borrador=False)
+    if accion == "aprobar" and not exp.revision1_aprobada:
+        exp.revision1_aprobada = True     # primera revisión: habilita los Pasos 3-5
+        nota_hist = "Primera revisión aprobada (Pasos 1 y 2)" + (f". {nota_hist}" if nota_hist else "")
+    if not cambiar_etapa(db, exp, destino, u.id, nota_hist, armar_borrador=False) and nota_hist:
+        # Mismo estado (ej. pedido de cierre): igual queda registrado en el historial
+        from ..models.crm import HistorialEtapa
+        db.add(HistorialEtapa(expediente_id=exp.id, etapa_anterior=exp.etapa, etapa_nueva=destino,
+                              user_id=u.id, nota=nota_hist))
     db.commit()
-    return {"ok": True, "etapa": destino, "etapa_nombre": ETAPA_NOMBRE[destino], "mail_enviado_a": enviado}
+    return {"ok": True, "etapa": destino, "etapa_nombre": ETAPA_NOMBRE[destino], "mail_enviado_a": enviado,
+            "revision1_aprobada": bool(exp.revision1_aprobada)}

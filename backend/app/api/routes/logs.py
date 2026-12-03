@@ -22,7 +22,7 @@ router = APIRouter(prefix="/expedientes/{exp_id}/logs", tags=["logs"])
 def _get_exp(exp_id: int, db: Session) -> Expediente:
     exp = db.query(Expediente).filter(Expediente.id == exp_id).first()
     if not exp:
-        raise HTTPException(404, "Expediente no encontrado")
+        raise HTTPException(404, "Distribuidor no encontrado")
     return exp
 
 

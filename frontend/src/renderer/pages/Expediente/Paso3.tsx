@@ -74,7 +74,7 @@ export default function Paso3({ expediente }: Props) {
 
   return (
     <div className="space-y-5">
-      <AvisoRevision etapa={expediente.etapa} />
+      <AvisoRevision expediente={expediente} />
       <div>
         <h2 className="text-base font-semibold text-oag-text">Paso 3 — Cruce CRM</h2>
         <p className="text-xs text-oag-muted mt-0.5">
@@ -109,7 +109,7 @@ export default function Paso3({ expediente }: Props) {
         <button
           className="btn-primary flex items-center gap-2 flex-shrink-0"
           onClick={() => ejecutarMutation.mutate()}
-          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente.etapa)}
+          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente)}
         >
           {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
           {ejecutarMutation.isPending ? 'Procesando...' : 'Ejecutar Cruce CRM'}

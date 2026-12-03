@@ -463,7 +463,7 @@ def aplicar_etapa(exp_id: int, db: Session = Depends(get_db), u: User = Depends(
     if exp.etapa in ETAPA_CODIGOS and ETAPA_CODIGOS.index(r.etapa_sugerida) <= ETAPA_CODIGOS.index(exp.etapa):
         r.etapa_sugerida, r.motivo_etapa = None, None
         db.commit()
-        raise HTTPException(400, "El expediente ya está en esa etapa o más adelante")
+        raise HTTPException(400, "El distribuidor ya está en esa etapa o más adelante")
     cambiar_etapa(db, exp, r.etapa_sugerida, u.id, f"Sugerida por la IA a partir de los mails: {r.motivo_etapa or ''}")
     r.etapa_sugerida, r.motivo_etapa = None, None
     db.commit()

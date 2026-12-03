@@ -57,6 +57,8 @@ def _exp_item(e: Expediente, usuarios: dict) -> dict:
         "etapa": e.etapa, "dias_en_etapa": _dias(e.etapa_desde),
         "paso_actual": e.paso_actual, "pasos_completados": e.pasos_completados or [],
         "auditor": usuarios.get(e.user_id), "updated_at": e.updated_at,
+        "avance": round(100 * len(set(e.pasos_completados or []) & {1, 2, 3, 4, 5}) / 5),
+        "revision1_aprobada": bool(e.revision1_aprobada), "observaciones": e.observaciones,
     }
 
 
@@ -253,6 +255,20 @@ def revisiones(db: Session = Depends(get_db), u: User = Depends(get_current_user
     if u.role.value not in ("REVISOR", "ADMIN"):
         raise HTTPException(403, "Solo revisores")
     usuarios = _nombres_usuarios(db)
-    exps = db.query(Expediente).filter(Expediente.etapa.in_(["REVISION_P1", "ENVIADO_REVISION", "DS_APROBO"])) \
+    exps = db.query(Expediente).filter(Expediente.etapa.in_(["EN_SUPERVISION", "PENDIENTE_VALIDACION"])) \
         .order_by(Expediente.etapa_desde.asc()).all()
     return [_exp_item(e, usuarios) for e in exps]
+
+
+
+class ObservacionesIn(BaseModel):
+    observaciones: Optional[str] = None
+
+
+@router.put("/expedientes/{exp_id}/observaciones")
+def guardar_observaciones(exp_id: int, data: ObservacionesIn, db: Session = Depends(get_db),
+                          u: User = Depends(get_current_user)):
+    exp = _get_exp(exp_id, db, u)
+    exp.observaciones = (data.observaciones or "").strip() or None
+    db.commit()
+    return {"ok": True}

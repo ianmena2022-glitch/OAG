@@ -417,22 +417,23 @@ export default function Paso1({ expediente }: Props) {
             {[
               { label: 'Total ARCA', value: resumen.total_arca, color: '' },
               { label: 'Total Gestión', value: resumen.total_gestion, color: '' },
-              { label: 'Match OK', value: resumen.ok, color: 'text-green-700' },
-              { label: 'Diferencias', value: resumen.con_diferencia, color: resumen.con_diferencia > 0 ? 'text-yellow-700' : 'text-green-700',
+              { label: 'Match OK', usd: resumen.usd_por_tipo?.ok, value: resumen.ok, color: 'text-green-700' },
+              { label: 'Diferencias', usd: resumen.usd_por_tipo?.con_diferencia, value: resumen.con_diferencia, color: resumen.con_diferencia > 0 ? 'text-yellow-700' : 'text-green-700',
                 title: resumen.dif_cambio ? `${resumen.dif_cambio} de tipo de cambio (comprobantes en USD sin cotización), no son errores del DS` : undefined,
                 sub: resumen.dif_cambio ? `${resumen.dif_cambio} de tipo de cambio` : undefined },
-              { label: 'Solo ARCA', value: resumen.solo_arca, color: resumen.solo_arca > 0 ? 'text-red-700' : '' },
-              { label: 'Solo Gestión', value: resumen.solo_gestion, color: resumen.solo_gestion > 0 ? 'text-red-700 font-extrabold' : '' },
-              { label: 'Internos*', value: resumen.interno ?? 0, color: 'text-slate-700',
+              { label: 'Solo ARCA', usd: resumen.usd_por_tipo?.solo_arca, value: resumen.solo_arca, color: resumen.solo_arca > 0 ? 'text-red-700' : '' },
+              { label: 'Solo Gestión', usd: resumen.usd_por_tipo?.solo_gestion, value: resumen.solo_gestion, color: resumen.solo_gestion > 0 ? 'text-red-700 font-extrabold' : '' },
+              { label: 'Internos*', usd: resumen.usd_por_tipo?.interno, value: resumen.interno ?? 0, color: 'text-slate-700',
                 title: 'NC/ND con PV=0: movimientos internos del ERP (auto-anulaciones, traslados). No van a ARCA.' },
               ...((resumen.pv_no_electronico ?? 0) > 0 ? [{
-                label: 'PV no electrónico', value: resumen.pv_no_electronico, color: 'text-purple-700',
+                label: 'PV no electrónico', usd: resumen.usd_por_tipo?.pv_no_electronico, value: resumen.pv_no_electronico, color: 'text-purple-700',
                 title: ESTADO_TITULOS.PV_NO_ELECTRONICO,
               }] : []),
             ].map((s: any, i) => (
               <div key={i} className="card p-3" title={s.title || undefined}>
                 <p className="text-xs text-oag-muted">{s.label}</p>
                 <p className={cn('text-xl font-bold mt-0.5', s.color || 'text-oag-text')}>{s.value}</p>
+                {s.usd != null && <p className="text-[11px] font-mono text-oag-muted">{formatUSD(s.usd)}</p>}
                 {s.sub && <p className="text-[10px] text-cyan-800">{s.sub}</p>}
               </div>
             ))}

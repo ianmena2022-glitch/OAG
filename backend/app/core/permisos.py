@@ -19,14 +19,15 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-VEN_TODO = ("ADMIN", "REVISOR", "TECNICO", "LECTOR")
-SOLO_LECTURA = ("TECNICO", "LECTOR")
+VEN_TODO = ("ADMIN", "REVISOR", "TECNICO", "LECTOR", "SYNGENTA")
+SOLO_LECTURA = ("TECNICO", "LECTOR", "SYNGENTA")
+# Syngenta (el cliente, con su cuenta) solo accede a su dashboard: estado de cada DS y lo publicado
+PERMITIDO_SYNGENTA = ("/api/auth", "/api/portal/syngenta", "/api/portal/archivo")
 REVISORES = ("REVISOR", "ADMIN")
-ETAPAS_EN_REVISION = ("REVISION_P1", "ENVIADO_REVISION")
+ETAPAS_EN_REVISION = ("EN_SUPERVISION",)
 # Etapas que el auditor puede marcar a mano (el resto las mueve el sistema o el revisor).
-# 3 y 12 quedan manuales hasta que esté la integración con Google Calendar.
-ETAPAS_MANUALES_AUDITOR = ("BAJADA_AGENDADA", "BAJADA_REALIZADA", "CIERRE_AGENDADO",
-                           "CIERRE_REALIZADO", "DS_APROBO", "FIN")
+# 2 y 3 quedan manuales hasta que esté la integración con Google Calendar.
+ETAPAS_MANUALES_AUDITOR = ("CONTACTADO", "BAJADA_PROGRAMADA", "BAJADA_PENDIENTE")
 
 
 def pedido(u) -> tuple[str, str]:
@@ -61,6 +62,11 @@ def es_escritura(metodo: str) -> bool:
 
 def controlar_solo_lectura(u, metodo: str, ruta: str) -> None:
     r = rol(u)
+    if r == "SYNGENTA":
+        # Solo listados del CRM y el dashboard (sin fichas internas, historial, mails ni pasos)
+        base = ruta.rstrip("/")
+        if not any(base == p or base.startswith(p + "/") for p in PERMITIDO_SYNGENTA):
+            raise HTTPException(403, "Tu usuario solo puede ver el dashboard de Syngenta")
     if r in SOLO_LECTURA and es_escritura(metodo) and not ruta.startswith("/api/auth"):
         if not any(p in ruta for p in _PERMITIDO_SOLO_LECTURA.get(r, ())):
             raise HTTPException(403, "Tu usuario es de solo lectura")
@@ -73,7 +79,7 @@ def controlar_edicion_expediente(u, exp) -> None:
         return
     if any(p in ruta for p in _PERMITIDO_EN_REVISION):
         return
-    raise HTTPException(403, "El expediente está en revisión: lo puede corregir el revisor o devolvértelo")
+    raise HTTPException(403, "El distribuidor está en revisión: lo puede corregir el revisor o devolvértelo")
 
 
 def puede_editar(u, exp) -> tuple[bool, Optional[str]]:
@@ -82,7 +88,7 @@ def puede_editar(u, exp) -> tuple[bool, Optional[str]]:
     if r in SOLO_LECTURA:
         return False, "Tu usuario es de solo lectura"
     if r == "AUDITOR" and exp.etapa in ETAPAS_EN_REVISION:
-        return False, "El expediente está en revisión: lo puede corregir el revisor o devolvértelo"
+        return False, "El distribuidor está en supervisión: lo puede corregir el revisor o devolvértelo"
     return True, None
 
 

@@ -36,19 +36,19 @@ export default function Dashboard() {
     mutationFn: (data: typeof form) => expedientesAPI.crear(data),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['expedientes'] })
-      push('success', 'Expediente creado')
+      push('success', 'Distribuidor creado')
       setShowForm(false)
       setForm({ nombre_distribuidor: '', cuit_distribuidor: '', anio_analisis: new Date().getFullYear() })
       navigate(`/expediente/${res.data.id}`)
     },
-    onError: (err: any) => push('error', err.response?.data?.detail || 'Error al crear expediente'),
+    onError: (err: any) => push('error', err.response?.data?.detail || 'Error al crear distribuidor'),
   })
 
   const eliminarMutation = useMutation({
     mutationFn: (id: number) => expedientesAPI.eliminar(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expedientes'] })
-      push('success', 'Expediente eliminado')
+      push('success', 'Distribuidor eliminado')
     },
     onError: (err: any) => push('error', err.response?.data?.detail || 'Error al eliminar'),
   })
@@ -60,7 +60,7 @@ export default function Dashboard() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expedientes'] })
       qc.invalidateQueries({ queryKey: ['expediente'] })
-      push('success', 'Expediente actualizado')
+      push('success', 'Distribuidor actualizado')
       setEditExp(null)
     },
     onError: (err: any) => push('error', err.response?.data?.detail || 'Error al actualizar'),
@@ -71,7 +71,7 @@ export default function Dashboard() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-lg font-semibold text-oag-text">Expedientes de Auditoría</h1>
+          <h1 className="text-lg font-semibold text-oag-text">Distribuidores</h1>
           <p className="text-xs text-oag-muted mt-0.5">
             {expedientes?.length ?? 0} expediente{expedientes?.length !== 1 ? 's' : ''}
           </p>
@@ -79,7 +79,7 @@ export default function Dashboard() {
         {puedeCrearExpedientes(user?.role) && (
           <button className="btn-primary flex items-center gap-2" onClick={() => setShowForm(true)}>
             <Plus size={15} />
-            Nuevo Expediente
+            Nuevo distribuidor
           </button>
         )}
       </div>
@@ -87,7 +87,7 @@ export default function Dashboard() {
       {/* Formulario nuevo expediente */}
       {showForm && (
         <div className="card p-5 mb-6 border-oag-blue border">
-          <h2 className="section-title">Nuevo Expediente</h2>
+          <h2 className="section-title">Nuevo distribuidor</h2>
           <div className="grid grid-cols-3 gap-4">
             <div>
               <label className="label">Distribuidor</label>
@@ -126,7 +126,7 @@ export default function Dashboard() {
               disabled={crearMutation.isPending || !form.nombre_distribuidor || !form.cuit_distribuidor}
             >
               {crearMutation.isPending && <Loader size={14} className="animate-spin" />}
-              Crear Expediente
+              Crear distribuidor
             </button>
             <button className="btn-secondary" onClick={() => setShowForm(false)}>
               Cancelar
@@ -143,7 +143,7 @@ export default function Dashboard() {
       ) : expedientes?.length === 0 ? (
         <div className="card p-12 text-center">
           <FolderOpen size={40} className="mx-auto text-oag-border mb-3" />
-          <p className="text-sm text-oag-muted">No hay expedientes aún.</p>
+          <p className="text-sm text-oag-muted">No hay distribuidores aún.</p>
           <p className="text-xs text-oag-muted mt-1">Creá uno nuevo para comenzar.</p>
         </div>
       ) : (
@@ -201,7 +201,7 @@ export default function Dashboard() {
 
                 <div className="ml-3 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
                   <button
-                    title="Editar datos del expediente"
+                    title="Editar datos del distribuidor"
                     className="p-1.5 text-oag-muted hover:text-oag-blue hover:bg-blue-50 rounded"
                     onClick={(e) => {
                       e.stopPropagation()
@@ -216,11 +216,11 @@ export default function Dashboard() {
                     <Pencil size={14} />
                   </button>
                   <button
-                    title="Eliminar expediente"
+                    title="Eliminar distribuidor"
                     className="p-1.5 text-oag-muted hover:text-oag-error hover:bg-red-50 rounded"
                     onClick={(e) => {
                       e.stopPropagation()
-                      if (confirm(`¿Eliminar expediente "${exp.nombre_distribuidor}"?`)) {
+                      if (confirm(`¿Eliminar distribuidor "${exp.nombre_distribuidor}"?`)) {
                         eliminarMutation.mutate(exp.id)
                       }
                     }}
@@ -248,7 +248,7 @@ export default function Dashboard() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-3 border-b border-oag-border">
-              <h3 className="text-sm font-semibold text-oag-text">Editar expediente #{editExp.id}</h3>
+              <h3 className="text-sm font-semibold text-oag-text">Editar distribuidor #{editExp.id}</h3>
               <button onClick={() => setEditExp(null)} className="text-oag-muted hover:text-oag-text">
                 <X size={16} />
               </button>

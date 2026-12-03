@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader, Building2, X, Plus, Trash2, Search, ExternalLink, Clock, Mail, Sparkles } from 'lucide-react'
 import { crmAPI, mailAPI } from '../../lib/api'
-import { useNotificationStore, useAuthStore, esSoloLectura, ETAPAS_MANUALES_AUDITOR } from '../../store'
+import { useNotificationStore, useAuthStore, esSoloLectura, esSyngenta, ETAPAS_MANUALES_AUDITOR } from '../../store'
 import { cn, formatDate } from '../../lib/utils'
 
 type Etapa = { codigo: string; nombre: string }
@@ -55,22 +55,64 @@ export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa:
 }
 
 function Pasos({ completados }: { completados: number[] }) {
+  const avance = Math.round(100 * (completados || []).filter((p) => p >= 1 && p <= 5).length / 5)
   return (
-    <div className="flex gap-0.5">
-      {[1, 2, 3, 4, 5].map(p => (
-        <span key={p} className={cn('w-3 h-1.5 rounded-sm', completados.includes(p) ? 'bg-oag-accent' : 'bg-oag-border')} />
-      ))}
+    <div className="flex items-center gap-1.5" title={`Pasos completos: ${(completados || []).join(', ') || 'ninguno'}`}>
+      <div className="flex-1 h-1.5 rounded bg-oag-border overflow-hidden"><div className="h-full bg-oag-accent" style={{ width: `${avance}%` }} /></div>
+      <span className="text-[10px] text-oag-muted w-8 text-right">{avance}%</span>
+    </div>
+  )
+}
+
+/** Campo libre de observaciones del distribuidor (CRM). */
+export function Observaciones({ expId, valor, compacto }: { expId: number; valor?: string | null; compacto?: boolean }) {
+  const qc = useQueryClient()
+  const { push } = useNotificationStore()
+  const { user } = useAuthStore()
+  const [texto, setTexto] = useState(valor || '')
+  const [editando, setEditando] = useState(false)
+  useEffect(() => setTexto(valor || ''), [valor])
+  const guardar = async () => {
+    try {
+      await crmAPI.observaciones(expId, texto)
+      qc.invalidateQueries({ queryKey: ['crm-tablero'] }); qc.invalidateQueries({ queryKey: ['crm-ficha'] })
+      qc.invalidateQueries({ queryKey: ['expediente', String(expId)] })
+      setEditando(false)
+    } catch (e: any) { push('error', e.response?.data?.detail || 'No se pudo guardar') }
+  }
+  if (!editando && esSoloLectura(user?.role)) {
+    return valor ? <p className={cn('text-xs text-oag-text bg-oag-zebra rounded px-2 py-1', compacto && 'line-clamp-2')} title={valor}>{valor}</p> : null
+  }
+  if (!editando) {
+    return (
+      <button type="button" disabled={esSoloLectura(user?.role)} onClick={(e) => { e.stopPropagation(); setEditando(true) }}
+        className={cn('w-full text-left text-xs rounded px-2 py-1 border border-dashed border-oag-border hover:bg-oag-zebra',
+          !valor && 'text-oag-muted', compacto && 'line-clamp-2')} title={valor || undefined}>
+        {valor || 'Agregar observaciones…'}
+      </button>
+    )
+  }
+  return (
+    <div className="space-y-1" onClick={(e) => e.stopPropagation()}>
+      <textarea autoFocus className="input-field !text-xs h-16" value={texto} onChange={(e) => setTexto(e.target.value)} />
+      <div className="flex gap-1 justify-end">
+        <button className="btn-secondary !text-xs !py-0.5" onClick={() => { setTexto(valor || ''); setEditando(false) }}>Cancelar</button>
+        <button className="btn-primary !text-xs !py-0.5" onClick={guardar}>Guardar</button>
+      </div>
     </div>
   )
 }
 
 export function useResumenesMail() {
-  const { data } = useQuery<any>({ queryKey: ['mail-resumenes'], queryFn: () => mailAPI.resumenes().then((r) => r.data), refetchInterval: 120_000 })
+  const { user } = useAuthStore()
+  const { data } = useQuery<any>({ queryKey: ['mail-resumenes'], queryFn: () => mailAPI.resumenes().then((r) => r.data), refetchInterval: 120_000,
+    enabled: !esSyngenta(user?.role) })
   return data || { resumenes: {}, recibidos: {} }
 }
 
 /** Estado de la comunicación con el DS (resumido por la IA a partir de los mails) */
 export function ComunicacionMail({ expId, compacto }: { expId: number; compacto?: boolean }) {
+  const { user: usuario } = useAuthStore()
   const { resumenes, recibidos } = useResumenesMail()
   const etapas = useEtapas()
   const qc = useQueryClient()
@@ -78,7 +120,7 @@ export function ComunicacionMail({ expId, compacto }: { expId: number; compacto?
   const { push } = useNotificationStore()
   const r = resumenes[expId]
   const n = recibidos[expId] || 0
-  if (!r && !n) return null
+  if (esSyngenta(usuario?.role) || (!r && !n)) return null
   const nombreEtapa = (c: string) => etapas.find((e) => e.codigo === c)?.nombre ?? c
   const accion = async (aplicar: boolean) => {
     try {
@@ -131,7 +173,7 @@ function Tablero({ filtro, anio, abrirDS }: { filtro: string; anio: string; abri
             <div className="space-y-2">
               {items.map(e => (
                 <div key={e.id} className="card p-3 space-y-2 hover:border-oag-blue cursor-pointer"
-                  onClick={() => navigate(`/expediente/${e.id}`)}>
+                  onClick={() => !esSyngenta(useAuthStore.getState().user?.role) && navigate(`/expediente/${e.id}`)}>
                   <div className="flex items-start justify-between gap-2">
                     <button className="text-sm font-medium text-oag-text text-left hover:underline"
                       onClick={ev => { ev.stopPropagation(); e.distribuidor_id && abrirDS(e.distribuidor_id) }}>
@@ -148,6 +190,7 @@ function Tablero({ filtro, anio, abrirDS }: { filtro: string; anio: string; abri
                       </span>
                     )}
                   </div>
+                  <Observaciones expId={e.id} valor={e.observaciones} compacto />
                   <ComunicacionMail expId={e.id} compacto />
                   <EtapaSelect expId={e.id} etapa={e.etapa} className="w-full" />
                 </div>
@@ -176,7 +219,7 @@ function Distribuidores({ filtro, anio, abrirDS }: { filtro: string; anio: strin
         <thead className="bg-oag-zebra text-xs text-oag-muted text-left">
           <tr>
             <th className="px-4 py-2">Distribuidor</th><th className="px-4 py-2">CUIT</th>
-            <th className="px-4 py-2">Años</th><th className="px-4 py-2">Último expediente</th>
+            <th className="px-4 py-2">Años</th><th className="px-4 py-2">Último año</th>
             <th className="px-4 py-2">Auditores</th>
           </tr>
         </thead>
@@ -272,7 +315,7 @@ function FichaDS({ id, cerrar }: { id: number; cerrar: () => void }) {
           </section>
 
           <section className="space-y-2">
-            <h3 className="section-title">Expedientes</h3>
+            <h3 className="section-title">Distribuidores</h3>
             {data.expedientes.map((e: any) => (
               <div key={e.id} className="flex items-center gap-3 text-sm">
                 <span className="w-12 font-medium">{e.anio_analisis}</span>
@@ -306,7 +349,10 @@ export default function CRMPage() {
   const [tab, setTab] = useState<'tablero' | 'ds'>('tablero')
   const [filtro, setFiltro] = useState('')
   const [anio, setAnio] = useState('')
-  const [dsAbierto, setDsAbierto] = useState<number | null>(null)
+  const [dsAbierto, setDsAbiertoReal] = useState<number | null>(null)
+  const { user } = useAuthStore()
+  // Syngenta ve el estado de cada DS, no las fichas internas
+  const setDsAbierto = (id: number | null) => { if (!esSyngenta(user?.role)) setDsAbiertoReal(id) }
   const { data = [] } = useQuery<ExpItem[]>({ queryKey: ['crm-tablero'], queryFn: () => crmAPI.tablero().then(r => r.data) })
   const anios = useMemo(() => [...new Set(data.map(e => e.anio_analisis))].sort((a, b) => b - a), [data])
 
@@ -315,7 +361,7 @@ export default function CRMPage() {
       <div className="flex items-center justify-between mb-4">
         <div>
           <h1 className="text-lg font-semibold text-oag-text">CRM</h1>
-          <p className="text-xs text-oag-muted mt-0.5">Estado de cada distribuidor y expediente</p>
+          <p className="text-xs text-oag-muted mt-0.5">Estado de cada distribuidor</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="relative">
