@@ -39,6 +39,43 @@ export const SOLO_LECTURA: Record<string, string[]> = {
   p4_resumen: ['Total'],
 }
 
+/** Justificaciones estándar del Paso 3: igual que backend/app/core/justificaciones.py. */
+export const JUSTIFICACIONES_P3 = [
+  'DIFERENCIA DE CAMBIO',
+  'DIFIERE CUIT REPORTADO',
+  'REPORTADO EN CRM NO CORRESPONDE CON PRODUCTO/CLIENTE FACTURADO',
+  'NO REPORTADO EN CRM',
+  'REPORTADO EN CRM QUE NO SE ENCUENTRA EN FACTURACIÓN',
+  'ERROR DE REPORTE',
+  'ERROR DE REPORTE EN PRESENTACIÓN DE PRODUCTO',
+  'ERROR DE REPORTE EN MONTO',
+  'DIFERENCIA UM',
+  'ERROR NÚMERO FC EN CRM',
+  'ERROR NÚMERO FC EN CRM / ERROR DE REPORTE',
+  'PENDIENTE DE ANÁLISIS',
+]
+
+/** Una diferencia puede tener varias justificaciones: "A + B: detalle". */
+export const SEPARADOR_OPCIONES = ' + '
+
+export function partirOpciones(txt: string, opciones: string[]): { elegidas: string[]; detalle: string } {
+  const t = String(txt ?? '')
+  const i = t.indexOf(':')
+  const cabeza = (i >= 0 ? t.slice(0, i) : t).split('+').map((s) => s.trim()).filter(Boolean)
+  if (cabeza.length && cabeza.every((c) => opciones.includes(c))) return { elegidas: cabeza, detalle: i >= 0 ? t.slice(i + 1).trim() : '' }
+  return { elegidas: [], detalle: t.trim() }
+}
+
+export function unirOpciones(elegidas: string[], detalle: string): string {
+  const cab = elegidas.join(SEPARADOR_OPCIONES)
+  return cab && detalle ? `${cab}: ${detalle}` : cab || detalle
+}
+
+/** Opciones que se tildan al editar una celda (una o varias; se puede igual escribir detalle). */
+export const OPCIONES_COLUMNA: Record<string, Record<string, string[]>> = {
+  p3_conciliacion: { justificacion: JUSTIFICACIONES_P3 },
+}
+
 export const TITULOS_TABLA: Record<string, string> = {
   p1_conciliacion: 'Paso 1 - Conciliación por comprobante',
   p2_ranking_clientes: 'Paso 2 - Ranking clientes',

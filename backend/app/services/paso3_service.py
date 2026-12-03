@@ -9,6 +9,7 @@ import numpy as np
 from typing import List, Dict
 
 from ..ai.justificador import generar_justificaciones
+from ..core.justificaciones import PENDIENTE as JUST_PENDIENTE, SOLO_GESTION as JUST_SOLO_GESTION, SOLO_CRM as JUST_SOLO_CRM
 from ..ai.smart_parser import parsear_excel
 from ..core.config import settings
 from .paso1_service import (
@@ -659,8 +660,8 @@ def ejecutar_paso3(
         diferencias_reales = diferencias_reales[:MAX_IA]
         for r in overflow:
             r["justificacion"] = (
-                f"Pendiente — más de {MAX_IA} diferencias para analizar con IA. "
-                f"Revisar manualmente."
+                f"{JUST_PENDIENTE}: más de {MAX_IA} diferencias para analizar con IA, "
+                f"revisar manualmente"
             )
 
     if diferencias_reales:
@@ -969,7 +970,7 @@ def _cruzar_crm(df_gestion: pd.DataFrame, df_crm: pd.DataFrame,
                 # Syngenta-only donde gestion ≈ CRM).
                 estado = "OK" if abs(diff_monto) <= ABS_TOL or rel <= REL_TOL else "DIFERENCIA"
                 if estado == "DIFERENCIA":
-                    justif = "Pendiente de análisis"
+                    justif = JUST_PENDIENTE
 
             tipo = str(gr["tipo"] or cr["tipo"] or "")
             if not tipo:
@@ -1014,7 +1015,7 @@ def _cruzar_crm(df_gestion: pd.DataFrame, df_crm: pd.DataFrame,
                 "monto_gestion_usd": round(monto_g, 2),
                 "monto_crm_usd": 0,
                 "diferencia_monto": round(monto_g, 2),
-                "justificacion": "Venta facturada sin reporte en CRM",
+                "justificacion": JUST_SOLO_GESTION,
                 "estado": "SOLO_GESTION",
             })
         else:
@@ -1033,7 +1034,7 @@ def _cruzar_crm(df_gestion: pd.DataFrame, df_crm: pd.DataFrame,
                 "monto_gestion_usd": 0,
                 "monto_crm_usd": round(monto_c, 2),
                 "diferencia_monto": -round(monto_c, 2),
-                "justificacion": "Reportado en CRM sin factura correspondiente en gestión",
+                "justificacion": JUST_SOLO_CRM,
                 "estado": "SOLO_CRM",
             })
 

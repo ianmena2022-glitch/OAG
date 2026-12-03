@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { X, Save, Loader, Search, RotateCcw } from 'lucide-react'
 import { cn, formatUSD, formatNumber } from '../../lib/utils'
-import { esColumnaEditable, parsearNumero } from '../../lib/tablas'
+import { esColumnaEditable, parsearNumero, OPCIONES_COLUMNA, partirOpciones, unirOpciones } from '../../lib/tablas'
 import type { Column } from './index'
 import FiltroColumna from './FiltroColumna'
 import { Filtros, Orden, filtroActivo, indicesFiltrados, ordenar } from '../../lib/filtros'
@@ -172,6 +172,7 @@ export default function GrillaEditable({ titulo, tabla, columns, data, claves, e
   }
 
   useEffect(() => { if (editando !== null) input.current?.focus() }, [editando !== null])
+  const opcionesCelda = OPCIONES_COLUMNA[tabla]?.[String(cols[sel.c]?.key)]
   useEffect(() => { cuerpo.current?.focus() }, [])
 
   // Virtualización: solo se dibujan las filas visibles
@@ -271,6 +272,24 @@ export default function GrillaEditable({ titulo, tabla, columns, data, claves, e
           })}
         </div>
       </div>
+      {editando !== null && opcionesCelda && (() => {
+        const rect = input.current?.getBoundingClientRect()
+        const { elegidas, detalle } = partirOpciones(editando, opcionesCelda)
+        const tildar = (o: string) => setEditando(unirOpciones(
+          elegidas.includes(o) ? elegidas.filter((x) => x !== o) : opcionesCelda.filter((x) => x === o || elegidas.includes(x)), detalle))
+        return rect ? (
+          <div className="fixed z-50 bg-white border border-oag-border rounded shadow-lg p-2 text-xs w-[420px] max-h-80 overflow-y-auto"
+            style={{ top: Math.min(rect.bottom + 2, window.innerHeight - 330), left: Math.min(rect.left, window.innerWidth - 430) }}
+            onMouseDown={(e) => e.preventDefault()}>
+            <p className="text-oag-muted mb-1">Tildá una o más (pueden aplicar varias a la vez). Después de ":" va el detalle.</p>
+            {opcionesCelda.map((o) => (
+              <label key={o} className="flex items-center gap-2 py-0.5 cursor-pointer hover:bg-oag-light">
+                <input type="checkbox" checked={elegidas.includes(o)} onChange={() => tildar(o)} />{o}
+              </label>
+            ))}
+          </div>
+        ) : null
+      })()}
       <div className="px-4 py-1 text-xs text-oag-muted border-t border-oag-border flex gap-4">
         <span>
           {nFiltros > 0 ? `${idxVisibles.length.toLocaleString('es-AR')} de ${data.length.toLocaleString('es-AR')} filas · ${nFiltros} filtro(s)` : `${idxVisibles.length.toLocaleString('es-AR')} filas`}

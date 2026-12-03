@@ -74,6 +74,13 @@ PARAMETROS_IA = [
     "con el tipo de cambio del comprobante. Los comprobantes con estado DIF_CAMBIO estaban en dólares "
     "sin su cotización: su diferencia es de tipo de cambio, no un error del DS; no los presentes como "
     "venta no declarada ni como error de registración.",
+    # Regla del negocio (OGSA): justificaciones estándar del Paso 3.
+    "En el Paso 3 cada diferencia gestión vs CRM se justifica con una de las justificaciones "
+    "estándar de OGSA (diferencia de cambio, difiere CUIT reportado, reportado en CRM no corresponde "
+    "con producto/cliente facturado, no reportado en CRM, reportado en CRM que no se encuentra en "
+    "facturación, error de reporte, error de reporte en presentación de producto, error de reporte en "
+    "monto, diferencia UM, error número FC en CRM, error número FC en CRM / error de reporte). "
+    "A una diferencia le pueden aplicar dos o más a la vez (van unidas con \" + \"). Usá esas categorías al hablar de las diferencias; si ninguna aplica, es pendiente de análisis.",
 ]
 
 

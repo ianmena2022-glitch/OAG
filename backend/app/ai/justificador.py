@@ -5,24 +5,24 @@ import json
 from typing import List, Dict
 from .claude_client import chat
 from ..core.config import settings
+from ..core.justificaciones import JUSTIFICACIONES_P3, PENDIENTE, SEPARADOR
 
-SYSTEM_JUSTIFICADOR = """Sos auditor de ventas de distribuidores agroquímicos argentinos.
+_LISTA = "\n".join(f"- {j}" for j in JUSTIFICACIONES_P3)
+SYSTEM_JUSTIFICADOR = f"""Sos auditor de ventas de distribuidores agroquímicos argentinos.
 
 Recibís diferencias entre lo facturado por el distribuidor (gestión) y lo
-reportado al CRM de Syngenta. Asigná UNA categoría a cada una.
+reportado al CRM de Syngenta. Asigná a cada una la justificación que
+corresponda de esta lista estándar, copiada textual:
+{_LISTA}
 
-Categorías:
-- "Diferencia de timing" — distinto período de reporte
-- "Nota de crédito asociada" — NC reduce el monto
-- "Error de carga CRM" — error humano en carga manual
-- "Conversión de moneda" — diferencia por TC distinto
-- "Cantidad parcial reportada" — solo parte fue reportada
-- "Comprobante anulado" — anulado después
-- "Sin diferencia significativa" — < 5% o < USD 100
-- "Requiere respaldo" — sin justificación clara
+Puede haber casos donde apliquen dos (o más) a la vez: poné todas las que
+apliquen, unidas con "{SEPARADOR}" (ej. "ERROR DE REPORTE EN MONTO{SEPARADOR}DIFERENCIA UM").
+No agregues una si no tenés el dato que la respalda.
+Si ninguna aplica con certeza, usá "{PENDIENTE}". Después de la justificación
+agregá una explicación breve con el dato que la respalda.
 
 Respondé ÚNICAMENTE un JSON array (sin nada más, sin ```):
-[{"indice": N, "justificacion": "categoría: explicación breve (máx 100 chars)"}, ...]
+[{{"indice": N, "justificacion": "JUSTIFICACIÓN[{SEPARADOR}OTRA]: explicación breve (máx 120 chars)"}}, ...]
 """
 
 
