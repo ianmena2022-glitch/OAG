@@ -1,5 +1,5 @@
 """
-Paso 4 — Análisis Detallado de Compras
+Análisis de Compras
 Lee comprobantes recibidos de ARCA, convierte a USD, genera resumen de compras.
 """
 import pandas as pd
@@ -183,7 +183,7 @@ def ejecutar_paso4(
     proveedores_config: dict {"por_cuit": {...}, "por_nombre": {...}} con la
     accion ("ABRIR" o "INCLUIR") por cuit y por nombre.
       - ABRIR: el proveedor se desglosa en filas separadas FC/NC/ND y se
-        incluye siempre en el top 90% de Paso 5 (aunque no califique por monto).
+        incluye siempre en el top 90% de Informe Ejecutivo (aunque no califique por monto).
       - INCLUIR: el proveedor aparece como una sola fila y se incluye siempre
         en el top 90% (aunque sea chico).
       - Cualquier otro proveedor: una fila, entra al top 90% solo si su monto
@@ -444,7 +444,7 @@ def _generar_resumen_compras(df: pd.DataFrame, proveedores_config: dict) -> List
         sin_compras_count += 1
 
     if sin_compras_count:
-        print(f"[Paso 4] {sin_compras_count} proveedor(es) del archivo sin "
+        print(f"[Análisis de Compras] {sin_compras_count} proveedor(es) del archivo sin "
               f"compras en los recibidos → aparecen con $0 en el resumen")
 
     # Ordenar por total descendente, MANTENIENDO juntas las filas FC/ND/NC

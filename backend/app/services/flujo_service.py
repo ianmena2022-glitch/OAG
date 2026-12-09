@@ -2,8 +2,8 @@
 
 Estados: 1 contactado · 2 bajada programada · 3 bajada pendiente · 4 en proceso ·
 5 en supervisión · 6 pendiente reunión de cierre · 7 pendiente de validación ·
-8 reportado. La primera revisión aprobada (Pasos 1-2) se guarda en
-Expediente.revision1_aprobada: habilita los Pasos 3-5.
+8 reportado. La primera revisión aprobada (Cruce de Base de Datos y Análisis Producto Ventas) se guarda en
+Expediente.revision1_aprobada: habilita los Cruce CRM, Análisis de Compras e Informe Ejecutivo.
 
 | acción              | quién    | estado                                   | mail                      |
 |---------------------|----------|------------------------------------------|---------------------------|
@@ -78,9 +78,9 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
         if e not in ("EN_PROCESO", "INFO_FALTANTE"):
             raise FlujoError("Se manda a revisión desde \"En proceso\"")
         if primera and not {1, 2} <= pasos:
-            raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos los Pasos 1 y 2")
+            raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos los Cruce de Base de Datos y Análisis Producto Ventas")
         if not primera and not {3, 4} <= pasos:
-            raise FlujoError("Para mandar a revisión antes del informe final tienen que estar completos los Pasos 3 y 4")
+            raise FlujoError("Para mandar a revisión antes del informe final tienen que estar completos los Cruce CRM y Análisis de Compras")
         return "EN_SUPERVISION", None
     if accion == "devolver":
         if e != "EN_SUPERVISION":
@@ -96,7 +96,7 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
         return "CIERRE_PROGRAMADO", "MAIL_CIERRE"
     if accion == "enviar_informe_ds":
         if 5 not in pasos:
-            raise FlujoError("Primero hay que generar el informe (Paso 5)")
+            raise FlujoError("Primero hay que generar el informe (Informe Ejecutivo)")
         if e not in ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO"):
             raise FlujoError("El informe se manda al DS después de la revisión final (estado \"Pendiente reunión de cierre\")")
         return "PENDIENTE_VALIDACION", "MAIL_INFORME_DS"
@@ -148,7 +148,7 @@ def _adjuntos(db: Session, exp: Expediente, etapa_mail: str) -> list[tuple[str, 
         r = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp.id, ResultadoPaso.paso == 5,
                                            ResultadoPaso.subtipo == "informe").first()
         if not r or not r.archivo_path or not os.path.exists(r.archivo_path):
-            raise FlujoError("No se encontró el archivo del informe del Paso 5: volvé a generarlo")
+            raise FlujoError("No se encontró el archivo del informe del Informe Ejecutivo: volvé a generarlo")
         with open(r.archivo_path, "rb") as f:
             return [(f"Informe final - {exp.nombre_distribuidor} {exp.anio_analisis}.xlsx", f.read())]
     return []
@@ -210,8 +210,8 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
         enviado = m.para
     nota_hist = nota or (f"Mail enviado a {enviado}" if enviado else None)
     if accion == "aprobar" and not exp.revision1_aprobada:
-        exp.revision1_aprobada = True     # primera revisión: habilita los Pasos 3-5
-        nota_hist = "Primera revisión aprobada (Pasos 1 y 2)" + (f". {nota_hist}" if nota_hist else "")
+        exp.revision1_aprobada = True     # primera revisión: habilita los Cruce CRM, Análisis de Compras e Informe Ejecutivo
+        nota_hist = "Primera revisión aprobada (Cruce de Base de Datos y Análisis Producto Ventas)" + (f". {nota_hist}" if nota_hist else "")
     if not cambiar_etapa(db, exp, destino, u.id, nota_hist, armar_borrador=False) and nota_hist:
         # Mismo estado (ej. pedido de cierre): igual queda registrado en el historial
         from ..models.crm import HistorialEtapa

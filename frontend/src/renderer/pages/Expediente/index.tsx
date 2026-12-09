@@ -59,9 +59,9 @@ export default function ExpedientePage() {
       const res = await pasosAPI.exportarPaso(Number(id), pasoActivo)
       const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')
       downloadBlob(res.data, `OAG_paso${pasoActivo}_exp${id}_${ts}.zip`)
-      push('success', `Paso ${pasoActivo} exportado`)
+      push('success', `${PASO_LABELS[pasoActivo] ?? pasoActivo} exportado`)
     } catch (err: any) {
-      push('error', err.response?.data?.detail || `No se pudo exportar el Paso ${pasoActivo}`)
+      push('error', err.response?.data?.detail || `No se pudo exportar el ${PASO_LABELS[pasoActivo] ?? pasoActivo}`)
     } finally {
       setExportando(false)
     }
@@ -159,7 +159,7 @@ export default function ExpedientePage() {
             title="Descargar un .zip con todos los datos generados por este paso (para soporte)"
           >
             {exportando ? <Loader size={12} className="animate-spin" /> : <Download size={12} />}
-            Descargar paso {pasoActivo}
+            Descargar {PASO_LABELS[pasoActivo]}
           </button>
           {expediente.pasos_completados?.includes(pasoActivo) && (currentUser?.role === 'TECNICO' || (currentUser?.role !== 'LECTOR' && expediente.puede_editar !== false)) && (
             <div className="mt-2">
@@ -197,10 +197,7 @@ export default function ExpedientePage() {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-medium">Paso {p}</div>
-                  <div className={cn('text-xs truncate', active ? 'text-white/80' : 'text-oag-muted')}>
-                    {PASO_LABELS[p]}
-                  </div>
+                  <div className="text-xs font-medium">{PASO_LABELS[p]}</div>
                 </div>
               </button>
             )
@@ -216,7 +213,7 @@ export default function ExpedientePage() {
             <div className="text-xs text-amber-900">
               Hay ediciones manuales que todavía no llegaron a:{' '}
               {estadoTablas.desactualizados.map((d: any) => (
-                <span key={d.paso} className="mr-2"><b>Paso {d.paso}</b> (por {d.por.join(', ')})</span>
+                <span key={d.paso} className="mr-2"><b>{PASO_LABELS[d.paso] ?? d.paso}</b> (por {d.por.join(', ')})</span>
               ))}
               — volvé a correr esos pasos.
             </div>

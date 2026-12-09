@@ -225,7 +225,7 @@ export default function EditAnotacionModal({ expedienteId, row, onClose }: Props
           {esAgro === false && (
             <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
               <p className="text-xs text-oag-muted">
-                El comprobante quedará registrado como <strong>no agroquímico</strong>. No se incluirá en el análisis del Paso 2.
+                El comprobante quedará registrado como <strong>no agroquímico</strong>. No se incluirá en el análisis del Análisis Producto Ventas.
               </p>
             </div>
           )}

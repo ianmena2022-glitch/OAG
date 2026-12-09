@@ -48,7 +48,7 @@ class Expediente(Base):
     # CRM: distribuidor (DS) y etapa del circuito de gestión (ver models/crm.ETAPAS)
     distribuidor_id = Column(Integer, ForeignKey("distribuidores.id"), nullable=True, index=True)
     etapa = Column(String(40), default="CONTACTADO")
-    revision1_aprobada = Column(Boolean, default=False)   # habilita los Pasos 3-5
+    revision1_aprobada = Column(Boolean, default=False)   # habilita los Cruce CRM, Análisis de Compras e Informe Ejecutivo
     observaciones = Column(Text, nullable=True)           # campo libre del CRM
     etapa_comentario = Column(Text, nullable=True)        # comentario del estado actual
     supervisor_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # quien lo revisa
@@ -218,7 +218,7 @@ class AnotacionConciliacion(Base):
     Una por (expediente, paso, comprobante_key). Persiste entre sesiones.
 
     Uso principal: completar datos faltantes en SOLO_ARCA (gestión no encontró
-    el comprobante) y clasificar si es o no agroquímico para el Paso 2.
+    el comprobante) y clasificar si es o no agroquímico para el Análisis Producto Ventas.
     """
     __tablename__ = "anotaciones_conciliacion"
 
@@ -250,7 +250,7 @@ class AnotacionConciliacion(Base):
 class ChatMensaje(Base):
     """
     Conversación del auditor con la IA sobre el análisis de un paso
-    (por ahora, el análisis de diferencias del Paso 1). Se guarda por
+    (por ahora, el análisis de diferencias del Cruce de Base de Datos). Se guarda por
     expediente para que cualquier colaborador pueda retomarla.
     """
     __tablename__ = "chat_mensajes"

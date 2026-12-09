@@ -377,7 +377,7 @@ def remover_colaborador(
     return {"message": "Colaborador removido"}
 
 
-# ── Vista previa y lectura confirmada de la bajada de gestión (Paso 1) ───────
+# ── Vista previa y lectura confirmada de la bajada de gestión (Cruce de Base de Datos) ───────
 
 def _archivo_gestion(exp_id: int, archivo_id: int, db: Session) -> Archivo:
     a = db.query(Archivo).filter(Archivo.id == archivo_id, Archivo.expediente_id == exp_id).first()

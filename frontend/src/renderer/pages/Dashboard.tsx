@@ -270,7 +270,7 @@ export default function Dashboard() {
                   onChange={(e) => setEditExp({ ...editExp, cuit_distribuidor: e.target.value })}
                 />
                 <p className="text-xs text-oag-muted mt-1">
-                  Se usa para filtrar el archivo CRM al distribuidor correcto en el Paso 3.
+                  Se usa para filtrar el archivo CRM al distribuidor correcto en el Cruce CRM.
                 </p>
               </div>
               <div>

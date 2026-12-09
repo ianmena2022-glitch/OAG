@@ -1,5 +1,5 @@
 """
-Paso 1 — Cruce de Base de Datos
+Cruce de Base de Datos
 Compara bajada de gestión vs comprobantes emitidos (ARCA).
 Salida: conciliación por comprobante con diferencias.
 """
@@ -18,7 +18,7 @@ TIPOS_NC = {"NC", "NOTA DE CREDITO", "NOTA DE CRÉDITO", "NCD", "N/C"}
 TIPOS_ND = {"ND", "NOTA DE DEBITO", "NOTA DE DÉBITO", "NDD", "N/D"}
 # Remitos / movimientos internos (CRM Syngenta los usa para trackear entregas
 # de mercadería). NO son facturas → no se cruzan con la facturación del
-# distribuidor en Paso 3.
+# distribuidor en Cruce CRM.
 TIPOS_RM = {"RM", "REMITO", "REMITOS", "REM", "R"}
 
 
@@ -33,9 +33,9 @@ TIPOS_RM = {"RM", "REMITO", "REMITOS", "REM", "R"}
 #   2. FORMA del texto: un renglón que cita otro comprobante ("0009-00002501")
 #      o que habla de tipo de cambio ("T/C", "TC") es un ajuste sobre otra
 #      factura, no un producto.
-#   3. IA del Paso 2: al clasificar cada artículo decide también si es un
+#   3. IA del Análisis Producto Ventas: al clasificar cada artículo decide también si es un
 #      producto o un concepto. Lo que marca como concepto se guarda por
-#      expediente y el Paso 3 lo usa vía `conceptos_extra`.
+#      expediente y el Cruce CRM lo usa vía `conceptos_extra`.
 
 # Capa 1 — raíces (se buscan como comienzo de palabra, así "COTIZ" cubre
 # COTIZACION/COTIZACIÓN/COTIZ. y "CAMBIARI" cubre CAMBIARIA/CAMBIARIO).
@@ -70,7 +70,7 @@ _RAICES_NO_PRODUCTO = (
 
 # Conceptos de acuerdos comerciales (bonificaciones, comisiones, rebates...).
 # Syngenta tiene exclusividad con los DS: si el DS cobra/otorga estos
-# conceptos puede estar trabajando con otras marcas → el Paso 2 alerta.
+# conceptos puede estar trabajando con otras marcas → el Análisis Producto Ventas alerta.
 MOTIVO_COMERCIAL = "bonificación / comisión"
 _RE_COMERCIAL = re.compile(
     r"(?<![A-Z])(?:BONIF|COMISI|REBATE|RAPPEL|INCENTIV|PREMIO\s+(?:POR|COMERCIAL|DE\s+VENTA)"
@@ -172,17 +172,17 @@ def es_articulo_no_producto(articulo, conceptos_extra=None) -> bool:
     """
     True si el texto del artículo es un ajuste financiero/contable y no un
     producto. `conceptos_extra`: set de artículos (en MAYÚSCULAS) que la IA
-    del Paso 2 marcó como concepto. Tolerante a None/NaN.
+    del Análisis Producto Ventas marcó como concepto. Tolerante a None/NaN.
     """
     return bool(motivo_no_producto(articulo, conceptos_extra))
 
 
-# Archivo por expediente donde el Paso 2 deja los conceptos detectados por IA.
+# Archivo por expediente donde el Análisis Producto Ventas deja los conceptos detectados por IA.
 CONCEPTOS_IA_ARCHIVO = "conceptos_no_producto.json"
 
 
 def cargar_conceptos_ia(upload_dir: str) -> set:
-    """Lee los artículos que la IA del Paso 2 marcó como no-producto."""
+    """Lee los artículos que la IA del Análisis Producto Ventas marcó como no-producto."""
     import json
     path = os.path.join(upload_dir, CONCEPTOS_IA_ARCHIVO)
     try:
@@ -557,7 +557,7 @@ GESTION_SCHEMA = {
         "monto usd", "monto dólares", "usd", "u$s", "dolares total",
         "dólares total", "total dol", "imp usd", "total $u",
     ],
-    # Cantidad/unidades por línea — usado en Paso 3 para cruzar con CRM
+    # Cantidad/unidades por línea — usado en Cruce CRM para cruzar con CRM
     "cantidad": [
         "cantidad", "cant.", "cant", "qty", "unidades", "vol",
         "volumen", "kilos", "kg", "litros", "lts",
@@ -961,7 +961,7 @@ def ejecutar_paso1(
     contexto: dict = None,
 ) -> dict:
     """
-    Ejecuta el cruce completo del Paso 1.
+    Ejecuta el cruce completo del Cruce de Base de Datos.
     paths_bajada puede contener múltiples archivos ERP — cada uno se parsea
     individualmente con su propio schema/tipo_inferido y los registros se consolidan.
     Los tipos de cambio se leen del maestro global (Administración → Tipos de Cambio).
@@ -1087,16 +1087,16 @@ def ejecutar_paso1(
         if r.get("estado") == "DIFERENCIA" and r.get("key") in keys_sin_tc:
             r["estado"] = "DIF_CAMBIO"
 
-    # 5. Guardar bajada normalizada consolidada (para Paso 2)
+    # 5. Guardar bajada normalizada consolidada (para Análisis Producto Ventas)
     #
     # FUENTE ÚNICA DE VERDAD: la bajada normalizada se construye a partir de los
     # MISMOS registros limpios (all_registros_gestion: deduplicados, filtrados,
     # convertidos a USD con la lógica de _procesar_gestion) que se usan para el
-    # total de gestión del Paso 1. De esta forma sum(líneas del Paso 2) es igual,
-    # por construcción, al "Total Facturado Gestión" del Paso 1.
+    # total de gestión del Cruce de Base de Datos. De esta forma sum(líneas del Análisis Producto Ventas) es igual,
+    # por construcción, al "Total Facturado Gestión" del Cruce de Base de Datos.
     #
     # Cada registro está a nivel LÍNEA (incluye 'articulo' por el forward-fill de
-    # reportes agrupados por producto), que es lo que el Paso 2 necesita para el
+    # reportes agrupados por producto), que es lo que el Análisis Producto Ventas necesita para el
     # análisis por producto. No se agrega por comprobante porque eso perdería el
     # detalle de productos — pero la SUMA es idéntica a la agregada.
     upload_dir = os.path.join(settings.UPLOAD_DIR, str(expediente_id))
@@ -1325,7 +1325,7 @@ def _normalizar_signos(registros: list) -> list:
 
 def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict) -> dict:
     """
-    Controles determinísticos del Paso 1. Devuelve {criticas, revision}:
+    Controles determinísticos del Cruce de Base de Datos. Devuelve {criticas, revision}:
       - criticas: problemas graves (las cuentas no cierran, ventas no registradas en ARCA)
       - revision: avisos para mirar (faltan cotizaciones, filas sin fecha)
     Mensajes en lenguaje simple y con la ubicación del problema en los archivos.
@@ -1415,7 +1415,7 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict) -> dict:
             ),
             "sugerencia": (
                 "Agregá esas fechas con su cotización ARS/USD al archivo 'Tipos de Cambio' "
-                "y volvé a ejecutar el Paso 1."
+                "y volvé a ejecutar el Cruce de Base de Datos."
             ),
         })
 
@@ -1651,7 +1651,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
     # Reportes agrupados por producto ("Producto: X" como cabecera de grupo):
     # reconstruir el artículo por línea con forward-fill y descartar las cabeceras.
     # Este es el ÚNICO lugar donde se procesa la gestión → garantiza que el detalle
-    # de productos del Paso 2 use exactamente los mismos registros que el total.
+    # de productos del Análisis Producto Ventas use exactamente los mismos registros que el total.
     _prod_ff, _header_mask = _detectar_grupos_producto(df)
     if _prod_ff is not None:
         df = df.copy()
@@ -2014,15 +2014,15 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
     """
     Cruza registros Gestión vs ARCA en tres pasos:
 
-    Paso 1 — Match exacto por key "{tipo}-{PV}-{NUM}".
+    Cruce de Base de Datos"{tipo}-{PV}-{NUM}".
               Si una key aparece N veces en cada lado se generan N pares.
 
-    Paso 2 — Fuzzy PV matching para registros de Gestión con PV=00000.
+    Análisis Producto Ventas
               Ocurre cuando el ERP no exporta la columna de Punto de Venta:
               Gestión genera key "FC-00000-00002154" y ARCA tiene "FC-00001-00002154".
               Se intenta emparejar por (tipo, NUM) ignorando el PV faltante.
 
-    Paso 3 — Sobrantes sin match → SOLO_ARCA / SOLO_GESTION.
+    Cruce CRM
     """
     from collections import defaultdict
 
@@ -2045,7 +2045,7 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
     arca_usados   = set()   # id(r_arca) ya emparejados
     gestion_usados = set()  # id(r_gest) ya emparejados
 
-    # ── Paso 1: Match exacto ─────────────────────────────────────────────────
+    # ── Cruce de Base de Datos: Match exacto ─────────────────────────────────────────────────
     # Cuando hay múltiples registros con la misma key (mismo TIPO-PV-NUM),
     # preferir matchear gestión↔ARCA POR CUIT del cliente. Si solo hay un
     # registro de cada lado, empareja directo (caso normal).
@@ -2129,7 +2129,7 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
             "estado": "OK" if abs(diff) <= 1.0 else "DIFERENCIA",
         })
 
-    # ── Paso 2: Fuzzy PV — Gestión sin PV válido o con PV ajeno a ARCA ─────
+    # ── Análisis Producto Ventas: Fuzzy PV — Gestión sin PV válido o con PV ajeno a ARCA ─────
     #
     # Dos causas frecuentes de PV incorrecto en Gestión:
     #   a) ERP no exporta PV → normalizar_numero_comprobante() pone "00000"
@@ -2184,7 +2184,7 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
             continue
         _aplicar_fuzzy(r_gest)
 
-    # ── Paso 3: Sobrantes ────────────────────────────────────────────────────
+    # ── Cruce CRM: Sobrantes ────────────────────────────────────────────────────
     for r_arca in arca:
         if id(r_arca) not in arca_usados:
             monto = r_arca["monto_usd_arca"]
@@ -2271,7 +2271,7 @@ def _marcar_pv_no_electronicos(conciliacion: list, arca: list) -> None:
     ventas del local con controlador fiscal (ticket / ticket factura) o
     facturas manuales con CAI, que "Mis Comprobantes Emitidos" no lista
     porque solo trae comprobantes electrónicos. Siguen sumando en ventas y en
-    el Paso 2; lo que no se puede es validarlas contra ARCA en este cruce.
+    el Análisis Producto Ventas; lo que no se puede es validarlas contra ARCA en este cruce.
     """
     from collections import Counter
     pvs_arca = {r["numero"].split("-", 1)[0] for r in arca if "-" in r.get("numero", "")}
@@ -2301,7 +2301,7 @@ def resumen_pv_no_electronicos(conciliacion: list) -> list:
 
 
 def alerta_pv_no_electronicos(pvs: list) -> dict | None:
-    """Aviso explicativo para el auditor (se muestra en el resultado del Paso 1)."""
+    """Aviso explicativo para el auditor (se muestra en el resultado del Cruce de Base de Datos)."""
     if not pvs:
         return None
     n = sum(p["comprobantes"] for p in pvs)
@@ -2318,7 +2318,7 @@ def alerta_pv_no_electronicos(pvs: list) -> dict | None:
             f"tickets factura del local) o facturas manuales con CAI. ARCA no las "
             f"incluye en \"Mis Comprobantes Emitidos\" porque ese listado solo trae "
             f"comprobantes electrónicos. Por eso no se marcan como error: se suman al "
-            f"total de ventas y al análisis de productos (Paso 2), pero en este cruce "
+            f"total de ventas y al análisis de productos (Análisis Producto Ventas), pero en este cruce "
             f"no se pueden validar contra ARCA."
         ),
         "sugerencia": (

@@ -140,7 +140,7 @@ def generar_excel(db: Session, exp, tabla: str, cols: Optional[list] = None) -> 
 
     wb = Workbook()
     ws = wb.active
-    ws.title = conf["titulo"][:31].replace("/", "-")
+    ws.title = conf["titulo"].split(" - ", 1)[-1][:31].replace("/", "-")
     head_fill = PatternFill("solid", fgColor="1E1665")
     edit_fill = PatternFill("solid", fgColor="FFF3B0")
     for j, c in enumerate(cols, 1):

@@ -9,7 +9,7 @@ import remarkGfm from 'remark-gfm'
 
 /**
  * Chat del auditor con la IA (Opus) sobre el análisis de diferencias del
- * Paso 1, integrado al pie de la tarjeta del análisis. La IA tiene el mismo
+ * Cruce de Base de Datos, integrado al pie de la tarjeta del análisis. La IA tiene el mismo
  * contexto que usó para el análisis; si la pregunta menciona comprobantes
  * ("8-8784"), el backend le adjunta sus datos. Se pueden CITAR hallazgos
  * (hipótesis, alertas, revisiones) para preguntar directamente sobre ellos.

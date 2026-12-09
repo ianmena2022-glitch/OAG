@@ -422,7 +422,7 @@ function TabTiposCambio() {
         <p className="text-xs text-oag-muted mb-4">
           Archivo Excel con dos columnas: <strong>fecha</strong> y <strong>cotización</strong> (ARS/USD).
           Al cargar, reemplaza el maestro completo. Este maestro se usa para
-          convertir a USD en el Paso 1 y Paso 4 de <em>todos</em> los distribuidores —
+          convertir a USD en el Cruce de Base de Datos y Análisis de Compras de <em>todos</em> los distribuidores —
           ya no hace falta subir el archivo de TC por distribuidor.
         </p>
         <div className="max-w-sm">

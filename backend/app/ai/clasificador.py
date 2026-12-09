@@ -333,7 +333,7 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
                 "producto": nombre,
                 "agroquimico": "NO",
                 "syngenta": "NO",   # no-agroquímico → no puede ser Syngenta
-                # True = ajuste financiero/contable, no mercadería (lo excluye el Paso 2)
+                # True = ajuste financiero/contable, no mercadería (lo excluye el Análisis Producto Ventas)
                 "concepto": r.get("concepto") is True,
                 "justificacion": r.get("justificacion", ""),
             })

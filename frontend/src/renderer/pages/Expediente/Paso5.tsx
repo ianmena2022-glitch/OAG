@@ -32,7 +32,7 @@ export default function Paso5({ expediente }: Props) {
       qc.invalidateQueries({ queryKey: ['paso5', expediente.id] })
       push('success', 'Informe ejecutivo generado')
     },
-    onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Paso 5'),
+    onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Informe Ejecutivo'),
   })
 
   const downloadMutation = useMutation({
@@ -51,7 +51,7 @@ export default function Paso5({ expediente }: Props) {
     <div className="space-y-5">
       <AvisoRevision expediente={expediente} />
       <div>
-        <h2 className="text-base font-semibold text-oag-text">Paso 5 — Informe Ejecutivo</h2>
+        <h2 className="text-base font-semibold text-oag-text">Informe Ejecutivo</h2>
         <p className="text-xs text-oag-muted mt-0.5">
           Genera el informe de presentación con los 3 anexos en Excel formateado.
         </p>
@@ -92,7 +92,7 @@ export default function Paso5({ expediente }: Props) {
 
         {!canRun && (
           <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded text-xs text-yellow-800">
-            Completar los Pasos 2, 3 y 4 para habilitar la generación del informe.
+            Completar los Análisis Producto Ventas, Cruce CRM y Análisis de Compras para habilitar la generación del informe.
           </div>
         )}
       </div>

@@ -70,7 +70,7 @@ def generar_justificaciones(diferencias: List[Dict]) -> List[Dict]:
             resultados.extend(batch_results)
         except Exception as e:
             # Cualquier falla de la IA (timeout, rate limit, JSON inválido, etc.)
-            # NO debe bloquear el Paso 3 — se marca como pendiente y listo.
+            # NO debe bloquear el Cruce CRM
             print(f"[JUSTIFICADOR] Batch {i}-{i+len(batch)} falló: {e}")
             for j in range(len(batch)):
                 resultados.append({

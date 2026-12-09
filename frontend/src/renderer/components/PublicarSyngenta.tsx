@@ -66,7 +66,7 @@ function Ventana({ expId, informeFinal, cerrar }: { expId: number; informeFinal?
         <div><label className="label">Título</label><input className="input-field" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ej. Primera etapa revisada" /></div>
         <div><label className="label">Detalle (opcional)</label><textarea className="input-field h-24" value={texto} onChange={(e) => setTexto(e.target.value)} /></div>
         {tipo === 'informe_final' && (<>
-          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={adjInforme} onChange={(e) => setAdjInforme(e.target.checked)} />Adjuntar el informe del Paso 5</label>
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={adjInforme} onChange={(e) => setAdjInforme(e.target.checked)} />Adjuntar el informe del Informe Ejecutivo</label>
           <p className="text-xs text-amber-700">Publicar el informe final es la liberación a Syngenta: el distribuidor pasa a "Reportado". Se puede cuando el DS ya lo validó.</p>
         </>)}
         <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={avisar} onChange={(e) => setAvisar(e.target.checked)} />

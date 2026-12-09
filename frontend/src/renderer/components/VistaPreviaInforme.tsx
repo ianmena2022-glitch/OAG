@@ -5,7 +5,7 @@ import { pasosAPI } from '../lib/api'
 import { useNotificationStore } from '../store'
 import { cn, downloadBlob } from '../lib/utils'
 
-/** Los pasos 3-5 no se ejecutan hasta que el revisor aprueba la primera etapa (Pasos 1 y 2). */
+/** Los Cruce CRM, Análisis de Compras e Informe Ejecutivo no se ejecutan hasta que el revisor aprueba la primera etapa (Cruce de Base de Datos y Análisis Producto Ventas). */
 export const bloqueadoPorRevision = (exp: { revision1_aprobada?: boolean }) => !exp?.revision1_aprobada
 
 export function AvisoRevision({ expediente }: { expediente: { revision1_aprobada?: boolean; etapa?: string } }) {
@@ -16,8 +16,8 @@ export function AvisoRevision({ expediente }: { expediente: { revision1_aprobada
       <Lock size={14} className="text-amber-700 flex-shrink-0 mt-0.5" />
       <p className="text-xs text-amber-900">
         {enRevision
-          ? <>La primera etapa (Pasos 1 y 2) <b>está en supervisión</b>. Cuando el revisor la apruebe vas a poder seguir con este paso.</>
-          : <>Para seguir, la primera etapa (Pasos 1 y 2) tiene que estar <b>revisada y aprobada</b>. Mandala a revisión con el botón
+          ? <>La primera etapa (Cruce de Base de Datos y Análisis Producto Ventas) <b>está en supervisión</b>. Cuando el revisor la apruebe vas a poder seguir con este paso.</>
+          : <>Para seguir, la primera etapa (Cruce de Base de Datos y Análisis Producto Ventas) tiene que estar <b>revisada y aprobada</b>. Mandala a revisión con el botón
             "Enviar a revisión" del panel del distribuidor.</>}
       </p>
     </div>
@@ -64,7 +64,7 @@ function Visor({ expId, cerrar }: { expId: number; cerrar: () => void }) {
           <Eye size={16} className="text-oag-blue" />
           <div className="flex-1">
             <h3 className="font-semibold text-sm">Vista previa del informe final</h3>
-            <p className="text-xs text-oag-muted">Así saldría el informe con los datos actuales (incluye las ediciones). No reemplaza el informe del Paso 5.</p>
+            <p className="text-xs text-oag-muted">Así saldría el informe con los datos actuales (incluye las ediciones). No reemplaza el informe del Informe Ejecutivo.</p>
           </div>
           <button className="btn-secondary !text-xs flex items-center gap-1" onClick={bajar} disabled={bajando || !data}>
             {bajando ? <Loader size={12} className="animate-spin" /> : <Download size={12} />} Descargar Excel

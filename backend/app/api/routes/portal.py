@@ -84,7 +84,7 @@ def publicar(expediente_id: int = Form(...), tipo: str = Form("actualizacion"), 
                                            ResultadoPaso.subtipo == "informe").first()
         if not r or not r.archivo_path or not os.path.exists(r.archivo_path):
             db.rollback()
-            raise HTTPException(400, "No hay informe del Paso 5 para adjuntar: generalo primero")
+            raise HTTPException(400, "No hay informe del Informe Ejecutivo para adjuntar: generalo primero")
         nombre = f"Informe final - {exp.nombre_distribuidor} {exp.anio_analisis}.xlsx"
         shutil.copyfile(r.archivo_path, os.path.join(d, nombre))
         archivos.append({"nombre": nombre, "ruta": os.path.join(d, nombre), "size": os.path.getsize(r.archivo_path)})

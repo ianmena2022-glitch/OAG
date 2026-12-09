@@ -154,9 +154,9 @@ export default function Paso1({ expediente }: Props) {
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['expediente', String(expediente.id)] })
       qc.invalidateQueries({ queryKey: ['paso1', expediente.id] })
-      push('success', 'Paso 1 ejecutado correctamente')
+      push('success', 'Cruce de Base de Datos ejecutado correctamente')
     },
-    onError: (err: any) => push('error', err.response?.data?.detail || 'Error al ejecutar Paso 1'),
+    onError: (err: any) => push('error', err.response?.data?.detail || 'Error al ejecutar Cruce de Base de Datos'),
   })
 
   const conciliacion = resultado?.conciliacion || []
@@ -186,7 +186,7 @@ export default function Paso1({ expediente }: Props) {
       key: 'estado', label: 'Estado', width: '130px', align: 'center',
       render: (v, row: any) => {
         // Para MANUAL: marcar si está incompleta (sin clasificación agroquímico/Syngenta)
-        // — no aporta al Paso 3 hasta que se complete.
+        // — no aporta al Cruce CRM hasta que se complete.
         const incompleta =
           v === 'MANUAL' &&
           (row?.anotacion?.es_agroquimico == null ||
@@ -202,7 +202,7 @@ export default function Paso1({ expediente }: Props) {
             {incompleta && (
               <span
                 className="text-[10px] text-orange-700 font-medium"
-                title="Falta clasificar como agroquímico Syngenta. No se incluye en Paso 3."
+                title="Falta clasificar como agroquímico Syngenta. No se incluye en Cruce CRM."
               >
                 ⚠ sin clasificar
               </span>
@@ -237,7 +237,7 @@ export default function Paso1({ expediente }: Props) {
       )}
       {/* Header */}
       <div>
-        <h2 className="text-base font-semibold text-oag-text">Paso 1 — Cruce de Base de Datos</h2>
+        <h2 className="text-base font-semibold text-oag-text">Cruce de Base de Datos</h2>
         <p className="text-xs text-oag-muted mt-0.5">
           Comparación de bajada de gestión vs comprobantes emitidos (ARCA). Universo de referencia: ARCA.
         </p>
@@ -378,7 +378,7 @@ export default function Paso1({ expediente }: Props) {
           <p className="text-xs text-oag-muted leading-relaxed">
             <strong className="text-oag-text">Importante:</strong> Las notas de crédito se negativizan automáticamente.
             Todo se convierte a USD usando los tipos de cambio provistos. La tolerancia de diferencia es de USD 1 por redondeo.
-            La bajada de gestión normalizada queda disponible para el Paso 2.
+            La bajada de gestión normalizada queda disponible para el Análisis Producto Ventas.
           </p>
         </div>
         <button

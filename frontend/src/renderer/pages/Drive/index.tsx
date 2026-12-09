@@ -1,3 +1,4 @@
+import { PASO_LABELS } from '../../lib/utils'
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -158,7 +159,7 @@ export default function DrivePage() {
                             className={cn('w-full flex items-center gap-1.5 px-2 py-1 rounded text-left',
                               activa ? 'bg-oag-accent/20 font-medium' : 'hover:bg-oag-zebra')}>
                             {activa ? <FolderOpen size={13} /> : <Folder size={13} className="text-oag-muted" />}
-                            <span className="flex-1 truncate">{c.nombre}</span>
+                            <span className="flex-1 truncate">{c.paso ? PASO_LABELS[c.paso] : c.nombre}</span>
                             <span className="text-xs text-oag-muted">{c.archivos || ''}</span>
                           </button>
                         )
@@ -184,7 +185,7 @@ export default function DrivePage() {
                 : sel ? (
                   <span className="flex items-center gap-2 truncate">
                     <span className="text-oag-muted truncate">{sel.exp.ruta} /</span>
-                    <b>{sel.carpeta.nombre}</b>
+                    <b>{sel.carpeta.paso ? PASO_LABELS[sel.carpeta.paso] : sel.carpeta.nombre}</b>
                     <button title="Abrir distribuidor" onClick={() => navigate(`/expediente/${sel.exp.expediente_id}`)}>
                       <ExternalLink size={13} className="text-oag-muted" />
                     </button>

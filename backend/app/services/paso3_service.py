@@ -1,5 +1,5 @@
 """
-Paso 3 — Cruce CRM
+Cruce CRM
 Compara agroquímicos Syngenta (bajada de gestión) vs CRM de Syngenta.
 Genera conciliación con justificaciones IA.
 """
@@ -366,7 +366,7 @@ def _numero_crm_a_estandar(valor: str) -> str:
         (cuenta) | (tipo) | (numero fiscal compuesto)
 
     Esta función extrae la parte fiscal y la normaliza al mismo formato que
-    usa Paso 1 ("PPPPP-NNNNNNNN") para que el cruce matchee.
+    usa Cruce de Base de Datos ("PPPPP-NNNNNNNN") para que el cruce matchee.
     """
     if not valor or (isinstance(valor, float) and pd.isna(valor)):
         return ""
@@ -374,7 +374,7 @@ def _numero_crm_a_estandar(valor: str) -> str:
     # Si tiene '|', tomar la última parte (el número fiscal compuesto)
     if "|" in s:
         s = s.split("|")[-1]
-    # Extraer solo dígitos y normalizar usando la misma función de Paso 1
+    # Extraer solo dígitos y normalizar usando la misma función de Cruce de Base de Datos
     digitos = _solo_digitos(s)
     if not digitos:
         return ""
@@ -510,19 +510,19 @@ def ejecutar_paso3(
     anotaciones_manuales: list = None,
 ) -> dict:
     """
-    Cruza agroquímicos Syngenta (Paso 2) vs CRM.
+    Cruza agroquímicos Syngenta (Análisis Producto Ventas) vs CRM.
 
     El archivo CRM de Syngenta contiene reportes de TODOS los distribuidores;
     se filtra al distribuidor del expediente por CUIT antes de cruzar.
 
-    anotaciones_manuales: list de dicts con anotaciones manuales del Paso 1
+    anotaciones_manuales: list de dicts con anotaciones manuales del Cruce de Base de Datos
     (comprobantes ARCA que el auditor completó a mano porque la gestión
     auto-detectada no los tenía). Se agregan al lado gestión del cruce para
     que aparezcan como matches en lugar de SOLO_CRM erróneos.
     """
     # Cargar datos
     df_agro = pd.read_excel(path_agroquimicos_syngenta, dtype=str)
-    # Conceptos (no productos) que la IA del Paso 2 detectó en este expediente.
+    # Conceptos (no productos) que la IA del Análisis Producto Ventas detectó en este expediente.
     conceptos_ia = cargar_conceptos_ia(os.path.join(settings.UPLOAD_DIR, str(expediente_id)))
 
     # ── Lectura del CRM con FILTRO INLINE (streaming) ───────────────────────
@@ -598,7 +598,7 @@ def ejecutar_paso3(
     # bajada_syngenta ya filtrada — _preparar_gestion tolera ambos esquemas).
     df_gestion = _preparar_gestion(df_agro)
 
-    # ── Anotaciones manuales del Paso 1 ─────────────────────────────────────
+    # ── Anotaciones manuales del Cruce de Base de Datos ─────────────────────────────────────
     # Solo se agregan al cruce las que vienen COMPLETAS:
     #   - monto_gestion_usd > 0 (sin monto no aportan al match)
     #   - producto con texto (sino no podemos cruzar con CRM por producto)
@@ -618,7 +618,7 @@ def ejecutar_paso3(
     df_crm = _preparar_crm(df_crm)
 
     # ── Filtrar gestión usando el CRM como GROUND TRUTH ──────────────────────
-    # En vez de confiar en la clasificación con IA del Paso 2 (que tiene falsos
+    # En vez de confiar en la clasificación con IA del Análisis Producto Ventas (que tiene falsos
     # positivos y negativos), usamos las marcas que aparecen en el CRM del
     # distribuidor para decidir qué líneas de gestión son Syngenta. Esto
     # garantiza que las dos sumas que comparamos (gestión vs CRM) midan
@@ -688,7 +688,7 @@ def ejecutar_paso3(
         # de exportación completa
         "total": len(conciliacion),
         "ok": sum(1 for r in conciliacion if r.get("estado") == "OK"),
-        # Totales en USD (los usan el chequeo cruzado Paso 3 vs Paso 2 y el
+        # Totales en USD (los usan el chequeo cruzado Cruce CRM vs Análisis Producto Ventas y el
         # Excel de exportación completa)
         "monto_gestion_total_usd": round(sum(r.get("monto_gestion_usd") or 0 for r in conciliacion), 2),
         "monto_crm_total_usd": round(sum(r.get("monto_crm_usd") or 0 for r in conciliacion), 2),
@@ -730,7 +730,7 @@ def _preparar_gestion(df: pd.DataFrame) -> pd.DataFrame:
     Normaliza el DataFrame de gestión Syngenta para el cruce con CRM.
 
     Es tolerante a los dos esquemas en los que puede venir el archivo:
-      - Esquema nuevo (Paso 1 line-item): tipo, numero, fecha, cliente,
+      - Esquema nuevo (Cruce de Base de Datos line-item): tipo, numero, fecha, cliente,
         cuit_cliente, articulo, monto_usd, ...
       - Esquema viejo: tipo_comprobante, numero_comprobante, ...
     Y también a columnas faltantes (ej: 'cantidad' puede no existir todavía).
@@ -761,7 +761,7 @@ def _preparar_gestion(df: pd.DataFrame) -> pd.DataFrame:
     df["articulo"] = _col_or_default("articulo", default="").fillna("").astype(str).str.strip().str.upper()
 
     # cantidad puede no existir si la bajada se generó con la versión vieja
-    # de Paso 1 (que no la capturaba) — default 0.
+    # de Cruce de Base de Datos (que no la capturaba) — default 0.
     df["cantidad"] = pd.to_numeric(
         _col_or_default("cantidad", default=0), errors="coerce"
     ).fillna(0)
@@ -784,7 +784,7 @@ def _preparar_crm(df: pd.DataFrame) -> pd.DataFrame:
 
     df["fecha_crm"] = parse_fechas(_serie("fecha_crm", default=""))
     # Normalizar el "Numero de factura" del CRM (formato "AXXX|FC|A000600020954")
-    # al mismo formato que usa Paso 1 (PPPPP-NNNNNNNN), sino el cruce nunca matchea.
+    # al mismo formato que usa Cruce de Base de Datos (PPPPP-NNNNNNNN), sino el cruce nunca matchea.
     df["numero_crm"] = _serie("numero_crm", default="").astype(str).apply(_numero_crm_a_estandar)
     df["cuit_cliente_crm"] = _serie("cuit_cliente_crm", default="").astype(str).apply(_solo_digitos)
     df["producto_crm"] = _serie("producto_crm", default="").astype(str).str.strip().str.upper()
@@ -998,7 +998,7 @@ def _cruzar_crm(df_gestion: pd.DataFrame, df_crm: pd.DataFrame,
             # o contable interno (DIFERENCIA DE COTIZACIÓN, CAMBIO DE TITULAR,
             # HONORARIOS, etc.). Estos nunca van al CRM — si los incluimos como
             # SOLO_GESTION generamos falsos positivos que confunden al auditor.
-            # Detectamos por el nombre del producto (mismo criterio que Paso 2).
+            # Detectamos por el nombre del producto (mismo criterio que Análisis Producto Ventas).
             prod_str = str(gr["productos"] or "").strip()
             if prod_str and es_articulo_no_producto(prod_str, conceptos_extra):
                 continue  # ignorar — es ajuste interno, no venta Syngenta

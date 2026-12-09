@@ -2,7 +2,7 @@
 
 Las ediciones se guardan aparte (EdicionTabla) y además se escriben en
 ResultadoPaso.datos, así TODO lo que lee esos datos (pantallas, exportaciones,
-informe del Paso 5, chat) ve la versión editada. Cuando un paso se vuelve a
+informe del Informe Ejecutivo, chat) ve la versión editada. Cuando un paso se vuelve a
 correr, `reaplicar` vuelve a poner las ediciones activas sobre el resultado
 nuevo (por clave de fila), para que no se pierdan.
 """
@@ -22,24 +22,24 @@ MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto
 # a correr para que el cambio llegue a sus resultados.
 TABLAS = {
     "p1_conciliacion": {"paso": 1, "subtipo": "conciliacion", "clave": ["key"],
-                        "titulo": "Paso 1 - Conciliacion por comprobante", "afecta": []},
+                        "titulo": "Cruce de Base de Datos - Conciliacion por comprobante", "afecta": []},
     "p2_ranking_clientes": {"paso": 2, "subtipo": "ranking_clientes", "clave": ["cliente"],
-                            "titulo": "Paso 2 - Ranking clientes", "afecta": []},
+                            "titulo": "Análisis Producto Ventas - Ranking clientes", "afecta": []},
     "p2_ranking_productos": {"paso": 2, "subtipo": "ranking_productos", "clave": ["articulo"],
-                             "titulo": "Paso 2 - Ranking productos", "afecta": []},
+                             "titulo": "Análisis Producto Ventas - Ranking productos", "afecta": []},
     "p2_muestreo": {"paso": 2, "subtipo": "muestreo", "clave": ["tipo_comprobante", "numero_comprobante"],
-                    "titulo": "Paso 2 - Muestreo", "afecta": []},
+                    "titulo": "Análisis Producto Ventas - Muestreo", "afecta": []},
     "p2_clasificacion": {"paso": 2, "subtipo": "clasificacion", "clave": ["articulo"],
-                         "titulo": "Paso 2 - Clasificacion", "afecta": [2, 3, 5]},
+                         "titulo": "Análisis Producto Ventas - Clasificacion", "afecta": [2, 3, 5]},
     "p2_excluidos": {"paso": 2, "subtipo": "totales", "subclave": "excluidos_no_producto",
-                     "clave": ["articulo", "motivo"], "titulo": "Paso 2 - No productos", "afecta": []},
+                     "clave": ["articulo", "motivo"], "titulo": "Análisis Producto Ventas - No productos", "afecta": []},
     "p2_tabla_apertura": {"paso": 2, "subtipo": "tabla_apertura", "clave": ["articulo"],
-                          "titulo": "Paso 2 - Tabla de apertura", "afecta": [5]},
+                          "titulo": "Análisis Producto Ventas - Tabla de apertura", "afecta": [5]},
     "p3_conciliacion": {"paso": 3, "subtipo": "conciliacion",
                         "clave": ["tipo_comprobante", "numero_comprobante", "producto"],
-                        "titulo": "Paso 3 - Conciliacion CRM", "afecta": [5]},
+                        "titulo": "Cruce CRM - Conciliacion CRM", "afecta": [5]},
     "p4_resumen": {"paso": 4, "subtipo": "resumen", "clave": ["cuit_proveedor", "nombre_proveedor"],
-                   "titulo": "Paso 4 - Resumen compras", "afecta": [5]},
+                   "titulo": "Análisis de Compras - Resumen compras", "afecta": [5]},
 }
 
 # Por subtipo de ResultadoPaso, qué tablas viven ahí (para reaplicar al guardar).
@@ -96,7 +96,7 @@ def _estado_por_montos(fila: dict, col_g: str, col_o: str, solo_otro: str, solo_
 def _ok_p3(g: float, c: float) -> bool:
     diff = abs(g - c)
     mx = max(abs(g), abs(c))
-    return diff <= 5.0 or (mx > 0 and diff / mx <= 0.05)   # = tolerancia del Paso 3
+    return diff <= 5.0 or (mx > 0 and diff / mx <= 0.05)   # = tolerancia del Cruce CRM
 
 
 def _recalcular_fila(tabla: str, fila: dict, columna: Optional[str] = None) -> None:
@@ -107,7 +107,7 @@ def _recalcular_fila(tabla: str, fila: dict, columna: Optional[str] = None) -> N
             fila["diferencia_usd"] = round(_num(fila.get("monto_usd_gestion")) - _num(fila.get("monto_usd_arca")), 2)
         if columna in ("monto_usd_gestion", "monto_usd_arca"):
             _estado_por_montos(fila, "monto_usd_gestion", "monto_usd_arca", "SOLO_ARCA", "SOLO_GESTION",
-                               lambda g, a: abs(g - a) <= 1.0)   # = tolerancia del Paso 1
+                               lambda g, a: abs(g - a) <= 1.0)   # = tolerancia del Cruce de Base de Datos
     elif tabla == "p3_conciliacion":
         fila["diferencia_cantidad"] = round(_num(fila.get("cantidad_gestion")) - _num(fila.get("cantidad_crm")), 4)
         fila["diferencia_monto"] = round(_num(fila.get("monto_gestion_usd")) - _num(fila.get("monto_crm_usd")), 2)
@@ -245,7 +245,7 @@ def reaplicar(db: Session, exp_id: int, paso: int, subtipo: str, datos):
 
 def overrides_clasificacion(db: Session, exp_id: int) -> dict:
     """{articulo: {agroquimico, syngenta}} editados a mano en la clasificación
-    del Paso 2. El Paso 2 los respeta al volver a correrse."""
+    del Análisis Producto Ventas. El Análisis Producto Ventas los respeta al volver a correrse."""
     out: dict[str, dict] = {}
     for e in ediciones_activas(db, exp_id, "p2_clasificacion"):
         if e.columna in ("agroquimico", "syngenta"):

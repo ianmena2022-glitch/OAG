@@ -24,6 +24,7 @@ from ...services import paso4_service, paso5_service
 from ...ai.validator import validar_paso, combinar_validacion
 from ...core.logger import log as _log
 import time
+from ...core.pasos import nombre_paso
 
 router = APIRouter(prefix="/expedientes/{exp_id}/pasos", tags=["pasos"])
 
@@ -94,11 +95,11 @@ def stock_del_ds(db, exp_id: int) -> list:
 
 
 def _exigir_primera_revision(exp):
-    """Con los Pasos 1 y 2 hechos, no se sigue hasta que el revisor apruebe la
+    """Con los Cruce de Base de Datos y Análisis Producto Ventas hechos, no se sigue hasta que el revisor apruebe la
     primera etapa (etapa 7 del CRM en adelante)."""
     if not exp.revision1_aprobada:
         raise HTTPException(
-            400, "La primera etapa (Pasos 1 y 2) tiene que estar revisada y aprobada por el revisor "
+            400, "La primera etapa (Cruce de Base de Datos y Análisis Producto Ventas) tiene que estar revisada y aprobada por el revisor "
                  "antes de seguir con los pasos siguientes. Mandala a revisión desde el expediente.")
 
 
@@ -106,7 +107,7 @@ def _marcar_paso_completado(exp, paso, db):
     # IMPORTANTE: hacer una COPIA de la lista. Si modificamos in-place la lista
     # existente y reasignamos la misma referencia, SQLAlchemy no detecta el
     # cambio en la columna JSON y el commit es un no-op. Esto hacía que solo
-    # Paso 1 se marcara (porque arrancaba en None) y los siguientes nunca.
+    # Cruce de Base de Datos se marcara (porque arrancaba en None) y los siguientes nunca.
     completados = list(exp.pasos_completados or [])
     if paso not in completados:
         completados.append(paso)
@@ -123,8 +124,8 @@ def _marcar_paso_completado(exp, paso, db):
 
 def _log_paso_inicio(db, exp_id, user_id, paso):
     _log(db, expediente_id=exp_id, user_id=user_id, paso=paso,
-         nivel="info", evento="paso_iniciado", mensaje=f"Paso {paso} iniciado")
-    # CRM: ejecutar los pasos 1-2 lleva a la etapa 5 y los pasos 3-5 a la 8
+         nivel="info", evento="paso_iniciado", mensaje=f"{nombre_paso(paso)} iniciado")
+    # CRM: ejecutar los Cruce de Base de Datos y Análisis Producto Ventas lleva a la etapa 5 y los Cruce CRM, Análisis de Compras e Informe Ejecutivo a la 8
     try:
         from ...services.crm_service import avance_al_ejecutar
         exp = db.get(Expediente, exp_id)
@@ -137,14 +138,14 @@ def _log_paso_inicio(db, exp_id, user_id, paso):
 def _log_paso_fin(db, exp_id, user_id, paso, t0, contexto=None):
     _log(db, expediente_id=exp_id, user_id=user_id, paso=paso,
          nivel="info", evento="paso_completado",
-         mensaje=f"Paso {paso} ejecutado correctamente",
+         mensaje=f"{nombre_paso(paso)} ejecutado correctamente",
          contexto=contexto, duracion_ms=int((time.time() - t0) * 1000))
 
 
 def _log_paso_error(db, exp_id, user_id, paso, t0, exc, tb_str=None):
     _log(db, expediente_id=exp_id, user_id=user_id, paso=paso,
          nivel="error", evento="paso_error",
-         mensaje=f"Paso {paso} falló: {type(exc).__name__}: {str(exc)[:500] or '(sin mensaje)'}",
+         mensaje=f"{nombre_paso(paso)} falló: {type(exc).__name__}: {str(exc)[:500] or '(sin mensaje)'}",
          contexto={"traceback": tb_str} if tb_str else None,
          duracion_ms=int((time.time() - t0) * 1000))
 
@@ -187,7 +188,7 @@ def _safe_validar(db, exp_id: int, paso: int, build_validacion):
 
 
 def _parser_diag_paso1(db: Session, exp_id: int) -> list:
-    """Diagnóstico del parser guardado del Paso 1 (qué columna de monto se usó, etc.)."""
+    """Diagnóstico del parser guardado del Cruce de Base de Datos (qué columna de monto se usó, etc.)."""
     r = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id,
                                        ResultadoPaso.paso == 1,
                                        ResultadoPaso.subtipo == "parser_diagnostico").first()
@@ -197,7 +198,7 @@ def _parser_diag_paso1(db: Session, exp_id: int) -> list:
 def _generar_hipotesis_paso1(db: Session, exp, conciliacion: list, resumen: dict,
                              path_bajada: Optional[str]) -> Optional[dict]:
     """
-    "Posibles causas de las diferencias" (IA) del Paso 1. Best-effort: si la
+    "Posibles causas de las diferencias" (IA) del Cruce de Base de Datos. Best-effort: si la
     IA no está disponible, guarda el error para mostrarlo y NO bloquea el paso.
     """
     from ...ai.hipotesis import evidencia_paso1, generar_analisis_paso1, hay_algo_que_explicar
@@ -228,8 +229,8 @@ def _generar_hipotesis_paso1(db: Session, exp, conciliacion: list, resumen: dict
 
 def _get_resumen_paso(db: Session, exp_id: int, paso: int) -> dict:
     """Lee el subtipo 'resumen' o 'totales' del paso indicado. {} si no existe."""
-    # Paso 1 y 3 guardan su resumen como dict en "resumen"; los demás en
-    # "totales" (el "resumen" del Paso 4 es una lista por proveedor).
+    # Cruce de Base de Datos y 3 guardan su resumen como dict en "resumen"; los demás en
+    # "totales" (el "resumen" del Análisis de Compras es una lista por proveedor).
     sub = "resumen" if paso in (1, 3) else "totales"
     rp = db.query(ResultadoPaso).filter(
         ResultadoPaso.expediente_id == exp_id,
@@ -268,36 +269,36 @@ def _cross_step_checks(db: Session, exp_id: int, paso: int) -> list[dict]:
                             f"Valores: {a:,.0f} vs {b:,.0f}."),
             })
 
-    # ── Paso 2 vs Paso 1 ──────────────────────────────────────────────
+    # ── Análisis Producto Ventas vs Cruce de Base de Datos ──────────────────────────────────────────────
     if paso == 2:
         r1 = _get_resumen_paso(db, exp_id, 1)
         r2 = _get_resumen_paso(db, exp_id, 2)
         t1_gestion = r1.get("monto_total_gestion_usd")
-        # Paso 2 excluye a propósito los no-productos (intereses, servicios…):
+        # Análisis Producto Ventas excluye a propósito los no-productos (intereses, servicios…):
         # se suman antes de comparar para no dar una alerta falsa.
         t2_facturado = (r2.get("total_facturado_usd") or 0) + (r2.get("excluido_no_producto_usd") or 0)
         _ratio_check(
             t2_facturado, t1_gestion, 0.05,
-            "Paso 2 vs Paso 1: total facturado",
-            "Paso 2.total_facturado vs Paso 1.total_gestion",
+            "Análisis Producto Ventas vs Cruce de Base de Datos: total facturado",
+            "Análisis Producto Ventas.total_facturado vs Cruce de Base de Datos.total_gestion",
         )
 
-    # ── Paso 3 vs Paso 2 ──────────────────────────────────────────────
+    # ── Cruce CRM vs Análisis Producto Ventas ──────────────────────────────────────────────
     if paso == 3:
         r2 = _get_resumen_paso(db, exp_id, 2)
         r3 = _get_resumen_paso(db, exp_id, 3)
         t2_syngenta = r2.get("total_syngenta_usd")
-        # Paso 3 puede tener varios totales — buscar el de gestion matched
+        # Cruce CRM puede tener varios totales — buscar el de gestion matched
         t3_gestion = r3.get("monto_gestion_total_usd") or r3.get("monto_g_total") \
                        or r3.get("total_gestion_usd")
         if t2_syngenta and t3_gestion:
             _ratio_check(
                 t3_gestion, t2_syngenta, 0.10,
-                "Paso 3 vs Paso 2: monto Syngenta",
-                "Paso 3.gestion vs Paso 2.total_syngenta",
+                "Cruce CRM vs Análisis Producto Ventas: monto Syngenta",
+                "Cruce CRM.gestion vs Análisis Producto Ventas.total_syngenta",
             )
 
-    # ── Paso 4: sanity check de escala vs ARCA (compras vs ventas) ────
+    # ── Análisis de Compras: sanity check de escala vs ARCA (compras vs ventas) ────
     if paso == 4:
         r1 = _get_resumen_paso(db, exp_id, 1)
         r4 = _get_resumen_paso(db, exp_id, 4)
@@ -310,7 +311,7 @@ def _cross_step_checks(db: Session, exp_id: int, paso: int) -> list[dict]:
             if ratio < 0.3 or ratio > 1.5:
                 alertas.append({
                     "nivel": "warning",
-                    "titulo": "Paso 4: escala de compras sospechosa vs ventas",
+                    "titulo": "Análisis de Compras: escala de compras sospechosa vs ventas",
                     "mensaje": (
                         f"Compras (USD {t4_compras:,.0f}) representan {ratio*100:.0f}% "
                         f"de las ventas (USD {t1_arca:,.0f}). Fuera del rango típico "
@@ -378,7 +379,7 @@ def ejecutar_paso1(
                       "anio_analisis": exp.anio_analisis})
     except Exception as e:
         _log_paso_error(db, exp_id, current_user.id, 1, _t0, e, traceback.format_exc())
-        raise HTTPException(500, f"Error en Paso 1: {str(e)}")
+        raise HTTPException(500, f"Error en Cruce de Base de Datos: {str(e)}")
 
     _save_resultado(db, exp_id, 1, "conciliacion", datos=resultado["conciliacion"])
     _save_resultado(db, exp_id, 1, "resumen", datos=resultado["resumen"])
@@ -500,7 +501,7 @@ def resultado_paso1(
         ResultadoPaso.paso == 1,
     ).all()
     if not res:
-        raise HTTPException(404, "Paso 1 no ejecutado aún")
+        raise HTTPException(404, "Cruce de Base de Datos no ejecutado aún")
 
     datos = {r.subtipo: r.datos for r in res}
     datos.pop("evidencia_ia", None)   # solo la usa el chat; no viajar al front
@@ -558,7 +559,7 @@ def regenerar_hipotesis_paso1(
     res = {r.subtipo: r for r in db.query(ResultadoPaso).filter(
         ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1).all()}
     if "conciliacion" not in res:
-        raise HTTPException(404, "Paso 1 no ejecutado aún")
+        raise HTTPException(404, "Cruce de Base de Datos no ejecutado aún")
     conciliacion = res["conciliacion"].datos or []
     resumen = _recalcular_resumen(conciliacion, (res.get("resumen").datos if res.get("resumen") else {}) or {})
     bajada = res.get("bajada_normalizada")
@@ -567,7 +568,7 @@ def regenerar_hipotesis_paso1(
     return {"hipotesis": datos}
 
 
-# ── Chat del auditor con la IA sobre el análisis del Paso 1 ───────────────────
+# ── Chat del auditor con la IA sobre el análisis del Cruce de Base de Datos ───────────────────
 
 class ChatPayload(BaseModel):
     mensaje: str
@@ -591,7 +592,7 @@ def listar_chat_paso1(exp_id: int, db: Session = Depends(get_db),
 @router.post("/1/chat")
 def enviar_chat_paso1(exp_id: int, payload: ChatPayload, db: Session = Depends(get_db),
                       current_user: User = Depends(get_current_user)):
-    """El auditor le pregunta a la IA con todo el contexto del análisis del Paso 1."""
+    """El auditor le pregunta a la IA con todo el contexto del análisis del Cruce de Base de Datos."""
     from ...models.expediente import ChatMensaje
     from ...ai.hipotesis import (armar_contexto_chat, comprobantes_mencionados,
                                  datos_de_comprobantes, evidencia_paso1, responder_chat)
@@ -602,7 +603,7 @@ def enviar_chat_paso1(exp_id: int, payload: ChatPayload, db: Session = Depends(g
     res = {r.subtipo: r for r in db.query(ResultadoPaso).filter(
         ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1).all()}
     if "conciliacion" not in res:
-        raise HTTPException(404, "Paso 1 no ejecutado aún")
+        raise HTTPException(404, "Cruce de Base de Datos no ejecutado aún")
     conciliacion = res["conciliacion"].datos or []
     resumen = (res["resumen"].datos if res.get("resumen") else {}) or {}
     bajada = res["bajada_normalizada"].archivo_path if res.get("bajada_normalizada") else None
@@ -741,9 +742,9 @@ def ejecutar_paso2(
 ):
     exp = _get_exp(exp_id, db, current_user)
 
-    # Verificar Paso 1 completado
+    # Verificar Cruce de Base de Datos completado
     if 1 not in (exp.pasos_completados or []):
-        raise HTTPException(400, "Completar Paso 1 antes de ejecutar Paso 2")
+        raise HTTPException(400, "Completar Cruce de Base de Datos antes de ejecutar Análisis Producto Ventas")
 
     # Obtener bajada normalizada
     bajada_res = db.query(ResultadoPaso).filter(
@@ -784,7 +785,7 @@ def ejecutar_paso2(
         )
     except Exception as e:
         _log_paso_error(db, exp_id, current_user.id, 2, _t0, e, traceback.format_exc())
-        raise HTTPException(500, f"Error en Paso 2: {str(e)}")
+        raise HTTPException(500, f"Error en Análisis Producto Ventas: {str(e)}")
 
     _save_resultado(db, exp_id, 2, "ranking_clientes", datos=resultado["ranking_clientes"])
     _save_resultado(db, exp_id, 2, "ranking_productos", datos=resultado["ranking_productos"])
@@ -827,10 +828,10 @@ def resultado_paso2(
         ResultadoPaso.paso == 2,
     ).all()
     if not res:
-        raise HTTPException(404, "Paso 2 no ejecutado aún")
+        raise HTTPException(404, "Análisis Producto Ventas no ejecutado aún")
     datos = {r.subtipo: r.datos for r in res}
-    # Control: Paso 2 (productos + no productos) tiene que sumar lo mismo que la
-    # gestión del Paso 1 (misma bajada, mismos registros convertidos)
+    # Control: Análisis Producto Ventas (productos + no productos) tiene que sumar lo mismo que la
+    # gestión del Cruce de Base de Datos (misma bajada, mismos registros convertidos)
     tot2 = datos.get("totales") if isinstance(datos.get("totales"), dict) else {}
     r1 = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1,
                                         ResultadoPaso.subtipo == "resumen").first()
@@ -840,7 +841,7 @@ def resultado_paso2(
         datos["control_paso1"] = {"total_paso1_usd": g1, "total_paso2_usd": g2,
                                   "diferencia_usd": round(g2 - g1, 2), "ok": abs(g2 - g1) <= 1}
     # Facturas a revisar (bonificaciones/comisiones y competencia): resultados
-    # anteriores no las tienen → se calculan una vez desde la bajada del Paso 1
+    # anteriores no las tienen → se calculan una vez desde la bajada del Cruce de Base de Datos
     if tot2 and "facturas_revisar" not in tot2:
         try:
             import pandas as pd
@@ -912,14 +913,14 @@ def ejecutar_paso3(
     _exigir_primera_revision(exp)
 
     if 2 not in (exp.pasos_completados or []):
-        raise HTTPException(400, "Completar Paso 2 antes de ejecutar Paso 3")
+        raise HTTPException(400, "Completar Análisis Producto Ventas antes de ejecutar Cruce CRM")
 
     # Gestión a nivel línea para el cruce con CRM. Preferimos la bajada
-    # NORMALIZADA del Paso 1 (gestión completa, antes de cualquier filtro de
-    # IA) porque el Paso 3 ahora usa las marcas del CRM como ground truth
+    # NORMALIZADA del Cruce de Base de Datos (gestión completa, antes de cualquier filtro de
+    # IA) porque el Cruce CRM ahora usa las marcas del CRM como ground truth
     # para identificar productos Syngenta — más confiable que la clasificación
     # con IA. Si no hay bajada_normalizada (expediente viejo), caemos al
-    # archivo de Syngenta o de agroquímicos del Paso 2.
+    # archivo de Syngenta o de agroquímicos del Análisis Producto Ventas.
     def _archivo_paso(paso, subtipo):
         r = db.query(ResultadoPaso).filter(
             ResultadoPaso.expediente_id == exp_id,
@@ -936,15 +937,15 @@ def ejecutar_paso3(
     if not path_paso2:
         raise HTTPException(
             400,
-            "No se encontró la bajada de gestión normalizada. Re-ejecutá Paso 1.",
+            "No se encontró la bajada de gestión normalizada. Re-ejecutá Cruce de Base de Datos.",
         )
 
     # CRM
     path_crm = _get_archivo_path(exp_id, TipoArchivo.CRM, db)
 
-    # ── Anotaciones manuales del Paso 1 (solo las COMPLETAS) ────────────────
+    # ── Anotaciones manuales del Cruce de Base de Datos (solo las COMPLETAS) ────────────────
     # El auditor puede completar a mano comprobantes ARCA que la gestión no
-    # detectó (status MANUAL en Paso 1). Para que cuenten en el cruce con CRM
+    # detectó (status MANUAL en Cruce de Base de Datos). Para que cuenten en el cruce con CRM
     # tienen que estar bien clasificadas: agroquímico SÍ + producto + monto.
     # Las incompletas (cliente sin monto, sin clasificación) se ignoran para
     # no contaminar el cruce.
@@ -996,7 +997,7 @@ def ejecutar_paso3(
         tb = traceback.format_exc()
         print(f"[PASO 3] EXCEPTION: {tb}")
         _log_paso_error(db, exp_id, current_user.id, 3, _t0, e, tb)
-        raise HTTPException(500, f"Error en Paso 3: {type(e).__name__}: {str(e) or '(sin mensaje)'}")
+        raise HTTPException(500, f"Error en Cruce CRM: {type(e).__name__}: {str(e) or '(sin mensaje)'}")
 
     # Marcar completado primero — la validación que sigue es best-effort
     _marcar_paso_completado(exp, 3, db)
@@ -1024,7 +1025,7 @@ def resultado_paso3(
         ResultadoPaso.paso == 3,
     ).all()
     if not res:
-        raise HTTPException(404, "Paso 3 no ejecutado aún")
+        raise HTTPException(404, "Cruce CRM no ejecutado aún")
     return {r.subtipo: r.datos for r in res}
 
 
@@ -1071,7 +1072,7 @@ def ejecutar_paso4(
         )
     except Exception as e:
         _log_paso_error(db, exp_id, current_user.id, 4, _t0, e, traceback.format_exc())
-        raise HTTPException(500, f"Error en Paso 4: {str(e)}")
+        raise HTTPException(500, f"Error en Análisis de Compras: {str(e)}")
 
     _save_resultado(db, exp_id, 4, "resumen", datos=resultado["resumen"])
     _save_resultado(db, exp_id, 4, "totales", datos=resultado["totales"])
@@ -1107,7 +1108,7 @@ def resultado_paso4(
         ResultadoPaso.paso == 4,
     ).all()
     if not res:
-        raise HTTPException(404, "Paso 4 no ejecutado aún")
+        raise HTTPException(404, "Análisis de Compras no ejecutado aún")
     return {r.subtipo: r.datos for r in res}
 
 
@@ -1125,7 +1126,7 @@ def ejecutar_paso5(
     reqs = [2, 3, 4]
     faltantes = [p for p in reqs if p not in (exp.pasos_completados or [])]
     if faltantes:
-        raise HTTPException(400, f"Completar pasos {faltantes} antes del Paso 5")
+        raise HTTPException(400, f"Completar pasos {faltantes} antes del Informe Ejecutivo")
 
     # Cargar datos de pasos anteriores
     def get_datos(paso, subtipo):
@@ -1156,7 +1157,7 @@ def ejecutar_paso5(
         )
     except Exception as e:
         _log_paso_error(db, exp_id, current_user.id, 5, _t0, e, traceback.format_exc())
-        raise HTTPException(500, f"Error en Paso 5: {str(e)}")
+        raise HTTPException(500, f"Error en Informe Ejecutivo: {str(e)}")
 
     _save_resultado(db, exp_id, 5, "informe", archivo_path=resultado["excel_path"])
     _save_resultado(db, exp_id, 5, "totales", datos=resultado["totales"])
@@ -1186,7 +1187,7 @@ def _armar_informe_tmp(db, exp, destino: str):
 @router.get("/5/vista-previa")
 def vista_previa_informe(exp_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """El informe final tal como saldría ahora (con las ediciones), hoja por hoja,
-    para que el revisor lo vea antes de aprobar. No toca el resultado del Paso 5."""
+    para que el revisor lo vea antes de aprobar. No toca el resultado del Informe Ejecutivo."""
     import tempfile
     from openpyxl import load_workbook
     exp = _get_exp(exp_id, db, current_user)
@@ -1274,7 +1275,7 @@ def exportar_paso(
         .all()
     )
     if not resultados:
-        raise HTTPException(404, f"Paso {paso} no ejecutado aún")
+        raise HTTPException(404, f"{nombre_paso(paso)} no ejecutado aún")
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -1422,7 +1423,7 @@ def exportar_completo(
     row = 6
     def _metric_row(paso_num, label, value):
         nonlocal row
-        ws_m.cell(row=row, column=1, value=f"Paso {paso_num}").font = D_FONT
+        ws_m.cell(row=row, column=1, value=f"{nombre_paso(paso_num)}").font = D_FONT
         ws_m.cell(row=row, column=2, value=label).font = D_FONT
         ws_m.cell(row=row, column=3, value=value).font = D_FONT
         for col in range(1, 4):
@@ -1431,7 +1432,7 @@ def exportar_completo(
                 ws_m.cell(row=row, column=col).fill = Z_FILL
         row += 1
 
-    # Paso 1
+    # Cruce de Base de Datos
     r1 = data.get((1, "resumen")) or {}
     if r1:
         _metric_row(1, "ARCA total",           r1.get("total_arca"))
@@ -1442,7 +1443,7 @@ def exportar_completo(
         _metric_row(1, "Internos",              r1.get("internos"))
         _metric_row(1, "Monto ARCA (USD)",      round(r1.get("monto_total_arca_usd") or 0))
         _metric_row(1, "Monto Gestión (USD)",   round(r1.get("monto_total_gestion_usd") or 0))
-    # Paso 2
+    # Análisis Producto Ventas
     t2 = data.get((2, "totales")) or {}
     if t2:
         _metric_row(2, "Total facturado (USD)", round(t2.get("total_facturado_usd") or 0))
@@ -1451,7 +1452,7 @@ def exportar_completo(
         fac = t2.get("total_facturado_usd") or 0
         syn = t2.get("total_syngenta_usd") or 0
         _metric_row(2, "% Syngenta",            f"{syn/fac*100:.1f}%" if fac else "—")
-    # Paso 3
+    # Cruce CRM
     r3 = data.get((3, "resumen")) or {}
     if r3:
         _metric_row(3, "Total filas CRM",       r3.get("total"))
@@ -1460,7 +1461,7 @@ def exportar_completo(
         _metric_row(3, "Solo Gestión",          r3.get("solo_gestion"))
         _metric_row(3, "Monto Gestión (USD)",   round(r3.get("monto_gestion_total_usd") or 0))
         _metric_row(3, "Monto CRM (USD)",       round(r3.get("monto_crm_total_usd") or 0))
-    # Paso 4
+    # Análisis de Compras
     t4 = data.get((4, "totales")) or {}
     if t4:
         _metric_row(4, "Total compras (USD)",   round(t4.get("total_compras_usd") or 0))

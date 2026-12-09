@@ -9,7 +9,7 @@ const BACKEND_URL =
 
 export const api = axios.create({
   baseURL: BACKEND_URL,
-  // 10 min: Paso 2 (clasificación IA) y Paso 3 (justificaciones IA) pueden
+  // 10 min: Análisis Producto Ventas (clasificación IA) y Cruce CRM (justificaciones IA) pueden
   // tardar varios minutos cuando hay muchos productos/diferencias. Si el
   // frontend mata la request, el backend igual la termina pero queda perdida.
   timeout: 600000,
@@ -103,10 +103,10 @@ export const pasosAPI = {
     api.post(`/api/expedientes/${expId}/pasos/${paso}/ejecutar`),
   resultadoPaso: (expId: number, paso: number) =>
     api.get(`/api/expedientes/${expId}/pasos/${paso}/resultado`),
-  // "Posibles causas de las diferencias" (IA) del Paso 1
+  // "Posibles causas de las diferencias" (IA) del Cruce de Base de Datos
   regenerarHipotesis: (expId: number) =>
     api.post(`/api/expedientes/${expId}/pasos/1/hipotesis`),
-  // Chat del auditor con la IA sobre el análisis del Paso 1
+  // Chat del auditor con la IA sobre el análisis del Cruce de Base de Datos
   chatPaso1: (expId: number) => api.get(`/api/expedientes/${expId}/pasos/1/chat`),
   enviarChatPaso1: (expId: number, mensaje: string) =>
     api.post(`/api/expedientes/${expId}/pasos/1/chat`, { mensaje }),

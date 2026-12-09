@@ -1,3 +1,4 @@
+import { PASO_LABELS } from '../lib/utils'
 import React, { useState } from 'react'
 import { Sparkles, Upload, Loader, CheckCircle, XCircle, AlertTriangle, Brain } from 'lucide-react'
 import { useDropzone } from 'react-dropzone'
@@ -113,7 +114,7 @@ export default function RevisionPanel({ expedienteId, paso, onApplied }: Props) 
               <div className="flex items-center gap-2">
                 <Brain size={16} className="text-purple-700" />
                 <h2 className="text-sm font-semibold text-oag-text">
-                  Revisión con IA — Paso {paso}
+                  Revisión con IA — {PASO_LABELS[paso] ?? paso}
                 </h2>
               </div>
               <button onClick={handleClose} className="text-oag-muted hover:text-oag-text">✕</button>

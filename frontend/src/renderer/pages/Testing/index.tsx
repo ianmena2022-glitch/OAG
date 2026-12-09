@@ -58,7 +58,7 @@ function m(key: string, label: string, value: MetricValue,
   return { key, label, value, fmt, primary, group }
 }
 
-/** Lee la columna de monto total de una fila del resumen paso 4.
+/** Lee la columna de monto total de una fila del resumen Análisis de Compras.
  *  El backend puede usar "Total" (capital), "total_usd" o "monto_usd" según versión. */
 function _rowTotal(r: any): number {
   return Math.round(
@@ -78,7 +78,7 @@ function extractMetrics(paso: number, ejec: any, res: any): PasoMetrics {
 
   const metrics: Metric[] = []
 
-  // ── Paso 1 ────────────────────────────────────────────────────────────────
+  // ── Cruce de Base de Datos ────────────────────────────────────────────────────────────────
   if (paso === 1) {
     const r   = ejec?.resumen ?? res?.resumen ?? {}
     const con = res?.conciliacion ?? ejec?.conciliacion ?? []
@@ -137,7 +137,7 @@ function extractMetrics(paso: number, ejec: any, res: any): PasoMetrics {
     }
   }
 
-  // ── Paso 2 ────────────────────────────────────────────────────────────────
+  // ── Análisis Producto Ventas ────────────────────────────────────────────────────────────────
   else if (paso === 2) {
     const tot  = ejec?.totales  ?? res?.totales  ?? {}
     const clas = res?.clasificacion ?? ejec?.clasificacion ?? []
@@ -180,7 +180,7 @@ function extractMetrics(paso: number, ejec: any, res: any): PasoMetrics {
     )
   }
 
-  // ── Paso 3 ────────────────────────────────────────────────────────────────
+  // ── Cruce CRM ────────────────────────────────────────────────────────────────
   else if (paso === 3) {
     const r   = ejec?.resumen ?? res?.resumen ?? {}
     const con = res?.conciliacion ?? ejec?.conciliacion ?? []
@@ -241,7 +241,7 @@ function extractMetrics(paso: number, ejec: any, res: any): PasoMetrics {
     }
   }
 
-  // ── Paso 4 ────────────────────────────────────────────────────────────────
+  // ── Análisis de Compras ────────────────────────────────────────────────────────────────
   else if (paso === 4) {
     const tot    = ejec?.totales ?? res?.totales ?? {}
     // /ejecutar devuelve resumen_top20 (primeros 20); /resultado devuelve resumen completo
@@ -288,7 +288,7 @@ function extractMetrics(paso: number, ejec: any, res: any): PasoMetrics {
     }
   }
 
-  // ── Paso 5 ────────────────────────────────────────────────────────────────
+  // ── Informe Ejecutivo ────────────────────────────────────────────────────────────────
   else if (paso === 5) {
     const tot = ejec?.totales ?? res?.totales ?? {}
     const ventas  = Math.round(tot.total_ventas_usd  ?? 0)
@@ -311,7 +311,7 @@ function extractMetrics(paso: number, ejec: any, res: any): PasoMetrics {
 // Las de IA o TC llevan más margen.
 
 const TOL: Record<string, number> = {
-  // Paso 1 — conteos exactos (deterministas)
+  // Cruce de Base de Datos
   '1_total_arca':         0.00,
   '1_ok':                 0.00,
   '1_solo_arca':          0.00,
@@ -319,10 +319,10 @@ const TOL: Record<string, number> = {
   '1_internos':           0.00,
   '1_total_gestion':      0.01,   // TC muy pequeña variación
   '1_con_diferencia':     0.05,
-  // Paso 1 — montos (dependen de TC maestro)
+  // Cruce de Base de Datos
   '1_monto_arca_usd':     0.01,
   '1_monto_gestion_usd':  0.02,
-  // Paso 1 — derivados
+  // Cruce de Base de Datos
   '1_match_rate_pct':     0.003,  // 0.3%
   '1_solo_gestion_pct':   0.00,
   '1_monto_diff_pct':     0.005,
@@ -331,7 +331,7 @@ const TOL: Record<string, number> = {
   '1_nd_count':           0.00,
   '1_dif_abs_usd':        0.10,
 
-  // Paso 2 — IA puede variar ≤5%
+  // Análisis Producto Ventas
   '2_total_facturado_usd':  0.02,
   '2_total_syngenta_usd':   0.05,
   '2_total_agro_usd':       0.05,
@@ -342,7 +342,7 @@ const TOL: Record<string, number> = {
   '2_no_agro_prods':        0.05,
   '2_clas_total':           0.02,
 
-  // Paso 3 — conteos exactos
+  // Cruce CRM
   '3_total':              0.00,
   '3_ok_cruzado':         0.00,
   '3_solo_crm':           0.00,
@@ -354,14 +354,14 @@ const TOL: Record<string, number> = {
   '3_monto_crm_usd':      0.03,
   '3_monto_diff_pct':     0.02,
 
-  // Paso 4
+  // Análisis de Compras
   '4_total_compras_usd':  0.03,
   '4_proveedores_count':  0.00,
   '4_top_proveedor_usd':  0.05,
   '4_top_proveedor_pct':  0.02,
   '4_top3_pct':           0.02,
 
-  // Paso 5
+  // Informe Ejecutivo
   '5_total_ventas_usd':   0.03,
   '5_total_compras_usd':  0.03,
   '5_compras_ventas_ratio': 0.03,
@@ -540,7 +540,7 @@ function PasoRow({ result, golden }: { result: PasoResult; golden: GoldenData | 
           {status === 'error'         && <XCircle size={13} className="text-red-500" />}
         </div>
 
-        <span className="text-xs font-semibold text-gray-600 w-12 flex-shrink-0">Paso {paso}</span>
+        <span className="text-xs font-semibold text-gray-600 w-40 flex-shrink-0 truncate">{PASO_LABELS[paso] ?? paso}</span>
 
         {/* Métricas primarias inline */}
         {primary.length > 0 && status === 'ok' && (

@@ -1,5 +1,5 @@
 ﻿"""
-Paso 5 — Informe Ejecutivo (Compras y Ventas)
+Informe Ejecutivo
 Genera Excel + PDF con 3 anexos: Resumen Compras (top 90%), Venta Agroquímicos, Cruce CRM.
 """
 import os
@@ -36,7 +36,7 @@ def ejecutar_paso5(
     expediente_id: int,
 ) -> dict:
     """
-    Genera informe ejecutivo sin glosario (Paso 5).
+    Genera informe ejecutivo sin glosario (Informe Ejecutivo).
     """
     upload_dir = os.path.join(settings.UPLOAD_DIR, str(expediente_id))
     os.makedirs(upload_dir, exist_ok=True)

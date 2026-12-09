@@ -1,3 +1,4 @@
+import { PASO_LABELS } from '../../lib/utils'
 import React, { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Search, FileSpreadsheet, Maximize2, Loader } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -97,7 +98,7 @@ export default function DataTable<T extends Record<string, any>>({
         const r = await tablasAPI.guardar(editable.expId, editable.tabla, cambios)
         push('success', `${r.data.guardados} cambio(s) guardado(s)`)
         if (r.data.afecta?.length) {
-          push('warning', `Volvé a correr ${r.data.afecta.map((p: number) => `Paso ${p}`).join(', ')} para que tomen estos cambios`)
+          push('warning', `Volvé a correr ${r.data.afecta.map((p: number) => `${PASO_LABELS[p] ?? p}`).join(', ')} para que tomen estos cambios`)
         }
         await qc.invalidateQueries()
       } catch (e: any) {

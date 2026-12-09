@@ -8,7 +8,7 @@ from ..core.database import Base
 # Estados del CRM (planilla "STATUS PROCESO" de O&G, 12/2026), en orden. El
 # avance dentro de "En proceso" se ve como % de pasos completos; la primera
 # revisión aprobada se guarda aparte (Expediente.revision1_aprobada) porque
-# habilita los Pasos 3-5.
+# habilita los Cruce CRM, Análisis de Compras e Informe Ejecutivo.
 ETAPAS = [
     ("NO_INICIADO", "1. Proceso no iniciado"),
     ("CONTACTADO", "2. Distribuidor contactado"),

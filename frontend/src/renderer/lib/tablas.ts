@@ -39,7 +39,7 @@ export const SOLO_LECTURA: Record<string, string[]> = {
   p4_resumen: ['Total'],
 }
 
-/** Justificaciones estándar del Paso 3: igual que backend/app/core/justificaciones.py. */
+/** Justificaciones estándar del Cruce CRM: igual que backend/app/core/justificaciones.py. */
 export const JUSTIFICACIONES_P3 = [
   'DIFERENCIA DE CAMBIO',
   'DIFIERE CUIT REPORTADO',
@@ -77,15 +77,15 @@ export const OPCIONES_COLUMNA: Record<string, Record<string, string[]>> = {
 }
 
 export const TITULOS_TABLA: Record<string, string> = {
-  p1_conciliacion: 'Paso 1 - Conciliación por comprobante',
-  p2_ranking_clientes: 'Paso 2 - Ranking clientes',
-  p2_ranking_productos: 'Paso 2 - Ranking productos',
-  p2_muestreo: 'Paso 2 - Muestreo',
-  p2_clasificacion: 'Paso 2 - Clasificación',
-  p2_excluidos: 'Paso 2 - No productos',
-  p2_tabla_apertura: 'Paso 2 - Tabla de apertura',
-  p3_conciliacion: 'Paso 3 - Conciliación CRM',
-  p4_resumen: 'Paso 4 - Resumen compras',
+  p1_conciliacion: 'Cruce de Base de Datos - Conciliación por comprobante',
+  p2_ranking_clientes: 'Análisis Producto Ventas - Ranking clientes',
+  p2_ranking_productos: 'Análisis Producto Ventas - Ranking productos',
+  p2_muestreo: 'Análisis Producto Ventas - Muestreo',
+  p2_clasificacion: 'Análisis Producto Ventas - Clasificación',
+  p2_excluidos: 'Análisis Producto Ventas - No productos',
+  p2_tabla_apertura: 'Análisis Producto Ventas - Tabla de apertura',
+  p3_conciliacion: 'Cruce CRM - Conciliación CRM',
+  p4_resumen: 'Análisis de Compras - Resumen compras',
 }
 
 export const esColumnaEditable = (tabla: string, col: string) =>

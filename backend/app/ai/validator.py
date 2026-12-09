@@ -47,7 +47,7 @@ Si todo está bien, devolvé ok=true y alertas=[]. NO inventes problemas que no 
 
 
 # Qué significa cada campo del resumen de cada paso. Sin esto la IA suponía
-# (AGROSEMILLAS, Paso 2: restó dos veces los no-productos porque no sabía que
+# (AGROSEMILLAS, Análisis Producto Ventas: restó dos veces los no-productos porque no sabía que
 # total_facturado_usd ya los excluye, y alertó una "inconsistencia" falsa).
 DEFINICIONES_CAMPOS = {
     2: {
@@ -55,7 +55,7 @@ DEFINICIONES_CAMPOS = {
                                "los no-productos (intereses, diferencias de cambio, servicios, "
                                "retenciones, fletes, etc.).",
         "excluido_no_producto_usd": "Lo que se sacó por no ser producto. total_facturado_usd + "
-                                    "este monto = total de gestión del Paso 1.",
+                                    "este monto = total de gestión del Cruce de Base de Datos.",
         "excluidos_no_producto": "Detalle de lo excluido (renglón, motivo, monto). Motivos: "
                                  "'concepto financiero' y 'cita otro comprobante' son reglas fijas; "
                                  "'marcado por la IA' lo decidió la clasificación. Si un renglón "
@@ -85,11 +85,11 @@ DEFINICIONES_CAMPOS = {
         "proveedores_incluidos": "Proveedores del Anexo I (compras): los que suman el 90% de "
                                  "las compras + los marcados ABRIR/INCLUIR. Que entren pocos "
                                  "sobre el total es lo esperado (muchos proveedores chicos).",
-        "total_proveedores": "Todos los proveedores con compras del Paso 4.",
+        "total_proveedores": "Todos los proveedores con compras del Análisis de Compras.",
         "lineas_apertura": "Filas del Anexo II: la 'tabla de apertura' es el DESGLOSE MENSUAL "
-                           "POR PRODUCTO de las ventas de agroquímicos (Paso 2). NO son saldos "
+                           "POR PRODUCTO de las ventas de agroquímicos (Análisis Producto Ventas). NO son saldos "
                            "iniciales ni tiene relación con la cantidad de proveedores.",
-        "lineas_crm": "Comprobantes del Anexo III: el cruce gestión vs CRM Syngenta (Paso 3).",
+        "lineas_crm": "Comprobantes del Anexo III: el cruce gestión vs CRM Syngenta (Cruce CRM).",
         "nota": "Estos conteos miden cosas distintas: no se comparan entre sí.",
     },
 }

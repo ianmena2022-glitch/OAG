@@ -1,5 +1,5 @@
 """
-Paso 2 — Análisis Producto Ventas
+Análisis Producto Ventas
 Ranking clientes, ranking productos, muestreo, clasificación agroquímicos,
 tabla de apertura.
 """
@@ -28,9 +28,9 @@ def ejecutar_paso2(
     db=None,
 ) -> dict:
     """
-    Ejecuta todos los sub-reportes del Paso 2.
+    Ejecuta todos los sub-reportes del Análisis Producto Ventas.
 
-    Si se pasa `db`, lee los aprendizajes activos del paso 2 (generados con
+    Si se pasa `db`, lee los aprendizajes activos del Análisis Producto Ventas (generados con
     el botón "Revisar con IA") y los inyecta como contexto en la
     clasificación de IA — el sistema "aprende" de correcciones previas
     sin tocar código.
@@ -57,7 +57,7 @@ def ejecutar_paso2(
                 .to_dict("records")
             )
         if n_no_prod:
-            print(f"[Paso 2] Excluidas {n_no_prod} líneas de ajustes financieros "
+            print(f"[Análisis Producto Ventas] Excluidas {n_no_prod} líneas de ajustes financieros "
                   f"(AJUSTE/INTERES/RECARGO/etc) — no son productos")
             df = df[~es_no_prod].copy()
 
@@ -77,12 +77,12 @@ def ejecutar_paso2(
         if items:
             lineas = [f"- {a.titulo}: {a.descripcion}" for a in items]
             aprendizajes_texto = "\n".join(lineas)
-            print(f"[Paso 2] Inyectando {len(items)} aprendizajes al clasificador IA")
+            print(f"[Análisis Producto Ventas] Inyectando {len(items)} aprendizajes al clasificador IA")
     clasificaciones = clasificar_productos(productos_unicos, maestro_syngenta,
                                             aprendizajes_texto=aprendizajes_texto)
 
     # Conceptos detectados por la IA → fuera del análisis por producto.
-    # Se guardan por expediente para que el Paso 3 los reconozca también.
+    # Se guardan por expediente para que el Cruce CRM los reconozca también.
     conceptos_ia = {c["producto"] for c in clasificaciones if c.get("concepto")}
     # Red de seguridad: un renglón "SIN DESCRIPCIÓN" (o vacío, "VARIOS", "S/D")
     # no dice qué se vendió → no se puede afirmar que sea un concepto.
@@ -102,7 +102,7 @@ def ejecutar_paso2(
         )
         excluido_no_producto_usd = round(
             excluido_no_producto_usd + float(df.loc[es_concepto, "monto_usd"].sum()), 2)
-        print(f"[Paso 2] La IA marcó {len(conceptos_ia)} artículos como conceptos "
+        print(f"[Análisis Producto Ventas] La IA marcó {len(conceptos_ia)} artículos como conceptos "
               f"(no productos): {int(es_concepto.sum())} líneas excluidas")
         df = df[~es_concepto].copy()
         clasificaciones = [c for c in clasificaciones if c["producto"] not in conceptos_ia]
@@ -130,8 +130,8 @@ def ejecutar_paso2(
     # IA. Razones:
     #   (a) El maestro es admin-curado y deterministico — la IA tiene falsos
     #       positivos y negativos.
-    #   (b) Paso 3 usa el mismo criterio (extrae marcas del CRM Syngenta) →
-    #       así los totales de Paso 2 y Paso 3 coinciden.
+    #   (b) Cruce CRM usa el mismo criterio (extrae marcas del CRM Syngenta) →
+    #       así los totales de Análisis Producto Ventas y Cruce CRM coinciden.
     # Si el maestro está vacío caemos a la clasificación IA como fallback.
     productos_syngenta = _productos_syngenta_por_marca(
         productos_unicos, maestro_syngenta, clasificaciones
@@ -142,7 +142,7 @@ def ejecutar_paso2(
     productos_agro |= productos_syngenta
 
     # Correcciones manuales del auditor (tabla Clasificación editada): mandan
-    # por sobre la IA y el maestro, y así llegan al Paso 3 y al informe.
+    # por sobre la IA y el maestro, y así llegan al Cruce CRM y al informe.
     if db is not None:
         from .tablas_service import overrides_clasificacion
         for prod, ov in overrides_clasificacion(db, expediente_id).items():
@@ -179,7 +179,7 @@ def ejecutar_paso2(
     # Guardar archivos intermedios
     path_agro = os.path.join(upload_dir, "bajada_agroquimicos.xlsx")
     df_agro.to_excel(path_agro, index=False)
-    # Subset Syngenta (lo que realmente usa el Paso 3 para cruzar con el CRM)
+    # Subset Syngenta (lo que realmente usa el Cruce CRM para cruzar con el CRM)
     path_syngenta = os.path.join(upload_dir, "bajada_syngenta.xlsx")
     df_syngenta.to_excel(path_syngenta, index=False)
 
@@ -204,7 +204,7 @@ def ejecutar_paso2(
         "facturas_revisar": facturas_revisar,
         "total_facturado_usd": round(df["monto_usd"].sum(), 2),
         # Intereses, diferencias de cambio, servicios, etc. (no son productos).
-        # Paso 2 + esto = total de gestión del Paso 1.
+        # Análisis Producto Ventas + esto = total de gestión del Cruce de Base de Datos.
         "excluido_no_producto_usd": excluido_no_producto_usd,
         # Qué se excluyó y por qué, para que el auditor lo pueda revisar
         # (las reglas y la IA pueden equivocarse: tiene que estar a la vista).
@@ -290,7 +290,7 @@ def _productos_syngenta_por_marca(productos_unicos: list, maestro: list,
     Decide qué productos de la gestión son Syngenta combinando dos señales:
 
       A) MAESTRO (ground truth determinístico): substring match de marca
-         contra el maestro Syngenta cargado. Mismo criterio que Paso 3 contra
+         contra el maestro Syngenta cargado. Mismo criterio que Cruce CRM contra
          el CRM.
       B) IA (cobertura de productos no incluidos en el maestro): la IA tiene
          conocimiento del portfolio Syngenta más allá del maestro cargado, y
@@ -333,7 +333,7 @@ def _productos_syngenta_por_marca(productos_unicos: list, maestro: list,
                      if prod and contiene_marca(prod, patron)}
 
     union = desde_maestro | desde_ia
-    print(f"[Paso 2] Syngenta: maestro={len(desde_maestro)} + ia={len(desde_ia)} = "
+    print(f"[Análisis Producto Ventas] Syngenta: maestro={len(desde_maestro)} + ia={len(desde_ia)} = "
           f"union {len(union)} productos. Solo IA aportó: "
           f"{len(desde_ia - desde_maestro)} adicionales.")
     return union
@@ -350,13 +350,13 @@ def _guarda_sin_clasificar(reporte: list) -> list:
         "detalle": ("La clasificación automática no respondió para estos productos, así que "
                     "NO se cuentan como agroquímicos: el total de agroquímicos puede estar "
                     f"subestimado. Ejemplos: {', '.join(map(str, revisar[:5]))}."),
-        "sugerencia": "Volvé a ejecutar el Paso 2 más tarde. Si persiste, avisá a soporte.",
+        "sugerencia": "Volvé a ejecutar el Análisis Producto Ventas más tarde. Si persiste, avisá a soporte.",
     }]
 
 
 def _guardas_paso2(df: pd.DataFrame, totales: dict) -> list:
     """
-    Controles determinísticos del Paso 2. Mensajes simples y con la ubicación
+    Controles determinísticos del Análisis Producto Ventas. Mensajes simples y con la ubicación
     del problema (qué archivo / qué columna mirar). Devuelve lista de alertas.
     """
     alertas = []
@@ -444,7 +444,7 @@ def _preparar_df(df: pd.DataFrame, anio: int) -> pd.DataFrame:
         raise KeyError(
             f"No se encontró columna 'fecha' en la bajada normalizada. "
             f"Columnas disponibles: {list(df.columns)}. "
-            "Re-ejecutá el Paso 1 para regenerar el archivo normalizado."
+            "Re-ejecutá el Cruce de Base de Datos para regenerar el archivo normalizado."
         )
     df["fecha"] = parse_fechas(df[col_fecha])
 
@@ -669,7 +669,7 @@ def _tabla_apertura(df_agro: pd.DataFrame, clasificacion_map: dict, anio: int) -
     if df_agro.empty:
         return []
 
-    # monto_usd ya es el neto convertido a USD (lo calcula el Paso 1 al construir
+    # monto_usd ya es el neto convertido a USD (lo calcula el Cruce de Base de Datos al construir
     # la bajada normalizada). No usar monto_neto crudo: ese estaría en ARS.
     df_agro = df_agro.copy()
     df_agro["monto_apertura"] = pd.to_numeric(df_agro["monto_usd"], errors="coerce").fillna(0)

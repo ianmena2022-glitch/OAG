@@ -210,7 +210,7 @@ def listar_competidores(db: Session = Depends(get_db), _user: User = Depends(get
 
 @router.put("/competidores")
 def guardar_competidores(data: CompetidoresIn, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
-    """Reemplaza la lista completa. Los resultados del Paso 2 se recalculan al volver a leerlos."""
+    """Reemplaza la lista completa. Los resultados del Análisis Producto Ventas se recalculan al volver a leerlos."""
     from ...models.competidor import Competidor
     from ...models.expediente import ResultadoPaso
     nombres = sorted({n.strip().upper() for n in data.nombres if n and n.strip()})
@@ -270,7 +270,7 @@ def cargar_tipos_cambio(
     Carga el maestro global de tipos de cambio desde un Excel.
     Columnas esperadas: fecha + cotización (USD/ARS).
     Al cargar, reemplaza el maestro completo.
-    Este maestro se usa para todos los expedientes (Paso 1 y Paso 4) — los
+    Este maestro se usa para todos los expedientes (Cruce de Base de Datos y Análisis de Compras) — los
     expedientes ya no necesitan subir su propio archivo de TC.
     """
     content = file.file.read()

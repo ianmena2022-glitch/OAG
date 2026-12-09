@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
 
-/** Proveedores de la competencia de Syngenta: el Paso 2 marca las facturas a esos
+/** Proveedores de la competencia de Syngenta: el Análisis Producto Ventas marca las facturas a esos
  *  nombres (o que los mencionan) para buscar bonificaciones y comisiones. */
 export default function Competencia() {
   const qc = useQueryClient()
@@ -16,7 +16,7 @@ export default function Competencia() {
     setGuardando(true)
     try {
       const r = await adminAPI.guardarCompetidores(texto.split('\n'))
-      push('success', `Lista guardada (${r.data.cantidad} proveedores). El Paso 2 se actualiza al abrirlo.`)
+      push('success', `Lista guardada (${r.data.cantidad} proveedores). El Análisis Producto Ventas se actualiza al abrirlo.`)
       qc.invalidateQueries()
     } catch (e: any) { push('error', e.response?.data?.detail || 'No se pudo guardar') } finally { setGuardando(false) }
   }
@@ -24,7 +24,7 @@ export default function Competencia() {
     <div className="card p-5 space-y-3 max-w-2xl">
       <h3 className="section-title">Proveedores de la competencia</h3>
       <p className="text-xs text-oag-muted">
-        Un nombre por renglón (ej. BAYER, BASF, CORTEVA). En el Paso 2, las facturas a estos proveedores o que los mencionan
+        Un nombre por renglón (ej. BAYER, BASF, CORTEVA). En el Análisis Producto Ventas, las facturas a estos proveedores o que los mencionan
         se listan en "Facturas a revisar" junto con las bonificaciones y comisiones. Se busca la palabra completa.
       </p>
       <textarea className="input-field h-72 font-mono !text-xs" value={texto} onChange={(e) => setTexto(e.target.value)} />

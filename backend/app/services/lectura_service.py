@@ -1,4 +1,4 @@
-"""Vista previa y configuración de lectura de la bajada de gestión (Paso 1).
+"""Vista previa y configuración de lectura de la bajada de gestión (Cruce de Base de Datos).
 
 Cada ERP exporta distinto: en vez de adivinar, el auditor confirma en una vista
 previa qué columna es cada dato clave y cómo viene la moneda del importe. Eso

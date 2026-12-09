@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from ..core.database import SessionLocal
 from ..models.expediente import Expediente
+from ..core.pasos import nombre_paso
 from ..models.crm import (
     Distribuidor, HistorialEtapa, ETAPA_CODIGOS, ETAPA_INICIAL, ETAPAS_VIEJAS, normalizar_cuit,
 )
@@ -85,7 +86,7 @@ ETAPA_AL_EJECUTAR = {p: "EN_PROCESO" for p in (1, 2, 3, 4, 5)}
 def avance_al_ejecutar(db: Session, exp: Expediente, paso: int, user_id: int | None) -> None:
     etapa = ETAPA_AL_EJECUTAR.get(paso)
     if etapa:
-        avanzar_a(db, exp, etapa, f"Automático: se ejecutó el Paso {paso}", user_id)
+        avanzar_a(db, exp, etapa, f"Automático: se ejecutó el {nombre_paso(paso)}", user_id)
         db.commit()
 
 

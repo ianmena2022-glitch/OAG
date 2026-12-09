@@ -48,7 +48,7 @@ export default function Paso4({ expediente }: Props) {
       qc.invalidateQueries({ queryKey: ['paso4', expediente.id] })
       push('success', 'Análisis de compras completado')
     },
-    onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Paso 4'),
+    onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Análisis de Compras'),
   })
 
   const canRun = !!getArchivo('COMPROBANTES_RECIBIDOS')
@@ -65,7 +65,7 @@ export default function Paso4({ expediente }: Props) {
     <div className="space-y-5">
       <AvisoRevision expediente={expediente} />
       <div>
-        <h2 className="text-base font-semibold text-oag-text">Paso 4 — Análisis Detallado de Compras</h2>
+        <h2 className="text-base font-semibold text-oag-text">Análisis de Compras</h2>
         <p className="text-xs text-oag-muted mt-0.5">
           Comprobantes recibidos de ARCA: resumen de compras por proveedor y mes en USD.
         </p>

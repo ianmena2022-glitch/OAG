@@ -4,7 +4,7 @@ import { cn, formatUSD } from '../lib/utils'
 import ChatAnalisis, { Cita } from './ChatAnalisis'
 
 /**
- * Análisis de diferencias del Paso 1, todo en una tarjeta:
+ * Análisis de diferencias del Cruce de Base de Datos, todo en una tarjeta:
  *  - conclusión y puente de conciliación,
  *  - hallazgos como TÍTULOS desplegables (alertas del cruce, hipótesis de la IA
  *    con su confianza, revisión del resultado): primero el pantallazo, después

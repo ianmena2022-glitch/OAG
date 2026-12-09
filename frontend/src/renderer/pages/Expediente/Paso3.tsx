@@ -44,9 +44,9 @@ export default function Paso3({ expediente }: Props) {
       setRan(true)
       qc.invalidateQueries({ queryKey: ['expediente', String(expediente.id)] })
       qc.invalidateQueries({ queryKey: ['paso3', expediente.id] })
-      push('success', 'Paso 3 completado — justificaciones IA generadas')
+      push('success', 'Cruce CRM completado — justificaciones IA generadas')
     },
-    onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Paso 3'),
+    onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Cruce CRM'),
   })
 
   const canRun = expediente.pasos_completados?.includes(2) && getArchivo('CRM')
@@ -76,7 +76,7 @@ export default function Paso3({ expediente }: Props) {
     <div className="space-y-5">
       <AvisoRevision expediente={expediente} />
       <div>
-        <h2 className="text-base font-semibold text-oag-text">Paso 3 — Cruce CRM</h2>
+        <h2 className="text-base font-semibold text-oag-text">Cruce CRM</h2>
         <p className="text-xs text-oag-muted mt-0.5">
           Comparación de ventas Syngenta (gestión) vs reporte CRM de Syngenta. Justificaciones automáticas con IA.
         </p>
@@ -102,7 +102,7 @@ export default function Paso3({ expediente }: Props) {
         <div className="flex-1 card p-3 flex items-start gap-2">
           <Info size={14} className="text-oag-blue mt-0.5 flex-shrink-0" />
           <p className="text-xs text-oag-muted">
-            Se usan solo los productos de Syngenta del Paso 2. Las justificaciones de diferencias
+            Se usan solo los productos de Syngenta del Análisis Producto Ventas. Las justificaciones de diferencias
             son generadas automáticamente por IA y pueden editarse manualmente si es necesario.
           </p>
         </div>

@@ -5,7 +5,7 @@ import { adminAPI } from '../../lib/api'
 import { useNotificationStore } from '../../store'
 
 /** Stock de productos de la competencia en los DS: archivo consolidado que pasa
- *  Syngenta. Se ve en el Paso 2 de cada DS que figura (tabla de apertura). */
+ *  Syngenta. Se ve en el Análisis Producto Ventas de cada DS que figura (tabla de apertura). */
 export default function StockTerceros() {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
@@ -32,7 +32,7 @@ export default function StockTerceros() {
         <h3 className="section-title">Stock de terceros (competencia)</h3>
         <p className="text-xs text-oag-muted">
           Archivo consolidado que pasa Syngenta, con el stock de productos de la competencia en cada distribuidor
-          (CUIT, empresa, producto, activo, volumen, presentación y fecha). Cada DS que figura lo ve en el Paso 2, junto a la tabla de
+          (CUIT, empresa, producto, activo, volumen, presentación y fecha). Cada DS que figura lo ve en el Análisis Producto Ventas, junto a la tabla de
           apertura, y se incluye en el Excel de apertura que se envía a Syngenta. No aplica a los DS que no figuran.
           Subir un archivo reemplaza el stock de ese año.
         </p>

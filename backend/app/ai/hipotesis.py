@@ -1,5 +1,5 @@
 """
-Análisis del Paso 1 con IA: UNA sola llamada que valida el resultado y explica
+Análisis del Cruce de Base de Datos con IA: UNA sola llamada que valida el resultado y explica
 las diferencias razonando sobre la evidencia, como lo haría un auditor senior.
 
   1. evidencia_paso1(): agregaciones DETERMINÍSTICAS sobre la conciliación
@@ -49,12 +49,12 @@ PARAMETROS_IA = [
     "Si al revisar encontrás un error propio, corregilo explícitamente.",
     "No inventes alícuotas, clientes, CUITs ni montos que no estén en la evidencia o en los "
     "datos adjuntos. Si hace falta un dato, decí cuál y dónde conseguirlo.",
-    # AGROSEMILLAS, Paso 2: restó dos veces los no-productos porque supuso que
+    # AGROSEMILLAS, Análisis Producto Ventas: restó dos veces los no-productos porque supuso que
     # total_facturado_usd los incluía, y alertó una inconsistencia falsa.
     "Antes de afirmar una inconsistencia entre dos campos o totales, revisá su definición "
     "('definiciones de los campos' o 'bases_de_los_montos'). No supongas qué incluye un total; "
     "si no está definido, decí que lo estás suponiendo.",
-    # FELICE, Paso 4: vio 5 filas de muestra sin categoría y concluyó que
+    # FELICE, Análisis de Compras: vio 5 filas de muestra sin categoría y concluyó que
     # "los proveedores no tienen categoría" (había 14 ABRIR y 14 INCLUIR).
     "Una 'muestra' son solo algunas filas (normalmente las primeras): no generalices a todo "
     "el resultado a partir de ella. Para afirmar algo sobre el total, usá los totales o "
@@ -74,8 +74,8 @@ PARAMETROS_IA = [
     "con el tipo de cambio del comprobante. Los comprobantes con estado DIF_CAMBIO estaban en dólares "
     "sin su cotización: su diferencia es de tipo de cambio, no un error del DS; no los presentes como "
     "venta no declarada ni como error de registración.",
-    # Regla del negocio (O&G): justificaciones estándar del Paso 3.
-    "En el Paso 3 cada diferencia gestión vs CRM se justifica con una de las justificaciones "
+    # Regla del negocio (O&G): justificaciones estándar del Cruce CRM.
+    "En el Cruce CRM cada diferencia gestión vs CRM se justifica con una de las justificaciones "
     "estándar de O&G (diferencia de cambio, difiere CUIT reportado, reportado en CRM no corresponde "
     "con producto/cliente facturado, no reportado en CRM, reportado en CRM que no se encuentra en "
     "facturación, error de reporte, error de reporte en presentación de producto, error de reporte en "
@@ -178,7 +178,7 @@ def _fila(r: dict) -> dict:
 def evidencia_paso1(conciliacion: list, resumen: dict,
                     path_bajada: Optional[str] = None, ejemplos: int = 5,
                     parser_diagnostico: Optional[list] = None) -> dict:
-    """Arma la evidencia (sin IA) para el análisis del Paso 1."""
+    """Arma la evidencia (sin IA) para el análisis del Cruce de Base de Datos."""
     gap_total = sum(_gap(r) for r in conciliacion)
     por_estado = defaultdict(lambda: {"comprobantes": 0, "aporte_a_la_diferencia_usd": 0.0})
     pv_letra = defaultdict(lambda: defaultdict(Counter))      # pv → tipo_letra → estado

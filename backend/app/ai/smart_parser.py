@@ -30,7 +30,7 @@ def reparar_texto(s):
     """
     Repara acentos rotos por doble codificación (UTF-8 leído como Latin-1):
     ARCA exporta "NÃºmero Desde" en vez de "Número Desde". Sin esto, las
-    keywords no reconocían la columna y el Paso 4 tomaba "Nro. Doc. Emisor"
+    keywords no reconocían la columna y el Análisis de Compras tomaba "Nro. Doc. Emisor"
     (el CUIT) como número de comprobante. Si no hay nada roto, no cambia.
     """
     if not isinstance(s, str) or ("Ã" not in s and "Â" not in s):
@@ -436,7 +436,7 @@ def parsear_excel(
         cached = cache.get(cache_k)
         # Un mapeo guardado al que le faltan columnas críticas está roto (se
         # cacheaba cuando la IA fallaba, ej. sin crédito): ignorarlo y volver
-        # a detectar. Sin esto, el Paso 4 de FELICE/EL GUAYABO leía las
+        # a detectar. Sin esto, el Análisis de Compras de FELICE/EL GUAYABO leía las
         # compras con un mapeo VACÍO y daba cero.
         criticas_cache = columnas_criticas or list(schema.keys())
         if cached and any(not (cached.get("mapping") or {}).get(c) for c in criticas_cache):

@@ -52,9 +52,9 @@ export default function Paso2({ expediente }: Props) {
       setRan(true)
       qc.invalidateQueries({ queryKey: ['expediente', String(expediente.id)] })
       qc.invalidateQueries({ queryKey: ['paso2', expediente.id] })
-      push('success', 'Paso 2 ejecutado — clasificación con IA completada')
+      push('success', 'Análisis Producto Ventas ejecutado — clasificación con IA completada')
     },
-    onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Paso 2'),
+    onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Análisis Producto Ventas'),
   })
 
   const canRun = expediente.pasos_completados?.includes(1)
@@ -149,7 +149,7 @@ export default function Paso2({ expediente }: Props) {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-base font-semibold text-oag-text">Paso 2 — Análisis Producto Ventas</h2>
+        <h2 className="text-base font-semibold text-oag-text">Análisis Producto Ventas</h2>
         <p className="text-xs text-oag-muted mt-0.5">
           Rankings, muestreo, clasificación con IA y tabla de apertura de agroquímicos.
         </p>
@@ -220,10 +220,10 @@ export default function Paso2({ expediente }: Props) {
               resultado.control_paso1.ok ? 'border-green-200 bg-green-50/50 text-green-900' : 'border-red-200 bg-red-50/60 text-red-900')}>
               {resultado.control_paso1.ok ? <CheckCircle size={14} className="text-green-700" /> : <AlertTriangle size={14} className="text-red-600" />}
               <span>
-                <b>{resultado.control_paso1.ok ? 'Misma bajada que el Paso 1' : 'La bajada no coincide con la del Paso 1'}:</b>{' '}
+                <b>{resultado.control_paso1.ok ? 'Misma bajada que el Cruce de Base de Datos' : 'La bajada no coincide con la del Cruce de Base de Datos'}:</b>{' '}
                 productos {formatUSD(resultado.totales?.total_facturado_usd)} + no productos {formatUSD(resultado.totales?.excluido_no_producto_usd)}
-                {' '}= {formatUSD(resultado.control_paso1.total_paso2_usd)} · gestión del Paso 1: {formatUSD(resultado.control_paso1.total_paso1_usd)}
-                {!resultado.control_paso1.ok && <> · diferencia {formatUSD(resultado.control_paso1.diferencia_usd)}. Volvé a correr el Paso 2 con el Paso 1 actual.</>}
+                {' '}= {formatUSD(resultado.control_paso1.total_paso2_usd)} · gestión del Cruce de Base de Datos: {formatUSD(resultado.control_paso1.total_paso1_usd)}
+                {!resultado.control_paso1.ok && <> · diferencia {formatUSD(resultado.control_paso1.diferencia_usd)}. Volvé a correr el Análisis Producto Ventas con el Cruce de Base de Datos actual.</>}
               </span>
             </div>
           )}

@@ -24,6 +24,7 @@ from ...models.expediente import (
 )
 from ...ai.claude_client import chat_opus
 from .expedientes import _get_exp
+from ...core.pasos import nombre_paso
 
 router = APIRouter(prefix="/expedientes", tags=["revision"])
 
@@ -31,7 +32,7 @@ router = APIRouter(prefix="/expedientes", tags=["revision"])
 # Mapeo de paso → tipos de archivo que son INPUT de ese paso
 PASO_INPUTS = {
     1: [TipoArchivo.BAJADA_GESTION, TipoArchivo.COMPROBANTES_EMITIDOS],
-    2: [TipoArchivo.BAJADA_GESTION],  # usa bajada_normalizada del paso 1
+    2: [TipoArchivo.BAJADA_GESTION],  # usa bajada_normalizada del Cruce de Base de Datos
     3: [TipoArchivo.CRM],
     4: [TipoArchivo.COMPROBANTES_RECIBIDOS, TipoArchivo.PROVEEDORES_APERTURA],
     5: [],
@@ -208,7 +209,7 @@ def revisar_con_ia(
     # Solo dueño, admin o colaborador del expediente
     exp = _get_exp(exp_id, db, current_user)
     if paso not in PASO_INPUTS:
-        raise HTTPException(400, f"Paso {paso} no soportado")
+        raise HTTPException(400, f"{nombre_paso(paso)} no soportado")
 
     muestra_ref = None
     tmp_path = None
