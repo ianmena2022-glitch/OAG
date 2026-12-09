@@ -234,6 +234,18 @@ def enviar(db: Session, msg: EmailMensaje, archivos: list[tuple[str, bytes]] = (
                           msg.user_id, armar_borrador=False)
         except Exception as e:
             print(f"[crm] contacto inicial: {e}")
+    # Mail estándar que lleva a un estado (ej. programación de la reunión de bajada)
+    if msg.expediente_id and msg.plantilla_id:
+        try:
+            from ..models.crm import ETAPAS_POR_MAIL
+            from .crm_service import avanzar_a
+            pl = db.get(PlantillaMail, msg.plantilla_id)
+            exp = db.get(Expediente, msg.expediente_id)
+            if pl and exp and pl.etapa in ETAPAS_POR_MAIL:
+                avanzar_a(db, exp, pl.etapa, f"Automático: se envió el mail «{pl.nombre}»", msg.user_id,
+                          armar_borrador=False)
+        except Exception as e:
+            print(f"[crm] mail estándar → estado: {e}")
     # Copia en "Enviados" de la casilla (el SMTP del hosting no la guarda solo)
     try:
         m = _imap(c)
@@ -380,7 +392,7 @@ def _guardar_adjuntos(db: Session, msg: EmailMensaje, archivos: list) -> list:
 
 # ── IA: interpretación y resumen ──────────────────────────────────────────────
 
-SYSTEM_MAIL = """Sos asistente de OGSA, una auditora que audita distribuidores (DS) de Syngenta.
+SYSTEM_MAIL = """Sos asistente de O&G (Outsourcing y Gestión SA), una auditora que audita distribuidores (DS) de Syngenta.
 Te paso un mail recibido de un DS, el resumen previo de la comunicación con ese DS y la etapa
 actual del expediente. Respondé SOLO un JSON con:
 {
@@ -389,7 +401,7 @@ actual del expediente. Respondé SOLO un JSON con:
  "fechas": [{"fecha": "AAAA-MM-DD o texto", "que": "reunión de bajada, entrega, etc."}],
  "adjuntos_relevantes": "qué mandó adjunto y para qué sirve, o ''",
  "resumen_comunicacion": "estado actualizado de la comunicación con el DS en 2-4 oraciones: qué se pidió, qué respondió, qué está pendiente y de quién",
- "pendientes": ["lo que falta, aclarando si es del DS o de OGSA"],
+ "pendientes": ["lo que falta, aclarando si es del DS o de O&G"],
  "etapa_sugerida": "código de etapa o null",
  "motivo_etapa": "por qué esa etapa, o ''"
 }

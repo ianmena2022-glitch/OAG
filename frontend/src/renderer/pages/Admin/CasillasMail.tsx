@@ -85,7 +85,7 @@ export default function CasillasMail() {
           <div className="bg-white rounded-lg w-[620px] p-5 space-y-3 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-semibold text-sm">{f.id ? 'Editar casilla' : 'Nueva casilla'}</h3>
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="label">Nombre que ve el DS</label><input className="input-field" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder="OGSA Auditorías" /></div>
+              <div><label className="label">Nombre que ve el DS</label><input className="input-field" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder="O&G Auditorías" /></div>
               <div><label className="label">Dirección</label><input className="input-field" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value, usuario: f.usuario || e.target.value })} placeholder="auditorias@ogsa.com.ar" /></div>
               <div><label className="label">Usuario (login)</label><input className="input-field" value={f.usuario} onChange={(e) => setF({ ...f, usuario: e.target.value })} /></div>
               <div><label className="label">Contraseña {f.id && '(dejala vacía para no cambiarla)'}</label><input type="password" autoComplete="new-password" className="input-field" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>

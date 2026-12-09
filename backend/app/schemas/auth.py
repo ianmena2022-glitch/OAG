@@ -1,3 +1,4 @@
+from typing import Optional
 from pydantic import BaseModel, EmailStr
 from ..models.user import UserRole
 
@@ -28,6 +29,7 @@ class UserResponse(BaseModel):
     nombre: str
     role: UserRole
     is_active: bool
+    supervisor_id: Optional[int] = None
 
     class Config:
         from_attributes = True

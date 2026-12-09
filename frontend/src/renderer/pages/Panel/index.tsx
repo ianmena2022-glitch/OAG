@@ -1,37 +1,32 @@
-import React from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader, BarChart3 } from 'lucide-react'
 import { dashboardAPI } from '../../lib/api'
-import { useAuthStore } from '../../store'
 import DataTable, { Column } from '../../components/DataTable'
-import { cn } from '../../lib/utils'
+import { cn, formatDate } from '../../lib/utils'
 
-const COLOR_ESTADO: Record<string, string> = {
-  CONTACTADO: 'bg-slate-300', BAJADA_PROGRAMADA: 'bg-sky-300', BAJADA_PENDIENTE: 'bg-sky-500',
-  EN_PROCESO: 'bg-oag-accent', EN_SUPERVISION: 'bg-amber-400', PENDIENTE_CIERRE: 'bg-orange-400',
-  PENDIENTE_VALIDACION: 'bg-violet-400', REPORTADO: 'bg-green-600',
-}
-
-/** Dashboard por estado, por auditor y por distribuidor (equipo y Syngenta). */
+/** Dashboard interno: un cuadro por estado, resumen por auditor y detalle por distribuidor. */
 export default function PanelPage() {
-  const navigate = useNavigate()
-  const { user } = useAuthStore()
-  const esSyngenta = user?.role === 'SYNGENTA'
   const { data, isLoading } = useQuery<any>({ queryKey: ['dashboard'], queryFn: () => dashboardAPI.get().then((r) => r.data), refetchInterval: 120_000 })
+  const [estado, setEstado] = useState('')
+  const [soloAtrasados, setSoloAtrasados] = useState(false)
   if (isLoading || !data) return <div className="p-6"><Loader className="animate-spin text-oag-muted" /></div>
-  const nombreEstado = (c: string) => data.por_estado.find((e: any) => e.codigo === c)?.nombre ?? c
-  const total = data.kpis.distribuidores || 1
+  const estados: any[] = data.por_estado
+  const est = (c: string) => estados.find((e) => e.codigo === c)
+  const aging = data.aging_dias
+  const filas = data.por_ds.filter((f: any) => (!estado || f.etapa === estado) && (!soloAtrasados || f.atrasado))
 
   const colsDS: Column<any>[] = [
     { key: 'ds', label: 'Distribuidor', width: '200px' },
     { key: 'anio', label: 'Año', width: '60px' },
-    { key: 'etapa', label: 'Estado', width: '220px', render: (v) => (
-      <span className="inline-flex items-center gap-1.5"><span className={cn('w-2 h-2 rounded-full', COLOR_ESTADO[v] || 'bg-slate-300')} />{nombreEstado(v)}</span>) },
-    { key: 'avance', label: 'Avance %', type: 'number', align: 'right', width: '90px' },
+    { key: 'etapa', label: 'Estado', width: '230px', render: (v) => (
+      <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: est(v)?.color }} />{est(v)?.nombre ?? v}</span>) },
+    { key: 'etapa_desde', label: 'Fecha del estado', width: '110px', render: (v) => (v ? formatDate(v) : '—') },
     { key: 'dias_en_etapa', label: 'Días en estado', type: 'number', align: 'right', width: '110px',
-      render: (v) => <span className={cn('font-mono', v > 14 && 'text-red-600 font-semibold')}>{v ?? '—'}</span> },
-    ...(!esSyngenta ? [{ key: 'auditor', label: 'Auditor', width: '150px' } as Column<any>] : []),
+      render: (v, r) => <span className={cn('font-mono', r.atrasado && 'text-red-600 font-semibold')}>{v ?? '—'}</span> },
+    { key: 'etapa_comentario', label: 'Comentario del estado', width: '220px', render: (v) => <span className="text-xs">{v}</span> },
+    { key: 'avance', label: 'Avance %', type: 'number', align: 'right', width: '90px' },
+    { key: 'auditor', label: 'Auditor', width: '150px' },
     { key: 'match_pct', label: 'Match ARCA %', type: 'number', align: 'right', width: '110px' },
     { key: 'diferencia_usd', label: 'Dif. gestión − ARCA', type: 'usd', align: 'right', width: '150px' },
     { key: 'total_syngenta_usd', label: 'Ventas Syngenta USD', type: 'usd', align: 'right', width: '150px' },
@@ -43,64 +38,57 @@ export default function PanelPage() {
     <div className="p-6 space-y-5">
       <div>
         <h1 className="text-lg font-semibold text-oag-text flex items-center gap-2"><BarChart3 size={18} />Dashboard</h1>
-        <p className="text-xs text-oag-muted mt-0.5">Estado de la auditoría por distribuidor{esSyngenta ? '' : ' y por auditor'}</p>
+        <p className="text-xs text-oag-muted mt-0.5">
+          {data.kpis.distribuidores} distribuidores · avance promedio {data.kpis.avance_promedio}% ·{' '}
+          <button className={cn('hover:underline', data.kpis.atrasados && 'text-red-600 font-semibold', soloAtrasados && 'underline')}
+            onClick={() => setSoloAtrasados(!soloAtrasados)}>
+            {data.kpis.atrasados} con más de {aging} días en el mismo estado
+          </button>
+        </p>
       </div>
 
-      <div className="grid grid-cols-5 gap-3">
-        {[
-          ['Distribuidores', data.kpis.distribuidores, ''],
-          ['En proceso / supervisión', data.kpis.en_proceso, ''],
-          ['Reportados', data.kpis.reportados, 'text-green-700'],
-          ['Avance promedio', `${data.kpis.avance_promedio}%`, ''],
-          ['Más de 14 días en el mismo estado', data.kpis.atrasados, data.kpis.atrasados ? 'text-red-600' : ''],
-        ].map(([l, v, c]: any) => (
-          <div key={l} className="card p-3"><p className="text-xs text-oag-muted">{l}</p><p className={cn('text-xl font-bold mt-0.5', c || 'text-oag-text')}>{v}</p></div>
+      {/* Un cuadro por estado: al tocarlo filtra el detalle */}
+      <div className="grid grid-cols-4 xl:grid-cols-6 gap-2">
+        {estados.map((e) => (
+          <button key={e.codigo} onClick={() => setEstado(estado === e.codigo ? '' : e.codigo)}
+            className={cn('card p-2.5 text-left border-l-4 hover:bg-oag-zebra', estado === e.codigo && 'ring-2 ring-oag-blue')}
+            style={{ borderLeftColor: e.color }}>
+            <p className="text-xl font-bold text-oag-text">{e.cantidad}</p>
+            <p className="text-[11px] text-oag-muted leading-tight">{e.nombre}</p>
+          </button>
         ))}
       </div>
 
       <div className="card p-4">
-        <p className="text-xs font-semibold text-oag-text mb-2">Distribuidores por estado</p>
-        <div className="flex h-4 rounded overflow-hidden">
-          {data.por_estado.filter((e: any) => e.cantidad).map((e: any) => (
-            <div key={e.codigo} className={COLOR_ESTADO[e.codigo]} style={{ width: `${(100 * e.cantidad) / total}%` }} title={`${e.nombre}: ${e.cantidad}`} />
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2">
-          {data.por_estado.map((e: any) => (
-            <span key={e.codigo} className="text-xs flex items-center gap-1.5">
-              <span className={cn('w-2 h-2 rounded-full', COLOR_ESTADO[e.codigo])} />{e.nombre}: <b>{e.cantidad}</b>
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {!esSyngenta && (
-        <div className="card p-4">
-          <p className="text-xs font-semibold text-oag-text mb-2">Por auditor</p>
-          <table className="w-full text-sm">
-            <thead className="text-xs text-oag-muted text-left"><tr>
-              <th className="py-1">Auditor</th><th className="py-1 text-right">Distribuidores</th><th className="py-1 text-right">Avance promedio</th>
-              <th className="py-1 text-right">En supervisión</th><th className="py-1 text-right">Reportados</th><th className="py-1 text-right">+14 días en el estado</th>
+        <p className="text-xs font-semibold text-oag-text mb-2">Status por auditor</p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="text-oag-muted"><tr>
+              <th className="py-1 text-left">Auditor</th><th className="py-1 text-right">Total</th>
+              {estados.map((e) => <th key={e.codigo} className="py-1 px-1 text-right font-normal max-w-[70px]" title={e.nombre}>{e.nombre.replace(/^\d+\.\s*/, '')}</th>)}
+              <th className="py-1 text-right">Avance</th><th className="py-1 text-right">+{aging} días</th>
             </tr></thead>
             <tbody>
               {data.por_auditor.map((a: any) => (
                 <tr key={a.auditor} className="border-t border-oag-border">
-                  <td className="py-1.5">{a.auditor}</td><td className="py-1.5 text-right">{a.total}</td>
-                  <td className="py-1.5 text-right">{a.avance_promedio}%</td><td className="py-1.5 text-right">{a.en_supervision}</td>
-                  <td className="py-1.5 text-right">{a.reportados}</td>
+                  <td className="py-1.5">{a.auditor}</td><td className="py-1.5 text-right font-semibold">{a.total}</td>
+                  {estados.map((e) => <td key={e.codigo} className="py-1.5 px-1 text-right">{a.por_estado?.[e.codigo] || <span className="text-oag-muted">·</span>}</td>)}
+                  <td className="py-1.5 text-right">{a.avance_promedio}%</td>
                   <td className={cn('py-1.5 text-right', a.atrasados && 'text-red-600 font-semibold')}>{a.atrasados}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      )}
+      </div>
 
       <div className="card p-4">
-        <p className="text-xs font-semibold text-oag-text mb-2">Por distribuidor</p>
-        <DataTable columns={colsDS} data={data.por_ds} searchable searchKeys={['ds', 'auditor', 'observaciones']} maxHeight="480px"
-          rowClassName={() => (esSyngenta ? '' : 'cursor-pointer')} />
-        {!esSyngenta && <p className="text-[11px] text-oag-muted mt-1">Para abrir un distribuidor, buscalo en Distribuidores o en el CRM.</p>}
+        <p className="text-xs font-semibold text-oag-text mb-2">
+          Por distribuidor{estado ? ` · ${est(estado)?.nombre}` : ''}{soloAtrasados ? ` · más de ${aging} días` : ''}
+          {(estado || soloAtrasados) && <button className="ml-2 text-oag-blue font-normal hover:underline" onClick={() => { setEstado(''); setSoloAtrasados(false) }}>ver todos</button>}
+        </p>
+        <DataTable columns={colsDS} data={filas} searchable searchKeys={['ds', 'auditor', 'observaciones', 'etapa_comentario']} maxHeight="480px" />
+        <p className="text-[11px] text-oag-muted mt-1">Para abrir un distribuidor, buscalo en Distribuidores o en el CRM.</p>
       </div>
     </div>
   )

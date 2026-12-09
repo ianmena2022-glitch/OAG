@@ -3,7 +3,7 @@ from typing import Optional
 
 
 class Settings(BaseSettings):
-    APP_NAME: str = "OGSA Auditorías"
+    APP_NAME: str = "O&G Auditorías"
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
 

@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('electron', {
   installUpdate:        (): Promise<void> =>             ipcRenderer.invoke('update:install'),
   checkUpdate:          (): Promise<void> =>             ipcRenderer.invoke('update:check'),
 
-  // Guarda un Excel en Escritorio/OGSA/<DS>/ y lo abre con Excel
+  // Guarda un Excel en Escritorio/O&G/<DS>/ y lo abre con Excel
   abrirExcel: (ds: string, nombre: string, data: ArrayBuffer): Promise<string> =>
     ipcRenderer.invoke('excel:abrir', { ds, nombre, data }),
 })

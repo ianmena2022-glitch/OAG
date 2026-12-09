@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>OGSA · Estado de auditorías</title>
+<title>O&amp;G · Estado de auditorías</title>
 <link rel="icon" type="image/png" href="/logo.png">
 <style>
   :root { --navy:#1E1665; --teal:#17E8C4; --ink:#1A1A2E; --muted:#6B7280; --line:#E4E7EC; --zebra:#F1FBF9; }
@@ -43,55 +43,84 @@
   .login button { width:100%; } .login .e { color:#b91c1c; font-size:12px; min-height:16px; }
   .salir { margin-left:auto; background:transparent; border:1px solid #ffffff55; }
   .pub a { cursor:pointer; }
+  .kpis { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
+  .kpi.est { cursor:pointer; } .kpi.est:hover, .kpi.sel { background:var(--zebra); } .kpi.sel { outline:2px solid var(--navy); }
+  .kpi span { line-height:1.2; display:block; }
+  .grupo { background:#fff; border:1px solid var(--line); border-radius:10px; margin-bottom:10px; overflow:hidden; }
+  .grupo .ds { border:0; border-top:1px solid var(--line); border-radius:0; margin:0; }
+  .gcab { display:flex; align-items:center; gap:8px; padding:12px 16px; font-weight:600; font-size:14px; cursor:pointer; }
+  .gcab i { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .boton { background:var(--navy); color:#fff; border:0; border-radius:8px; padding:8px 14px; font-size:13px; cursor:pointer; }
 </style>
 </head>
 <body>
-<header><img src="/logo.png" alt="OGSA"><div><h1>Estado de las auditorías de distribuidores</h1><p>OGSA Auditores · para Syngenta Argentina</p></div><button class="salir" id="salir" style="display:none">Cerrar sesión</button></header>
+<header><img src="/logo.png" alt="O&amp;G"><div><h1>Estado de las auditorías de distribuidores</h1><p>O&amp;G · Outsourcing y Gestión SA · para Syngenta Argentina</p></div><button class="salir" id="salir" style="display:none">Cerrar sesión</button></header>
 <main id="app"><div class="err">Cargando…</div></main>
 <script>
-const COLORES = {CONTACTADO:'#cbd5e1',BAJADA_PROGRAMADA:'#7dd3fc',BAJADA_PENDIENTE:'#0ea5e9',EN_PROCESO:'#17E8C4',EN_SUPERVISION:'#fbbf24',PENDIENTE_CIERRE:'#fb923c',PENDIENTE_VALIDACION:'#a78bfa',REPORTADO:'#16a34a'};
 let token = sessionStorage.getItem('ogsa_syn_token');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fecha = f => f ? new Date(f + (String(f).endsWith('Z') ? '' : 'Z')).toLocaleDateString('es-AR') : '';
-let datos = null, filtro = '', estado = '';
+let datos = null, filtro = '', abierto = null;
+const coincide = d => !filtro || (d.ds + ' ' + d.cuit).toLowerCase().includes(filtro.toLowerCase());
+const nombreEstado = c => (datos.estados.find(e => e.codigo === c) || {}).nombre || c;
+function pubHtml(p) {
+  return `<div class="pub">
+    <div class="t">${p.tipo === 'informe_final' ? '<span class="final">Informe final</span>' : ''}${esc(p.titulo)}</div>
+    <div class="m">${fecha(p.fecha)}${p.autor ? ' · ' + esc(p.autor) : ''}</div>
+    ${p.texto ? `<div class="x">${esc(p.texto)}</div>` : ''}
+    ${p.archivos.map(a => `<a data-url="${a.url}" data-nombre="${esc(a.nombre)}">⬇ ${esc(a.nombre)}</a>`).join('')}
+  </div>`;
+}
+function dsHtml(d) {
+  return `<div class="ds">
+    <div class="cab">
+      <h2>${esc(d.ds)} <span class="anio">${d.anio} · desde ${fecha(d.estado_desde) || '—'}</span></h2>
+      <span class="avance"><div><i style="width:${d.avance}%"></i></div>${d.avance}%</span>
+    </div>
+    ${d.comentario_estado ? `<div class="obs">${esc(d.comentario_estado)}</div>` : ''}
+    ${d.observaciones ? `<div class="sin">${esc(d.observaciones)}</div>` : ''}
+    ${d.publicaciones.length ? `<div class="pubs">${d.publicaciones.map(pubHtml).join('')}</div>` : ''}
+  </div>`;
+}
+function descargarExcel() {
+  const cel = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const filas = [['Distribuidor','CUIT','Año','Estado','Fecha del estado','Comentario del estado','Avance %','Observaciones','Publicaciones']];
+  datos.distribuidores.filter(coincide).forEach(d => filas.push([d.ds, d.cuit, d.anio, nombreEstado(d.estado), fecha(d.estado_desde),
+    d.comentario_estado, d.avance, d.observaciones, d.publicaciones.length]));
+  const url = URL.createObjectURL(new Blob(['\ufeff' + filas.map(f => f.map(cel).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  const l = document.createElement('a'); l.href = url; l.download = 'Estado de auditorías.csv'; l.click(); URL.revokeObjectURL(url);
+}
 function render() {
   const app = document.getElementById('app');
-  const lista = datos.distribuidores.filter(d => (!estado || d.estado === estado) &&
-    (!filtro || (d.ds + ' ' + d.cuit).toLowerCase().includes(filtro.toLowerCase())));
-  const total = datos.distribuidores.length || 1;
-  const cuenta = c => datos.distribuidores.filter(d => d.estado === c).length;
+  const lista = datos.distribuidores.filter(coincide);
+  const de = c => lista.filter(d => d.estado === c);
+  const informes = lista.flatMap(d => d.publicaciones.filter(p => p.tipo === 'informe_final').map(p => ({ ...p, d })))
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
   app.innerHTML = `
-    <div class="kpis">
-      <div class="kpi"><b>${datos.distribuidores.length}</b><span>Distribuidores</span></div>
-      <div class="kpi"><b>${cuenta('EN_PROCESO') + cuenta('EN_SUPERVISION')}</b><span>En proceso</span></div>
-      <div class="kpi"><b>${cuenta('PENDIENTE_CIERRE') + cuenta('PENDIENTE_VALIDACION')}</b><span>En cierre / validación</span></div>
-      <div class="kpi"><b>${cuenta('REPORTADO')}</b><span>Reportados</span></div>
-    </div>
-    <div class="barra">${datos.estados.filter(e => cuenta(e.codigo)).map(e => `<span title="${esc(e.nombre)}: ${cuenta(e.codigo)}" style="width:${100 * cuenta(e.codigo) / total}%;background:${COLORES[e.codigo]}"></span>`).join('')}</div>
     <div class="filtros">
       <input id="q" placeholder="Buscar distribuidor o CUIT" value="${esc(filtro)}">
-      <select id="e"><option value="">Todos los estados</option>${datos.estados.map(e => `<option value="${e.codigo}" ${e.codigo === estado ? 'selected' : ''}>${esc(e.nombre)} (${cuenta(e.codigo)})</option>`).join('')}</select>
+      <button class="boton" id="xls">⬇ Descargar Excel</button>
     </div>
-    ${lista.map(d => `
-      <div class="ds">
-        <div class="cab">
-          <h2>${esc(d.ds)} <span class="anio">${d.anio}</span></h2>
-          <span class="estado" style="border-left:4px solid ${COLORES[d.estado] || '#ccc'}">${esc(d.estado_nombre)}</span>
-          <span class="avance"><div><i style="width:${d.avance}%"></i></div>${d.avance}%</span>
-        </div>
-        ${d.observaciones ? `<div class="obs">${esc(d.observaciones)}</div>` : ''}
-        ${d.publicaciones.length ? `<div class="pubs">${d.publicaciones.map(p => `
-          <div class="pub">
-            <div class="t">${p.tipo === 'informe_final' ? '<span class="final">Informe final</span>' : ''}${esc(p.titulo)}</div>
-            <div class="m">${fecha(p.fecha)}${p.autor ? ' · ' + esc(p.autor) : ''}</div>
-            ${p.texto ? `<div class="x">${esc(p.texto)}</div>` : ''}
-            ${p.archivos.map(a => `<a data-url="${a.url}" data-nombre="${esc(a.nombre)}">⬇ ${esc(a.nombre)}</a>`).join('')}
-          </div>`).join('')}</div>` : '<div class="sin">Sin actualizaciones publicadas todavía.</div>'}
-      </div>`).join('') || '<div class="err">No hay distribuidores con ese filtro.</div>'}
+    <div class="kpis">${datos.estados.map(e => `
+      <div class="kpi est ${abierto === e.codigo ? 'sel' : ''}" data-e="${e.codigo}" style="border-left:4px solid ${e.color}">
+        <b>${de(e.codigo).length}</b><span>${esc(e.nombre)}</span></div>`).join('')}
+    </div>
+    ${datos.estados.filter(e => de(e.codigo).length).map(e => {
+      const open = abierto === e.codigo || (filtro && abierto === null);
+      return `<div class="grupo">
+        <div class="gcab" data-e="${e.codigo}"><span>${open ? '▾' : '▸'}</span><i style="background:${e.color}"></i>${esc(e.nombre)} <span class="anio">(${de(e.codigo).length})</span></div>
+        ${open ? de(e.codigo).map(dsHtml).join('') : ''}
+      </div>`; }).join('') || '<div class="err">No hay distribuidores con ese filtro.</div>'}
+    <div class="ds"><div class="cab"><h2>Informes publicados (${informes.length})</h2></div>
+      ${informes.length ? informes.map(p => `<div class="pub"><div class="t">${esc(p.d.ds)} ${p.d.anio} <span class="anio">· ${fecha(p.fecha)}</span></div>
+        ${p.archivos.map(a => `<a data-url="${a.url}" data-nombre="${esc(a.nombre)}">⬇ ${esc(a.nombre)}</a>`).join('')}</div>`).join('')
+        : '<div class="sin">Todavía no hay informes finales publicados.</div>'}
+    </div>
     <footer>Actualizado ${new Date(datos.actualizado + 'Z').toLocaleString('es-AR')} · Información confidencial</footer>`;
   const q = document.getElementById('q');
   q.oninput = ev => { filtro = ev.target.value; render(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
-  document.getElementById('e').onchange = ev => { estado = ev.target.value; render(); };
+  document.getElementById('xls').onclick = descargarExcel;
+  document.querySelectorAll('[data-e]').forEach(el => el.onclick = () => { abierto = abierto === el.dataset.e ? '' : el.dataset.e; render(); });
   document.querySelectorAll('a[data-url]').forEach(a => a.onclick = async () => {
     const r = await fetch(a.dataset.url, { headers: { Authorization: 'Bearer ' + token } });
     if (!r.ok) return alert('No se pudo descargar el archivo');
@@ -101,7 +130,7 @@ function render() {
 }
 function login(msg) {
   document.getElementById('salir').style.display = 'none';
-  document.getElementById('app').innerHTML = `<form class="login" id="f"><h2>Ingresar</h2><p>Con el usuario y la contraseña que te dio OGSA.</p>
+  document.getElementById('app').innerHTML = `<form class="login" id="f"><h2>Ingresar</h2><p>Con el usuario y la contraseña que te dio O&amp;G.</p>
     <input id="u" type="email" placeholder="Email" autocomplete="username" required><input id="p" type="password" placeholder="Contraseña" autocomplete="current-password" required>
     <div class="e">${esc(msg || '')}</div><button>Ingresar</button></form>`;
   document.getElementById('f').onsubmit = async ev => {

@@ -139,6 +139,7 @@ export const anotacionesAPI = {
 
 export const adminAPI = {
   listarUsuarios: () => api.get('/api/admin/usuarios'),
+  supervisorUsuario: (id: number, supervisor_id: number | null) => api.put(`/api/admin/usuarios/${id}/supervisor`, { supervisor_id }),
   competidores: () => api.get('/api/admin/competidores'),
   stockTerceros: () => api.get('/api/admin/stock-terceros'),
   cargarStockTerceros: (anio: number, file: File) => {
@@ -182,19 +183,25 @@ export const revisionAPI = {
   toggleAprendizaje: (id: number) => api.put(`/api/expedientes/aprendizajes/${id}/toggle`),
 }
 
+export const notifAPI = {
+  mias: () => api.get('/api/notificaciones'),
+  leidas: () => api.post('/api/notificaciones/leidas'),
+}
+
 export const dashboardAPI = { get: () => api.get('/api/dashboard') }
 
 // ── Dashboard de Syngenta (publicaciones) ─────────────────────────────────────
 export const portalAPI = {
   syngenta: () => api.get('/api/portal/syngenta'),
   publicaciones: (expId: number) => api.get('/api/portal/publicaciones', { params: { expediente_id: expId } }),
-  publicar: (expId: number, d: { tipo: string; titulo: string; texto: string; adjuntar_informe: boolean; archivos: File[] }) => {
+  publicar: (expId: number, d: { tipo: string; titulo: string; texto: string; adjuntar_informe: boolean; avisar_mail: boolean; archivos: File[] }) => {
     const form = new FormData()
     form.append('expediente_id', String(expId))
     form.append('tipo', d.tipo)
     form.append('titulo', d.titulo)
     form.append('texto', d.texto)
     form.append('adjuntar_informe', String(d.adjuntar_informe))
+    form.append('avisar_mail', String(d.avisar_mail))
     d.archivos.forEach((f) => form.append('files', f))
     return api.post('/api/portal/publicaciones', form, { headers: { 'Content-Type': 'multipart/form-data' } })
   },
@@ -210,6 +217,9 @@ export const crmAPI = {
   moverEtapa: (expId: number, etapa: string, nota?: string) =>
     api.put(`/api/crm/expedientes/${expId}/etapa`, { etapa, nota }),
   historial: (expId: number) => api.get(`/api/crm/expedientes/${expId}/historial`),
+  supervisores: () => api.get('/api/crm/supervisores'),
+  supervisor: (expId: number, supervisor_id: number | null) => api.put(`/api/crm/expedientes/${expId}/supervisor`, { supervisor_id }),
+  comentarioEstado: (expId: number, comentario: string) => api.put(`/api/crm/expedientes/${expId}/comentario-estado`, { comentario }),
   distribuidores: () => api.get('/api/crm/distribuidores'),
   ficha: (dsId: number) => api.get(`/api/crm/distribuidores/${dsId}`),
   editarDS: (dsId: number, data: any) => api.put(`/api/crm/distribuidores/${dsId}`, data),

@@ -10,14 +10,14 @@ from datetime import datetime
 from typing import List, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy.orm import Session
 
 from ...core.config import settings
 from ...core.database import get_db
 from ...core.deps import get_current_user
-from ...models.crm import ETAPAS
+from ...models.crm import ETAPAS, ETAPA_COLOR
 from ...models.expediente import Expediente, ResultadoPaso
 from ...models.portal import PublicacionSyngenta
 from ...models.user import User
@@ -56,9 +56,12 @@ def publicaciones(expediente_id: int, db: Session = Depends(get_db), u: User = D
 
 @router.post("/portal/publicaciones")
 def publicar(expediente_id: int = Form(...), tipo: str = Form("actualizacion"), titulo: str = Form(...),
-             texto: str = Form(""), adjuntar_informe: bool = Form(False), files: List[UploadFile] = File(default=[]),
+             texto: str = Form(""), adjuntar_informe: bool = Form(False), avisar_mail: bool = Form(False),
+             files: List[UploadFile] = File(default=[]), request: Request = None,
              db: Session = Depends(get_db), u: User = Depends(get_current_user)):
-    """Publica para Syngenta una actualización o el informe final del distribuidor."""
+    """Publica para Syngenta una actualización o el informe final del distribuidor.
+    El informe final es la liberación: pasa el DS a "Reportado"."""
+    from ...models.crm import ETAPA_CODIGOS
     from ...core.permisos import rol, es_miembro
     exp = _get_exp(expediente_id, db, u)
     if rol(u) == "AUDITOR" and not es_miembro(db, u, exp):
@@ -67,6 +70,9 @@ def publicar(expediente_id: int = Form(...), tipo: str = Form("actualizacion"), 
         raise HTTPException(400, "Tipo inválido")
     if not titulo.strip():
         raise HTTPException(400, "Falta el título")
+    if tipo == "informe_final" and (exp.etapa not in ETAPA_CODIGOS or
+                                    ETAPA_CODIGOS.index(exp.etapa) < ETAPA_CODIGOS.index("PENDIENTE_VALIDACION")):
+        raise HTTPException(400, "El informe final se publica cuando el DS ya lo validó (estado \"Pendiente de validación\")")
     p = PublicacionSyngenta(expediente_id=exp.id, tipo=tipo, titulo=titulo.strip(), texto=texto.strip() or None,
                             user_id=u.id, archivos=[])
     db.add(p)
@@ -91,8 +97,41 @@ def publicar(expediente_id: int = Form(...), tipo: str = Form("actualizacion"), 
             fh.write(f.file.read())
         archivos.append({"nombre": nombre, "ruta": ruta, "size": os.path.getsize(ruta)})
     p.archivos = archivos
+    if tipo == "informe_final":
+        from ...services.crm_service import avanzar_a
+        avanzar_a(db, exp, "REPORTADO", "Automático: se publicó y liberó el informe final en el dashboard de Syngenta",
+                  u.id, armar_borrador=False)
     db.commit()
-    return _pub_json(p, _usuarios(db))
+    aviso = None
+    if avisar_mail:
+        try:
+            aviso = _avisar_syngenta(db, exp, p, u, str(request.base_url).rstrip("/") + "/syngenta" if request else "")
+        except Exception as e:
+            aviso = f"No se pudo mandar el aviso por mail: {e}"
+    return {**_pub_json(p, _usuarios(db)), "aviso_mail": aviso}
+
+
+def _avisar_syngenta(db: Session, exp: Expediente, p: PublicacionSyngenta, u: User, link: str) -> str:
+    """Mail a la línea de reporte de Syngenta (plantilla MAIL_INFORME_SYN de Mails)."""
+    from ...models.mail import EmailMensaje
+    from ...services import mail_service as ms
+    from ...services.flujo_service import borrador
+    base = borrador(db, exp, "MAIL_INFORME_SYN", u)
+    extra = {"titulo_publicacion": p.titulo, "detalle_publicacion": p.texto or "", "link_dashboard": link}
+    asunto, cuerpo = ms.render(base["asunto"], extra), ms.render(base["cuerpo"], extra)
+    casilla = ms.casilla_para(db, exp, u.id)
+    if not casilla:
+        return "No hay casilla de mail configurada: no se mandó el aviso"
+    if not ms.emails_de(base["para"]):
+        return "Falta el mail de Syngenta en la plantilla \"Aviso a Syngenta\" (Mails → Plantillas): no se mandó el aviso"
+    m = EmailMensaje(direccion="out", estado="pendiente", expediente_id=exp.id, distribuidor_id=exp.distribuidor_id,
+                     casilla_id=casilla.id, de=casilla.email, para=base["para"], cc=base["cc"] or "",
+                     asunto=asunto, cuerpo=cuerpo, etapa=exp.etapa, user_id=u.id, adjuntos=[])
+    db.add(m)
+    db.flush()
+    ms.enviar(db, m)
+    db.commit()
+    return f"Aviso enviado a {m.para}"
 
 
 @router.delete("/portal/publicaciones/{pub_id}")
@@ -128,8 +167,9 @@ def dashboard_syngenta(db: Session = Depends(get_db), u: User = Depends(get_curr
             "estado": e.etapa, "estado_nombre": ETAPA_NOMBRE.get(e.etapa, e.etapa),
             "avance": round(100 * len(set(e.pasos_completados or []) & {1, 2, 3, 4, 5}) / 5),
             "observaciones": e.observaciones, "publicaciones": pubs.get(e.id, []),
+            "estado_desde": e.etapa_desde, "comentario_estado": e.etapa_comentario,
         })
-    return {"actualizado": datetime.utcnow(), "estados": [{"codigo": c, "nombre": n} for c, n in ETAPAS],
+    return {"actualizado": datetime.utcnow(), "estados": [{"codigo": c, "nombre": n, "color": ETAPA_COLOR.get(c)} for c, n in ETAPAS],
             "distribuidores": distribuidores}
 
 

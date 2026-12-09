@@ -1,3 +1,4 @@
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session
 from typing import List
@@ -80,6 +81,22 @@ def crear_usuario(
     db.commit()
     db.refresh(user)
     return user
+
+
+class SupervisorIn(BaseModel):
+    supervisor_id: Optional[int] = None
+
+
+@router.put("/usuarios/{user_id}/supervisor")
+def supervisor_usuario(user_id: int, data: SupervisorIn, db: Session = Depends(get_db),
+                       _admin: User = Depends(require_admin)):
+    """Supervisor predeterminado del auditor (se asigna a los DS nuevos que crea)."""
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    user.supervisor_id = data.supervisor_id or None
+    db.commit()
+    return {"id": user.id, "supervisor_id": user.supervisor_id}
 
 
 @router.put("/usuarios/{user_id}/estado")

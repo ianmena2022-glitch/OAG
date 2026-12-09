@@ -80,6 +80,6 @@ class ResumenComunicacion(Base):
     resumen = Column(Text)
     etapa_sugerida = Column(String(40))
     motivo_etapa = Column(Text)
-    pendientes = Column(JSON)          # lo que falta (del DS o de OGSA)
+    pendientes = Column(JSON)          # lo que falta (del DS o de O&G)
     ultimo_mensaje_id = Column(Integer)
     actualizado = Column(DateTime, default=datetime.utcnow)

@@ -33,7 +33,7 @@ export default function Login() {
       <div className="w-full max-w-sm">
         {/* Header */}
         <div className="text-center mb-8">
-          <img src={logo} alt="OGSA" className="w-20 h-20 mx-auto mb-4" />
+          <img src={logo} alt="O&G" className="w-20 h-20 mx-auto mb-4" />
           <h1 className="text-xl font-semibold text-oag-text">Sistema de Auditorías</h1>
           <p className="text-oag-muted text-sm mt-1">Ingresá tus credenciales para continuar</p>
         </div>
@@ -76,7 +76,7 @@ export default function Login() {
         </div>
 
         <p className="text-center text-xs text-oag-muted mt-6">
-          OGSA Auditores © {new Date().getFullYear()}
+          O&amp;G · Outsourcing y Gestión SA © {new Date().getFullYear()}
         </p>
       </div>
     </div>

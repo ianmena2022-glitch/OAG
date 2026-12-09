@@ -24,7 +24,7 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
-    mainWindow.setTitle('OGSA — Sistema de Auditorías Comerciales')
+    mainWindow.setTitle('O&G — Sistema de Auditorías Comerciales')
   })
 
   // F12 abre DevTools (útil para debug)
@@ -93,10 +93,10 @@ function setupAutoUpdater(win: BrowserWindow) {
   setInterval(() => autoUpdater.checkForUpdates(), 4 * 60 * 60 * 1000)
 }
 
-// IPC: guardar una tabla como Excel en Escritorio/OGSA/<DS>/ y abrirla
+// IPC: guardar una tabla como Excel en Escritorio/O&G/<DS>/ y abrirla
 const limpiarNombre = (t: string) => (t || 'sin nombre').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
 ipcMain.handle('excel:abrir', async (_e, { ds, nombre, data }: { ds: string; nombre: string; data: ArrayBuffer }) => {
-  const dir = join(app.getPath('desktop'), 'OGSA', limpiarNombre(ds))
+  const dir = join(app.getPath('desktop'), 'O&G', limpiarNombre(ds))
   mkdirSync(dir, { recursive: true })
   const base = limpiarNombre(nombre).replace(/\.xlsx$/i, '')
   let ruta = join(dir, `${base}.xlsx`)

@@ -50,6 +50,8 @@ class Expediente(Base):
     etapa = Column(String(40), default="CONTACTADO")
     revision1_aprobada = Column(Boolean, default=False)   # habilita los Pasos 3-5
     observaciones = Column(Text, nullable=True)           # campo libre del CRM
+    etapa_comentario = Column(Text, nullable=True)        # comentario del estado actual
+    supervisor_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # quien lo revisa
     etapa_desde = Column(DateTime, default=datetime.utcnow)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

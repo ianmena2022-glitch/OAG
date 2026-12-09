@@ -181,7 +181,7 @@ export default function RevisionPanel({ expedienteId, paso, onApplied }: Props) 
                   <Loader size={28} className="animate-spin text-purple-600" />
                   <p className="text-sm font-medium text-oag-text">Opus analizando...</p>
                   <p className="text-xs text-oag-muted">
-                    Compara el archivo del auditor contra OGSA · puede tardar 30-60 seg.
+                    Compara el archivo del auditor contra el sistema · puede tardar 30-60 seg.
                   </p>
                 </div>
               )}

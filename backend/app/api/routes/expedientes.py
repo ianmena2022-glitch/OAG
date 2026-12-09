@@ -67,6 +67,7 @@ def crear_expediente(
         cuit_distribuidor=data.cuit_distribuidor,
         anio_analisis=data.anio_analisis,
         user_id=current_user.id,
+        supervisor_id=current_user.supervisor_id,
         pasos_completados=[],
     )
     db.add(exp)

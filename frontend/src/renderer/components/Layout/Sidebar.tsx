@@ -6,6 +6,7 @@ import { useAuthStore, isAdminRole, esRevisor, esSyngenta } from '../../store'
 import { useQuery } from '@tanstack/react-query'
 import { mailAPI, crmAPI } from '../../lib/api'
 import { cn } from '../../lib/utils'
+import Avisos from '../Avisos'
 
 export default function Sidebar() {
   const { user, logout } = useAuthStore()
@@ -29,9 +30,9 @@ export default function Sidebar() {
       {/* Logo */}
       <div className="px-5 py-5 border-b border-white/10">
         <div className="flex items-center gap-2.5">
-          <img src={logo} alt="OGSA" className="w-9 h-9 bg-white rounded-full" />
+          <img src={logo} alt="O&G" className="w-9 h-9 bg-white rounded-full" />
           <div>
-            <div className="text-white font-bold text-lg tracking-tight leading-none">OGSA</div>
+            <div className="text-white font-bold text-lg tracking-tight leading-none">O&amp;G</div>
             <div className="text-oag-teal text-xs mt-1 font-light">Sistema de Auditorías</div>
           </div>
         </div>
@@ -191,6 +192,7 @@ export default function Sidebar() {
           <FlaskConical size={15} />
           Testing
         </NavLink>
+        {!esSyngenta(user?.role) && <Avisos />}
       </nav>
 
       {/* User info + logout */}

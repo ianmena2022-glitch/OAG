@@ -4,8 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .core.config import settings
 from .core.database import engine, Base
-from .models import user, expediente, crm, drive, edicion, mail, competidor, stock, portal  # noqa: F401 — importar para crear tablas
-from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes, dashboard as dashboard_routes, portal as portal_routes
+from .models import user, expediente, crm, drive, edicion, mail, competidor, stock, portal, notificacion  # noqa: F401 — importar para crear tablas
+from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes, dashboard as dashboard_routes, portal as portal_routes, notificaciones as notif_routes
 
 # Crear tablas
 Base.metadata.create_all(bind=engine)
@@ -55,10 +55,13 @@ def _ensure_columnas_crm():
         ("etapa_desde", "TIMESTAMP"),
         ("revision1_aprobada", "BOOLEAN DEFAULT FALSE" if pg else "BOOLEAN DEFAULT 0"),
         ("observaciones", "TEXT"),
+        ("etapa_comentario", "TEXT"),
+        ("supervisor_id", "INTEGER"),
     ]
     cols = [("expedientes", c, t) for c, t in cols] + [
         ("archivos", "config_lectura", "JSON" if pg else "TEXT"),
         ("distribuidores", "perfil_lectura", "JSON" if pg else "TEXT"),
+        ("users", "supervisor_id", "INTEGER"),
     ]
     for tabla, col, tipo in cols:
         try:
@@ -115,6 +118,7 @@ app.include_router(tablas_routes.router, prefix="/api")
 app.include_router(mail_routes.router, prefix="/api")
 app.include_router(dashboard_routes.router, prefix="/api")
 app.include_router(portal_routes.router, prefix="/api")
+app.include_router(notif_routes.router, prefix="/api")
 
 
 @app.get("/syngenta", include_in_schema=False)
@@ -170,7 +174,7 @@ LANDING_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>OGSA — Sistema de Auditorías Comerciales</title>
+  <title>O&amp;G — Sistema de Auditorías Comerciales</title>
   <link rel="icon" type="image/png" href="/logo.png">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -426,7 +430,7 @@ LANDING_HTML = """<!DOCTYPE html>
 
   <nav>
     <div class="nav-brand">
-      <img class="nav-logo" src="/logo.png" alt="OGSA">
+      <img class="nav-logo" src="/logo.png" alt="O&amp;G">
       <span class="nav-name">Auditorías Comerciales</span>
     </div>
     <span class="nav-badge">EN PRODUCCIÓN</span>
@@ -434,7 +438,7 @@ LANDING_HTML = """<!DOCTYPE html>
 
   <section class="hero">
     <div class="hero-inner">
-      <p class="hero-eyebrow">OGSA Auditores · Syngenta Argentina</p>
+      <p class="hero-eyebrow">O&amp;G · Outsourcing y Gestión SA · Syngenta Argentina</p>
       <h1>Sistema de<br/><span>Auditorías Comerciales</span></h1>
       <p>
         Plataforma integral para auditar distribuidores de Syngenta Argentina.
@@ -488,7 +492,7 @@ LANDING_HTML = """<!DOCTYPE html>
       <div class="feature-card">
         <div class="feature-icon">📊</div>
         <h3>Exportación Excel formateada</h3>
-        <p>Informes con 3 anexos (Compras, Agroquímicos, CRM) con estilos OGSA listos para entregar.</p>
+        <p>Informes con 3 anexos (Compras, Agroquímicos, CRM) con estilos O&amp;G listos para entregar.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon">☁️</div>
@@ -551,12 +555,12 @@ LANDING_HTML = """<!DOCTYPE html>
         <polyline points="7 10 12 15 17 10"/>
         <line x1="12" y1="15" x2="12" y2="3"/>
       </svg>
-      Descargar OGSA Auditorías
+      Descargar O&amp;G Auditorías
     </a>
   </section>
 
   <footer>
-    OGSA Auditores &copy; 2026 &nbsp;·&nbsp; ogsa.up.railway.app &nbsp;·&nbsp; Confidencial
+    O&amp;G · Outsourcing y Gestión SA &copy; 2026 &nbsp;·&nbsp; ogsa.up.railway.app &nbsp;·&nbsp; Confidencial
   </footer>
 
 </body>
@@ -602,7 +606,7 @@ def create_initial_admin():
         password = settings.ADMIN_INITIAL_PASSWORD or secrets.token_urlsafe(12)
         admin = User(
             email=settings.ADMIN_EMAIL.strip().lower(),
-            nombre="Administrador OGSA",
+            nombre="Administrador O&G",
             hashed_password=get_password_hash(password),
             role=UserRole.ADMIN,
             is_active=True,

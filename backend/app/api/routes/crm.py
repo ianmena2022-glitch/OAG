@@ -16,6 +16,8 @@ from ...models.user import User
 from ...models.expediente import Expediente, expediente_colaboradores
 from ...models.crm import Distribuidor, ContactoDS, HistorialEtapa, ETAPAS
 from ...services.crm_service import cambiar_etapa
+from ...models.crm import ETAPAS as _ET
+ETAPA_NOMBRE = dict(_ET)
 from .expedientes import _get_exp
 
 router = APIRouter(prefix="/crm", tags=["crm"])
@@ -59,7 +61,16 @@ def _exp_item(e: Expediente, usuarios: dict) -> dict:
         "auditor": usuarios.get(e.user_id), "updated_at": e.updated_at,
         "avance": round(100 * len(set(e.pasos_completados or []) & {1, 2, 3, 4, 5}) / 5),
         "revision1_aprobada": bool(e.revision1_aprobada), "observaciones": e.observaciones,
+        "etapa_desde": e.etapa_desde, "etapa_comentario": e.etapa_comentario,
+        "supervisor_id": e.supervisor_id, "supervisor": usuarios.get(e.supervisor_id),
+        "atrasado": atrasado(e),
     }
+
+
+def atrasado(e: Expediente) -> bool:
+    from ...models.crm import AGING_DIAS
+    d = _dias(e.etapa_desde)
+    return bool(d is not None and d > AGING_DIAS and e.etapa != "REPORTADO")
 
 
 def _nombres_usuarios(db: Session) -> dict:
@@ -68,7 +79,9 @@ def _nombres_usuarios(db: Session) -> dict:
 
 @router.get("/etapas")
 def etapas():
-    return [{"codigo": c, "nombre": n} for c, n in ETAPAS]
+    from ...models.crm import ETAPA_COLOR, COMENTARIO_OBLIGATORIO
+    return [{"codigo": c, "nombre": n, "color": ETAPA_COLOR.get(c), "comentario_obligatorio": c in COMENTARIO_OBLIGATORIO}
+            for c, n in ETAPAS]
 
 
 @router.get("/expedientes")
@@ -88,12 +101,61 @@ def mover_etapa(exp_id: int, data: CambioEtapa, db: Session = Depends(get_db),
                 u: User = Depends(get_current_user)):
     exp = _get_exp(exp_id, db, u)
     from ...core.permisos import rol, ETAPAS_MANUALES_AUDITOR
-    if rol(u) == "AUDITOR" and data.etapa not in ETAPAS_MANUALES_AUDITOR:
+    from ...models.crm import COMENTARIO_OBLIGATORIO
+    if rol(u) == "AUDITOR" and (data.etapa not in ETAPAS_MANUALES_AUDITOR
+                                or (exp.etapa or "NO_INICIADO") not in ETAPAS_MANUALES_AUDITOR):
         raise HTTPException(403, "Esa etapa la mueve el sistema o el revisor (con los botones del flujo)")
+    if data.etapa in COMENTARIO_OBLIGATORIO and not (data.nota or "").strip():
+        raise HTTPException(400, f"Para pasar a \"{ETAPA_NOMBRE.get(data.etapa, data.etapa)}\" el comentario es obligatorio")
     try:
-        cambiar_etapa(db, exp, data.etapa, u.id, data.nota)
+        cambiar_etapa(db, exp, data.etapa, u.id, data.nota, comentario=data.nota)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    db.commit()
+    return _exp_item(exp, _nombres_usuarios(db))
+
+
+@router.get("/supervisores")
+def supervisores(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    """Quienes pueden supervisar (revisores y admin)."""
+    return [{"id": x.id, "nombre": x.nombre} for x in db.query(User).filter(User.is_active == True).all()  # noqa: E712
+            if (x.role.value if hasattr(x.role, "value") else x.role) in ("REVISOR", "ADMIN")]
+
+
+class SupervisorDS(BaseModel):
+    supervisor_id: Optional[int] = None
+
+
+@router.put("/expedientes/{exp_id}/supervisor")
+def cambiar_supervisor(exp_id: int, data: SupervisorDS, db: Session = Depends(get_db),
+                       u: User = Depends(get_current_user)):
+    """Cambia el supervisor del DS (revisor o admin)."""
+    from ...core.permisos import es_revisor
+    if not es_revisor(u):
+        raise HTTPException(403, "El supervisor lo cambia un revisor o el admin")
+    exp = _get_exp(exp_id, db, u)
+    exp.supervisor_id = data.supervisor_id or None
+    if exp.supervisor_id and exp.etapa == "EN_SUPERVISION":
+        from ...services.aviso_service import avisar
+        avisar(db, [exp.supervisor_id], exp, f"Te asignaron la supervisión de {exp.nombre_distribuidor} {exp.anio_analisis}, que está esperando revisión.", u)
+    db.commit()
+    return _exp_item(exp, _nombres_usuarios(db))
+
+
+class ComentarioEstado(BaseModel):
+    comentario: Optional[str] = None
+
+
+@router.put("/expedientes/{exp_id}/comentario-estado")
+def comentario_estado(exp_id: int, data: ComentarioEstado, db: Session = Depends(get_db),
+                      u: User = Depends(get_current_user)):
+    """Comentario del estado actual (se puede cargar o cambiar en cualquier estado)."""
+    from ...models.crm import COMENTARIO_OBLIGATORIO
+    exp = _get_exp(exp_id, db, u)
+    txt = (data.comentario or "").strip() or None
+    if not txt and exp.etapa in COMENTARIO_OBLIGATORIO:
+        raise HTTPException(400, "En este estado el comentario es obligatorio")
+    exp.etapa_comentario = txt
     db.commit()
     return _exp_item(exp, _nombres_usuarios(db))
 
@@ -255,8 +317,10 @@ def revisiones(db: Session = Depends(get_db), u: User = Depends(get_current_user
     if u.role.value not in ("REVISOR", "ADMIN"):
         raise HTTPException(403, "Solo revisores")
     usuarios = _nombres_usuarios(db)
-    exps = db.query(Expediente).filter(Expediente.etapa.in_(["EN_SUPERVISION", "PENDIENTE_VALIDACION"])) \
-        .order_by(Expediente.etapa_desde.asc()).all()
+    q = db.query(Expediente).filter(Expediente.etapa.in_(["EN_SUPERVISION", "PENDIENTE_VALIDACION"]))
+    if u.role.value == "REVISOR":   # el revisor ve los suyos y los que no tienen supervisor
+        q = q.filter((Expediente.supervisor_id == u.id) | (Expediente.supervisor_id.is_(None)))
+    exps = q.order_by(Expediente.etapa_desde.asc()).all()
     return [_exp_item(e, usuarios) for e in exps]
 
 

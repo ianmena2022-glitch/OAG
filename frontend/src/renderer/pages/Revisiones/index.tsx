@@ -8,7 +8,7 @@ import { BotonVistaPrevia } from '../../components/VistaPreviaInforme'
 import { cn } from '../../lib/utils'
 
 const que = (e: any) =>
-  e.etapa === 'PENDIENTE_VALIDACION' ? 'El DS tiene que validar el informe: cuando lo valide, enviá el informe final a SYN'
+  e.etapa === 'PENDIENTE_VALIDACION' ? 'El DS tiene que validar el informe: cuando lo valide, publicá el informe final en el dashboard de Syngenta (pasa a Reportado)'
     : e.revision1_aprobada ? 'Revisión final antes del informe (Pasos 3 y 4)'
       : 'Revisar primera etapa (Pasos 1 y 2): al aprobarla se envía la tabla de apertura a SYN'
 
@@ -42,7 +42,7 @@ export default function RevisionesPage() {
               </button>
               <div className="w-64 space-y-1.5">
                 {(e.pasos_completados || []).includes(4) && <BotonVistaPrevia expId={e.id} className="w-full" />}
-                <FlujoAcciones expId={e.id} solo={['aprobar', 'devolver', 'enviar_informe_syn']} />
+                <FlujoAcciones expId={e.id} solo={['aprobar', 'devolver']} />
               </div>
             </div>
           ))}

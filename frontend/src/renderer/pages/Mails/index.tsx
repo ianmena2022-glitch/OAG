@@ -370,7 +370,7 @@ const MAILS_FLUJO: [string, string][] = [
   ['MAIL_APERTURA_SYN', 'Botón: tabla de apertura a SYN (al aprobar la 1ª revisión)'],
   ['MAIL_CIERRE', 'Botón: pedido de reunión de cierre al DS'],
   ['MAIL_INFORME_DS', 'Botón: informe final y certificación al DS'],
-  ['MAIL_INFORME_SYN', 'Botón: informe final a SYN'],
+  ['MAIL_INFORME_SYN', 'Aviso a Syngenta al publicar en su dashboard'],
 ]
 
 const VARIABLES = ['ds', 'cuit', 'anio', 'contacto', 'auditor', 'auditor_email', 'etapa', 'fecha_hoy', 'expediente']
@@ -419,7 +419,7 @@ function Plantillas({ esAdmin }: { esAdmin: boolean }) {
                 <label className="label">Se arma al entrar a la etapa</label>
                 <select className="input-field" disabled={!esAdmin} value={f.etapa} onChange={(e) => setF({ ...f, etapa: e.target.value })}>
                   <option value="">Ninguna (uso manual)</option>
-                  <optgroup label="Al entrar a un estado del CRM">
+                  <optgroup label="Estado del CRM (contacto y programación de bajada: al enviarse pasa a ese estado; el resto: se arma al entrar)">
                     {etapas.map((e) => <option key={e.codigo} value={e.codigo}>{e.nombre}</option>)}
                   </optgroup>
                   <optgroup label="Mails de los botones del flujo">
@@ -526,7 +526,7 @@ function Conversaciones({ dsInicial, onResponder }: { dsInicial?: number; onResp
                   <div key={m.id} className={cn('rounded-lg border max-w-[85%]', entra ? 'border-oag-border bg-white mr-auto' : 'border-oag-accent/40 bg-oag-zebra ml-auto')}>
                     <button className="w-full text-left px-3 py-2 flex items-center gap-2" onClick={() => setAbiertos((a) => ({ ...a, [m.id]: !ab }))}>
                       {entra ? <ArrowDownLeft size={13} className="text-blue-600 flex-shrink-0" /> : <ArrowUpRight size={13} className="text-green-700 flex-shrink-0" />}
-                      <span className="text-xs font-medium truncate">{entra ? m.de : `OGSA → ${m.para}`}</span>
+                      <span className="text-xs font-medium truncate">{entra ? m.de : `O&G → ${m.para}`}</span>
                       {m.estado === 'pendiente' && <span className="text-[10px] px-1.5 rounded bg-amber-100 text-amber-800">sin enviar</span>}
                       {m.estado === 'error' && <span className="text-[10px] px-1.5 rounded bg-red-100 text-red-700">error</span>}
                       <span className="text-[10px] text-oag-muted ml-auto whitespace-nowrap">{m.fecha && hora(m.fecha)}</span>

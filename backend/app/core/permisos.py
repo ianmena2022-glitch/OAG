@@ -25,9 +25,11 @@ SOLO_LECTURA = ("TECNICO", "LECTOR", "SYNGENTA")
 PERMITIDO_SYNGENTA = ("/api/auth", "/api/portal/syngenta", "/api/portal/archivo")
 REVISORES = ("REVISOR", "ADMIN")
 ETAPAS_EN_REVISION = ("EN_SUPERVISION",)
-# Etapas que el auditor puede marcar a mano (el resto las mueve el sistema o el revisor).
-# 2 y 3 quedan manuales hasta que esté la integración con Google Calendar.
-ETAPAS_MANUALES_AUDITOR = ("CONTACTADO", "BAJADA_PROGRAMADA", "BAJADA_PENDIENTE")
+# Etapas que el auditor puede marcar a mano, y solo estando en una de ellas (el
+# resto las mueve el sistema o el revisor). Información faltante va y vuelve de
+# En proceso a mano.
+ETAPAS_MANUALES_AUDITOR = ("NO_INICIADO", "CONTACTADO", "BAJADA_PENDIENTE", "BAJADA_PROGRAMADA",
+                           "EN_PROCESO", "INFO_FALTANTE")
 
 
 def pedido(u) -> tuple[str, str]:

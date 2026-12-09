@@ -11,7 +11,6 @@ const TEXTO: Record<string, { label: string; icon: any; clase: string }> = {
   aprobar: { label: 'Aprobar revisión', icon: CheckCircle, clase: 'btn-primary' },
   pedir_cierre: { label: 'Pedir reunión de cierre al DS', icon: Send, clase: 'btn-primary' },
   enviar_informe_ds: { label: 'Enviar informe y certificación al DS', icon: Send, clase: 'btn-primary' },
-  enviar_informe_syn: { label: 'Enviar informe final a SYN', icon: Send, clase: 'btn-primary' },
 }
 
 /** Botones del flujo que mueven la etapa del CRM (y mandan su mail si corresponde). */

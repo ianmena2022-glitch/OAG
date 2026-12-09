@@ -80,7 +80,7 @@ def descargar_logs(
     )
 
     buf = io.StringIO()
-    buf.write(f"OGSA Auditorías — Log del expediente #{exp_id}\n")
+    buf.write(f"O&G Auditorías — Log del distribuidor #{exp_id}\n")
     buf.write(f"Distribuidor: {exp.nombre_distribuidor} (CUIT {exp.cuit_distribuidor})\n")
     buf.write(f"Año de análisis: {exp.anio_analisis}\n")
     buf.write(f"Generado: {datetime.utcnow().isoformat()}Z\n")

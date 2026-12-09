@@ -8,7 +8,7 @@ export const esSoloLectura = (role?: UserRole) => role === 'TECNICO' || role ===
 export const esSyngenta = (role?: UserRole) => role === 'SYNGENTA'
 export const puedeCrearExpedientes = (role?: UserRole) => role === 'AUDITOR' || role === 'ADMIN'
 /** Etapas del CRM que el auditor marca a mano (el resto las mueve el sistema o el revisor) */
-export const ETAPAS_MANUALES_AUDITOR = ['CONTACTADO', 'BAJADA_PROGRAMADA', 'BAJADA_PENDIENTE']
+export const ETAPAS_MANUALES_AUDITOR = ['NO_INICIADO', 'CONTACTADO', 'BAJADA_PENDIENTE', 'BAJADA_PROGRAMADA', 'EN_PROCESO', 'INFO_FALTANTE']
 export const NOMBRE_ROL: Record<string, string> = {
   ADMIN: 'Administrador', AUDITOR: 'Auditor', TECNICO: 'Técnico', REVISOR: 'Revisor', LECTOR: 'Solo lectura', SYNGENTA: 'Syngenta',
 }

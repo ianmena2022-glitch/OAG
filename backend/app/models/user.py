@@ -28,5 +28,7 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     role = Column(Enum(UserRole), default=UserRole.AUDITOR, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    # Supervisor predeterminado del auditor: se asigna a cada DS nuevo que crea
+    supervisor_id = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

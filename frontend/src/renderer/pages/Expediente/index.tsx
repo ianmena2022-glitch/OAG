@@ -12,7 +12,7 @@ import Paso4 from './Paso4'
 import Paso5 from './Paso5'
 import ColaboradoresPanel from '../../components/ColaboradoresPanel'
 import LogsPanel from '../../components/LogsPanel'
-import { EtapaSelect, ComunicacionMail, Observaciones } from '../CRM'
+import { EtapaSelect, ComunicacionMail, Observaciones, ComentarioEstado, SupervisorSelect } from '../CRM'
 import { useNavigate } from 'react-router-dom'
 import HistorialEdiciones from '../../components/HistorialEdiciones'
 import FlujoAcciones from '../../components/FlujoAcciones'
@@ -107,8 +107,11 @@ export default function ExpedientePage() {
               </span>
             )}
           </div>
-          <label className="block text-xs text-oag-muted mt-3 mb-1">Etapa (CRM)</label>
+          <label className="block text-xs text-oag-muted mt-3 mb-1">Estado (CRM)</label>
           <EtapaSelect expId={expediente.id} etapa={expediente.etapa ?? null} className="w-full" />
+          <div className="mt-1"><ComentarioEstado exp={expediente as any} /></div>
+          <label className="block text-xs text-oag-muted mt-2 mb-1">Supervisor</label>
+          <SupervisorSelect expId={expediente.id} valor={(expediente as any).supervisor_id ?? null} />
           <label className="block text-xs text-oag-muted mt-2 mb-1">Observaciones</label>
           <Observaciones expId={expediente.id} valor={expediente.observaciones} />
           <FlujoAcciones expId={expediente.id} className="mt-2" />

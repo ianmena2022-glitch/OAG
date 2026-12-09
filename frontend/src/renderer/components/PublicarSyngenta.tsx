@@ -30,15 +30,18 @@ function Ventana({ expId, informeFinal, cerrar }: { expId: number; informeFinal?
   const [texto, setTexto] = useState('')
   const [archivos, setArchivos] = useState<File[]>([])
   const [adjInforme, setAdjInforme] = useState(!!informeFinal)
+  const [avisar, setAvisar] = useState(true)
   const [enviando, setEnviando] = useState(false)
   const { data: pubs = [] } = useQuery<any[]>({ queryKey: ['portal-pubs', expId], queryFn: () => portalAPI.publicaciones(expId).then((r) => r.data) })
 
   const publicar = async () => {
     setEnviando(true)
     try {
-      await portalAPI.publicar(expId, { tipo, titulo, texto, adjuntar_informe: tipo === 'informe_final' && adjInforme, archivos })
-      push('success', 'Publicado en el dashboard de Syngenta')
+      const r = await portalAPI.publicar(expId, { tipo, titulo, texto, adjuntar_informe: tipo === 'informe_final' && adjInforme, avisar_mail: avisar, archivos })
+      push('success', tipo === 'informe_final' ? 'Informe final publicado: el distribuidor pasó a Reportado' : 'Publicado en el dashboard de Syngenta')
+      if (r.data.aviso_mail) push(r.data.aviso_mail.startsWith('Aviso enviado') ? 'success' : 'error', r.data.aviso_mail)
       qc.invalidateQueries({ queryKey: ['portal-pubs', expId] }); qc.invalidateQueries({ queryKey: ['portal-syngenta'] })
+      qc.invalidateQueries({ queryKey: ['expediente', String(expId)] }); qc.invalidateQueries({ queryKey: ['crm-tablero'] })
       setTitulo(''); setTexto(''); setArchivos([])
       if (informeFinal) cerrar()
     } catch (e: any) { push('error', e.response?.data?.detail || 'No se pudo publicar') } finally { setEnviando(false) }
@@ -62,9 +65,12 @@ function Ventana({ expId, informeFinal, cerrar }: { expId: number; informeFinal?
         </div>
         <div><label className="label">Título</label><input className="input-field" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ej. Primera etapa revisada" /></div>
         <div><label className="label">Detalle (opcional)</label><textarea className="input-field h-24" value={texto} onChange={(e) => setTexto(e.target.value)} /></div>
-        {tipo === 'informe_final' && (
+        {tipo === 'informe_final' && (<>
           <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={adjInforme} onChange={(e) => setAdjInforme(e.target.checked)} />Adjuntar el informe del Paso 5</label>
-        )}
+          <p className="text-xs text-amber-700">Publicar el informe final es la liberación a Syngenta: el distribuidor pasa a "Reportado". Se puede cuando el DS ya lo validó.</p>
+        </>)}
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={avisar} onChange={(e) => setAvisar(e.target.checked)} />
+          Avisar por mail a la línea de reporte de Syngenta (plantilla en Mails → "Aviso a Syngenta")</label>
         <div>
           <label className="btn-secondary !text-xs inline-flex items-center gap-1 cursor-pointer"><Paperclip size={12} /> Adjuntar archivos
             <input type="file" multiple className="hidden" onChange={(e) => { setArchivos([...archivos, ...Array.from(e.target.files || [])]); e.target.value = '' }} />

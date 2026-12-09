@@ -6,11 +6,12 @@ import { crmAPI, mailAPI } from '../../lib/api'
 import { useNotificationStore, useAuthStore, esSoloLectura, esSyngenta, ETAPAS_MANUALES_AUDITOR } from '../../store'
 import { cn, formatDate } from '../../lib/utils'
 
-type Etapa = { codigo: string; nombre: string }
+type Etapa = { codigo: string; nombre: string; color?: string; comentario_obligatorio?: boolean }
 type ExpItem = {
   id: number; distribuidor_id: number | null; nombre_distribuidor: string; cuit_distribuidor: string
   anio_analisis: number; estado: string; etapa: string | null; dias_en_etapa: number | null
   paso_actual: number; pasos_completados: number[]; auditor: string | null
+  etapa_desde?: string | null; etapa_comentario?: string | null; atrasado?: boolean; observaciones?: string | null
 }
 
 export function useEtapas() {
@@ -26,27 +27,34 @@ export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa:
   const qc = useQueryClient()
   const { push } = useNotificationStore()
   const mut = useMutation({
-    mutationFn: (e: string) => crmAPI.moverEtapa(expId, e),
+    mutationFn: ({ e, nota }: { e: string; nota?: string }) => crmAPI.moverEtapa(expId, e, nota),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['crm-tablero'] })
       qc.invalidateQueries({ queryKey: ['crm-ficha'] })
       qc.invalidateQueries({ queryKey: ['crm-ds'] })
       qc.invalidateQueries({ queryKey: ['expediente', String(expId)] })
     },
-    onError: () => push('error', 'No se pudo cambiar la etapa'),
+    onError: (err: any) => push('error', err.response?.data?.detail || 'No se pudo cambiar el estado'),
   })
+  const cambiar = (codigo: string) => {
+    const et = etapas.find((x) => x.codigo === codigo)
+    const nota = window.prompt(`Comentario para "${et?.nombre ?? codigo}"${et?.comentario_obligatorio ? ' (obligatorio)' : ' (opcional)'}:`, '')
+    if (nota === null) return
+    if (et?.comentario_obligatorio && !nota.trim()) { push('error', 'En este estado el comentario es obligatorio'); return }
+    mut.mutate({ e: codigo, nota: nota.trim() || undefined })
+  }
   return (
     <select
       className={cn('input-field !py-1 !text-xs', className)}
       value={etapa ?? ''}
       disabled={mut.isPending || esSoloLectura(user?.role)}
       onClick={e => e.stopPropagation()}
-      onChange={e => mut.mutate(e.target.value)}
+      onChange={e => cambiar(e.target.value)}
       title={user?.role === 'AUDITOR' ? 'Como auditor podés marcar las etapas manuales; el resto las mueve el sistema o el revisor' : undefined}
     >
       {etapas.map(et => (
         <option key={et.codigo} value={et.codigo}
-          disabled={user?.role === 'AUDITOR' && et.codigo !== etapa && !ETAPAS_MANUALES_AUDITOR.includes(et.codigo)}>
+          disabled={user?.role === 'AUDITOR' && et.codigo !== etapa && (!ETAPAS_MANUALES_AUDITOR.includes(et.codigo) || !ETAPAS_MANUALES_AUDITOR.includes(etapa || 'NO_INICIADO'))}>
           {et.nombre}
         </option>
       ))}
@@ -60,6 +68,61 @@ function Pasos({ completados }: { completados: number[] }) {
     <div className="flex items-center gap-1.5" title={`Pasos completos: ${(completados || []).join(', ') || 'ninguno'}`}>
       <div className="flex-1 h-1.5 rounded bg-oag-border overflow-hidden"><div className="h-full bg-oag-accent" style={{ width: `${avance}%` }} /></div>
       <span className="text-[10px] text-oag-muted w-8 text-right">{avance}%</span>
+    </div>
+  )
+}
+
+/** Supervisor del DS: lo cambia un revisor o el admin (el resto lo ve). */
+export function SupervisorSelect({ expId, valor }: { expId: number; valor: number | null }) {
+  const qc = useQueryClient()
+  const { push } = useNotificationStore()
+  const { user } = useAuthStore()
+  const { data: sups = [] } = useQuery<any[]>({ queryKey: ['supervisores'], queryFn: () => crmAPI.supervisores().then((r) => r.data), staleTime: 300_000 })
+  const puede = user?.role === 'REVISOR' || user?.role === 'ADMIN'
+  return (
+    <select className="input-field !py-1 !text-xs w-full" value={valor ?? ''} disabled={!puede}
+      title={puede ? undefined : 'El supervisor lo cambia un revisor o el admin'}
+      onClick={(e) => e.stopPropagation()}
+      onChange={async (e) => {
+        try {
+          await crmAPI.supervisor(expId, e.target.value ? Number(e.target.value) : null)
+          qc.invalidateQueries({ queryKey: ['expediente', String(expId)] }); qc.invalidateQueries({ queryKey: ['crm-tablero'] })
+          qc.invalidateQueries({ queryKey: ['revisiones'] })
+        } catch (err: any) { push('error', err.response?.data?.detail || 'No se pudo cambiar el supervisor') }
+      }}>
+      <option value="">— Sin asignar (cualquier revisor) —</option>
+      {sups.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+    </select>
+  )
+}
+
+/** Fecha y comentario del estado actual; el comentario se puede cargar o cambiar en cualquier estado. */
+export function ComentarioEstado({ exp }: { exp: { id: number; etapa?: string | null; etapa_desde?: string | null; etapa_comentario?: string | null; atrasado?: boolean } }) {
+  const qc = useQueryClient()
+  const { push } = useNotificationStore()
+  const { user } = useAuthStore()
+  const editar = async (ev: React.MouseEvent) => {
+    ev.stopPropagation()
+    const t = window.prompt('Comentario del estado actual:', exp.etapa_comentario || '')
+    if (t === null) return
+    try {
+      await crmAPI.comentarioEstado(exp.id, t)
+      qc.invalidateQueries({ queryKey: ['crm-tablero'] }); qc.invalidateQueries({ queryKey: ['crm-ficha'] })
+      qc.invalidateQueries({ queryKey: ['expediente', String(exp.id)] }); qc.invalidateQueries({ queryKey: ['dashboard'] })
+    } catch (e: any) { push('error', e.response?.data?.detail || 'No se pudo guardar') }
+  }
+  return (
+    <div className="text-xs">
+      <span className={cn('text-oag-muted', exp.atrasado && 'text-red-600 font-medium')}>
+        Desde {exp.etapa_desde ? formatDate(exp.etapa_desde) : '—'}
+      </span>
+      {(exp.etapa_comentario || !esSoloLectura(user?.role)) && (
+        <button type="button" disabled={esSoloLectura(user?.role)} onClick={editar}
+          className={cn('block w-full text-left mt-0.5 rounded px-1.5 py-0.5 border-l-2 border-oag-accent bg-oag-zebra',
+            !exp.etapa_comentario && 'text-oag-muted')}>
+          {exp.etapa_comentario || 'Comentario del estado…'}
+        </button>
+      )}
     </div>
   )
 }
@@ -163,11 +226,11 @@ function Tablero({ filtro, anio, abrirDS }: { filtro: string; anio: string; abri
   return (
     <div className="flex gap-3 overflow-x-auto pb-4">
       {etapas.map(et => {
-        const items = lista.filter(e => (e.etapa ?? 'CREACION') === et.codigo)
+        const items = lista.filter(e => (e.etapa ?? 'NO_INICIADO') === et.codigo)
         return (
           <div key={et.codigo} className="w-64 flex-shrink-0 bg-oag-zebra rounded-lg p-2">
             <div className="flex items-center justify-between px-1 mb-2">
-              <span className="text-xs font-semibold text-oag-text">{et.nombre}</span>
+              <span className="text-xs font-semibold text-oag-text flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: et.color }} />{et.nombre}</span>
               <span className="text-xs text-oag-muted">{items.length}</span>
             </div>
             <div className="space-y-2">
@@ -185,11 +248,12 @@ function Tablero({ filtro, anio, abrirDS }: { filtro: string; anio: string; abri
                   <div className="flex items-center justify-between text-xs text-oag-muted">
                     <span className="truncate">{e.auditor ?? '—'}</span>
                     {e.dias_en_etapa != null && (
-                      <span className={cn('flex items-center gap-1', e.dias_en_etapa > 14 && 'text-red-600')}>
+                      <span className={cn('flex items-center gap-1', e.atrasado && 'text-red-600')}>
                         <Clock size={11} />{e.dias_en_etapa}d
                       </span>
                     )}
                   </div>
+                  <ComentarioEstado exp={e} />
                   <Observaciones expId={e.id} valor={e.observaciones} compacto />
                   <ComunicacionMail expId={e.id} compacto />
                   <EtapaSelect expId={e.id} etapa={e.etapa} className="w-full" />

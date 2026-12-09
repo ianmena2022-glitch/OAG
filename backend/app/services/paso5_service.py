@@ -173,7 +173,7 @@ def _hoja_portada(wb: Workbook, info: Dict):
 
     ws.merge_cells("B2:I4")
     title = ws["B2"]
-    title.value = "OGSA — SISTEMA DE AUDITORÍAS COMERCIALES"
+    title.value = "O&G — SISTEMA DE AUDITORÍAS COMERCIALES"
     title.font = Font(name="Calibri", bold=True, size=16, color="FFFFFF")
     title.alignment = Alignment(horizontal="left", vertical="center")
 

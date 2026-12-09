@@ -13,7 +13,7 @@ Expediente.revision1_aprobada: habilita los Pasos 3-5.
 | aprobar (final)     | revisor  | en supervisión → pendiente cierre        | —                         |
 | pedir_cierre        | revisor  | pendiente cierre (se queda)              | pedido de reunión al DS   |
 | enviar_informe_ds   | revisor  | pendiente cierre → pendiente validación  | informe y certificación   |
-| enviar_informe_syn  | revisor  | pendiente validación → reportado         | informe final a SYN       |
+| (publicar informe final en el dashboard de Syngenta) → reportado — ver api/routes/portal.py |
 
 El texto de cada mail sale de su plantilla (Mails → Plantillas, "botón: …");
 si no hay, se usa un texto base. Antes de enviar, el usuario ve el mail y puede
@@ -45,8 +45,11 @@ TEXTO_BASE = {
                      "Hola {{contacto}},\n\nles adjuntamos el informe final de la auditoría {{anio}} de {{ds}}. "
                      "Les pedimos que nos confirmen su aprobación respondiendo este mail.\n\nSaludos,\n{{auditor}}",
                      "ds"),
-    "MAIL_INFORME_SYN": ("Informe final - {{ds}} {{anio}}",
-                      "Hola,\n\nles enviamos el informe final de la auditoría {{anio}} de {{ds}} (CUIT {{cuit}}), aprobado por el distribuidor.\n\nSaludos,\n{{auditor}}",
+    # Aviso a la línea de reporte de Syngenta cuando se publica algo en su dashboard
+    "MAIL_INFORME_SYN": ("{{ds}} {{anio}}: {{titulo_publicacion}}",
+                      "Hola,\n\npublicamos en el dashboard de Syngenta una novedad de la auditoría {{anio}} de {{ds}} "
+                      "(CUIT {{cuit}}): {{titulo_publicacion}}.\n\n{{detalle_publicacion}}\n\n"
+                      "La pueden ver y descargar en {{link_dashboard}}\n\nSaludos,\n{{auditor}}",
                       "fijo"),
 }
 
@@ -72,7 +75,7 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
     pasos = set(exp.pasos_completados or [])
     primera = not exp.revision1_aprobada
     if accion == "enviar_revision":
-        if e != "EN_PROCESO":
+        if e not in ("EN_PROCESO", "INFO_FALTANTE"):
             raise FlujoError("Se manda a revisión desde \"En proceso\"")
         if primera and not {1, 2} <= pasos:
             raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos los Pasos 1 y 2")
@@ -88,23 +91,19 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
             raise FlujoError("El distribuidor no está en supervisión")
         return ("EN_PROCESO", "MAIL_APERTURA_SYN") if primera else ("PENDIENTE_CIERRE", None)
     if accion == "pedir_cierre":
-        if e != "PENDIENTE_CIERRE":
-            raise FlujoError("El pedido de reunión de cierre se manda con el distribuidor en \"Pendiente reunión de cierre\"")
-        return "PENDIENTE_CIERRE", "MAIL_CIERRE"
+        if e not in ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO"):
+            raise FlujoError("El mail de reunión de cierre se manda con el distribuidor en \"Pendiente reunión de cierre\"")
+        return "CIERRE_PROGRAMADO", "MAIL_CIERRE"
     if accion == "enviar_informe_ds":
         if 5 not in pasos:
             raise FlujoError("Primero hay que generar el informe (Paso 5)")
-        if e != "PENDIENTE_CIERRE":
+        if e not in ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO"):
             raise FlujoError("El informe se manda al DS después de la revisión final (estado \"Pendiente reunión de cierre\")")
         return "PENDIENTE_VALIDACION", "MAIL_INFORME_DS"
-    if accion == "enviar_informe_syn":
-        if e != "PENDIENTE_VALIDACION":
-            raise FlujoError("El informe final se manda a SYN cuando el DS ya lo validó (estado 7)")
-        return "REPORTADO", "MAIL_INFORME_SYN"
     raise FlujoError("Acción desconocida")
 
 
-DEL_REVISOR = ("devolver", "aprobar", "pedir_cierre", "enviar_informe_ds", "enviar_informe_syn")
+DEL_REVISOR = ("devolver", "aprobar", "pedir_cierre", "enviar_informe_ds")
 
 
 def _permiso(accion: str, u: User, db: Session = None, exp: Expediente = None) -> None:
@@ -121,11 +120,14 @@ def _permiso(accion: str, u: User, db: Session = None, exp: Expediente = None) -
             raise FlujoError("Solo un revisor puede hacer esto")
         if r == "REVISOR" and db is not None and exp is not None and es_miembro(db, u, exp):
             raise FlujoError("No podés revisar un distribuidor donde sos auditor o colaborador")
+        if r == "REVISOR" and exp is not None and exp.supervisor_id and exp.supervisor_id != u.id:
+            sup = db.get(User, exp.supervisor_id) if db is not None else None
+            raise FlujoError(f"Lo revisa el supervisor asignado{' (' + sup.nombre + ')' if sup else ''}")
 
 
 def acciones_disponibles(exp: Expediente, u: User, db: Session = None) -> list[dict]:
     out = []
-    for accion in ("enviar_revision", "devolver", "aprobar", "pedir_cierre", "enviar_informe_ds", "enviar_informe_syn"):
+    for accion in ("enviar_revision", "devolver", "aprobar", "pedir_cierre", "enviar_informe_ds"):
         try:
             _permiso(accion, u, db, exp)
             destino, etapa_mail = _destino(accion, exp)
@@ -142,7 +144,7 @@ def _adjuntos(db: Session, exp: Expediente, etapa_mail: str) -> list[tuple[str, 
     if etapa_mail == "MAIL_APERTURA_SYN":
         from ..api.routes.tablas import generar_excel
         return [generar_excel(db, exp, "p2_tabla_apertura")]
-    if etapa_mail in ("MAIL_INFORME_DS", "MAIL_INFORME_SYN"):
+    if etapa_mail == "MAIL_INFORME_DS":
         r = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp.id, ResultadoPaso.paso == 5,
                                            ResultadoPaso.subtipo == "informe").first()
         if not r or not r.archivo_path or not os.path.exists(r.archivo_path):
@@ -215,6 +217,18 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
         from ..models.crm import HistorialEtapa
         db.add(HistorialEtapa(expediente_id=exp.id, etapa_anterior=exp.etapa, etapa_nueva=destino,
                               user_id=u.id, nota=nota_hist))
+    # Avisos (plataforma + mail): al supervisor cuando le llega, al auditor cuando vuelve o se aprueba
+    try:
+        from .aviso_service import avisar, destinatarios_revision
+        ds = f"{exp.nombre_distribuidor} {exp.anio_analisis}"
+        if accion == "enviar_revision":
+            avisar(db, destinatarios_revision(db, exp), exp, f"{u.nombre} mandó {ds} a supervisión.", u)
+        elif accion == "devolver":
+            avisar(db, [exp.user_id], exp, f"Supervisión devolvió {ds}: {nota}", u)
+        elif accion == "aprobar":
+            avisar(db, [exp.user_id], exp, f"Supervisión aprobó {ds}. Nuevo estado: {ETAPA_NOMBRE[destino]}.", u)
+    except Exception as e:
+        print(f"[aviso] {e}")
     db.commit()
     return {"ok": True, "etapa": destino, "etapa_nombre": ETAPA_NOMBRE[destino], "mail_enviado_a": enviado,
             "revision1_aprobada": bool(exp.revision1_aprobada)}

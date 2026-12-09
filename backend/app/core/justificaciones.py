@@ -1,4 +1,4 @@
-"""Justificaciones estándar del Paso 3 (definidas por OGSA).
+"""Justificaciones estándar del Paso 3 (definidas por O&G).
 
 Cada diferencia del cruce gestión vs CRM se justifica con una o más de estas
 (pueden aplicar dos a la vez: se unen con SEPARADOR, antes de ":" y el detalle). Si

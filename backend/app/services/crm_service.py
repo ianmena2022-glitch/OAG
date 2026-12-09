@@ -40,7 +40,7 @@ def _etapa_segun_pasos(exp: Expediente) -> str:
 
 
 def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None, nota: str | None = None,
-                  armar_borrador: bool = True) -> bool:
+                  armar_borrador: bool = True, comentario: str | None = None) -> bool:
     if etapa not in ETAPA_CODIGOS:
         raise ValueError(f"Etapa inválida: {etapa}")
     if exp.etapa == etapa:
@@ -51,13 +51,18 @@ def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None,
     ))
     exp.etapa = etapa
     exp.etapa_desde = datetime.utcnow()
+    exp.etapa_comentario = (comentario or "").strip() or None
     # Si la etapa nueva tiene plantilla de mail, queda el borrador para aprobar
-    # (salvo que la acción que cambió la etapa ya haya mandado su mail)
-    if not armar_borrador:
+    # (salvo que la acción que cambió la etapa ya haya mandado su mail). Las
+    # plantillas de ETAPAS_POR_MAIL son el mail que lleva a ese estado: se
+    # arman al entrar al estado previo (MAIL_AL_ENTRAR), no al llegar.
+    from ..models.crm import ETAPAS_POR_MAIL, MAIL_AL_ENTRAR
+    plantilla = MAIL_AL_ENTRAR.get(etapa) or (None if etapa in ETAPAS_POR_MAIL else etapa)
+    if not armar_borrador or not plantilla:
         return True
     try:
         from .mail_service import borrador_por_etapa
-        borrador_por_etapa(db, exp, user_id)
+        borrador_por_etapa(db, exp, user_id, etapa=plantilla)
     except Exception as e:
         print(f"[mail] no se pudo armar el borrador de la etapa {etapa}: {e}")
     return True

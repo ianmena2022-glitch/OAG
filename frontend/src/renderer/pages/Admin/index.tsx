@@ -248,7 +248,7 @@ function TabUsuarios() {
           <table className="w-full text-xs">
             <thead>
               <tr>
-                {['Nombre', 'Email', 'Rol', 'Estado', ''].map((h) => (
+                {['Nombre', 'Email', 'Rol', 'Supervisor predeterminado', 'Estado', ''].map((h) => (
                   <th key={h} className="table-header text-left">{h}</th>
                 ))}
               </tr>
@@ -271,6 +271,20 @@ function TabUsuarios() {
                         : u.role === 'SYNGENTA' ? 'Syngenta'
                         : 'Auditor'}
                     </span>
+                  </td>
+                  <td className="table-cell">
+                    {u.role === 'AUDITOR' ? (
+                      <select className="input-field !py-0.5 !text-xs" value={u.supervisor_id ?? ''}
+                        onChange={async (e) => {
+                          await adminAPI.supervisorUsuario(u.id, e.target.value ? Number(e.target.value) : null)
+                          qc.invalidateQueries({ queryKey: ['admin-usuarios'] })
+                        }}>
+                        <option value="">— Sin asignar —</option>
+                        {(usuarios || []).filter((x: any) => x.is_active && (x.role === 'REVISOR' || x.role === 'ADMIN')).map((x: any) => (
+                          <option key={x.id} value={x.id}>{x.nombre}</option>
+                        ))}
+                      </select>
+                    ) : <span className="text-oag-muted">—</span>}
                   </td>
                   <td className="table-cell">
                     {u.is_active
