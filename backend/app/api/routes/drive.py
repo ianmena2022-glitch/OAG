@@ -23,7 +23,7 @@ from .expedientes import _get_exp
 
 router = APIRouter(prefix="/drive", tags=["drive"])
 
-CARPETAS_FIJAS = [f"Paso {n}" for n in (1, 2, 3, 5)] + ["General"]
+CARPETAS_FIJAS = [f"Paso {n}" for n in (1, 2, 3, 4, 5)] + ["General"]
 
 
 def _requiere_drive():

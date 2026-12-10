@@ -177,7 +177,7 @@ export default function Dashboard() {
 
                 {/* Progreso de pasos */}
                 <div className="flex items-center gap-1 ml-4">
-                  {PASOS_ACTIVOS.map((p) => {
+                  {PASOS_ACTIVOS.map((p, i) => {
                     const done = exp.pasos_completados?.includes(p)
                     const current = exp.paso_actual === p
                     return (
@@ -193,7 +193,7 @@ export default function Dashboard() {
                             : 'bg-oag-border text-oag-muted'
                         )}
                       >
-                        {p}
+                        {i + 1}
                       </div>
                     )
                   })}

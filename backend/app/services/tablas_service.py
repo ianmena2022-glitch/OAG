@@ -23,19 +23,19 @@ MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto
 TABLAS = {
     "p1_conciliacion": {"paso": 1, "subtipo": "conciliacion", "clave": ["key"],
                         "titulo": "Cruce de Base de Datos - Conciliacion por comprobante", "afecta": []},
-    "p2_ranking_clientes": {"paso": 2, "subtipo": "ranking_clientes", "clave": ["cliente"],
+    "p3_ranking_clientes": {"paso": 3, "subtipo": "ranking_clientes", "clave": ["cliente"],
                             "titulo": "Análisis Producto Ventas - Ranking clientes", "afecta": []},
-    "p2_ranking_productos": {"paso": 2, "subtipo": "ranking_productos", "clave": ["articulo"],
+    "p3_ranking_productos": {"paso": 3, "subtipo": "ranking_productos", "clave": ["articulo"],
                              "titulo": "Análisis Producto Ventas - Ranking productos", "afecta": []},
-    "p2_muestreo": {"paso": 2, "subtipo": "muestreo", "clave": ["tipo_comprobante", "numero_comprobante"],
+    "p3_muestreo": {"paso": 3, "subtipo": "muestreo", "clave": ["tipo_comprobante", "numero_comprobante"],
                     "titulo": "Análisis Producto Ventas - Muestreo", "afecta": []},
     "p2_clasificacion": {"paso": 2, "subtipo": "clasificacion", "clave": ["articulo"],
-                         "titulo": "Tabla de Apertura - Clasificacion", "afecta": [7, 3, 5]},
-    "p2_excluidos": {"paso": 2, "subtipo": "totales", "subclave": "excluidos_no_producto",
+                         "titulo": "Tabla de Apertura - Clasificacion", "afecta": [2, 4, 5]},
+    "p3_excluidos": {"paso": 3, "subtipo": "totales", "subclave": "excluidos_no_producto",
                      "clave": ["articulo", "motivo"], "titulo": "Análisis Producto Ventas - No productos", "afecta": []},
     "p2_tabla_apertura": {"paso": 2, "subtipo": "tabla_apertura", "clave": ["articulo"],
                           "titulo": "Tabla de Apertura - Tabla de apertura", "afecta": [5]},
-    "p3_conciliacion": {"paso": 3, "subtipo": "conciliacion",
+    "p4_conciliacion": {"paso": 4, "subtipo": "conciliacion",
                         "clave": ["tipo_comprobante", "numero_comprobante", "producto"],
                         "titulo": "Cruce CRM - Conciliacion CRM", "afecta": [5]},
 }
@@ -106,7 +106,7 @@ def _recalcular_fila(tabla: str, fila: dict, columna: Optional[str] = None) -> N
         if columna in ("monto_usd_gestion", "monto_usd_arca"):
             _estado_por_montos(fila, "monto_usd_gestion", "monto_usd_arca", "SOLO_ARCA", "SOLO_GESTION",
                                lambda g, a: abs(g - a) <= 1.0)   # = tolerancia del Cruce de Base de Datos
-    elif tabla == "p3_conciliacion":
+    elif tabla == "p4_conciliacion":
         fila["diferencia_cantidad"] = round(_num(fila.get("cantidad_gestion")) - _num(fila.get("cantidad_crm")), 4)
         fila["diferencia_monto"] = round(_num(fila.get("monto_gestion_usd")) - _num(fila.get("monto_crm_usd")), 2)
         if columna in ("monto_gestion_usd", "monto_crm_usd"):
@@ -266,12 +266,10 @@ def pasos_desactualizados(db: Session, exp_id: int, pasos_completados: list) -> 
         for p in c["afecta"]:
             if p not in (pasos_completados or []):
                 continue
-            q = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id,
-                                               ResultadoPaso.subtipo != "validacion")
-            # La Tabla de Apertura (7) guarda sus resultados junto a los del paso 2
-            q = (q.filter(ResultadoPaso.paso == 2, ResultadoPaso.subtipo.in_(("tabla_apertura", "clasificacion")))
-                 if p == 7 else q.filter(ResultadoPaso.paso == p))
-            calc = q.order_by(ResultadoPaso.created_at.desc()).first()
+            calc = db.query(ResultadoPaso).filter(
+                ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == p,
+                ResultadoPaso.subtipo != "validacion",
+            ).order_by(ResultadoPaso.created_at.desc()).first()
             # created_at del resultado = cuándo se corrió ese paso por última vez
             if calc and calc.created_at and calc.created_at < ult.created_at:
                 avisos.setdefault(p, set()).add(c["titulo"])

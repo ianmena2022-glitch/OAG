@@ -22,10 +22,8 @@ PASO_POR_TIPO = {
     TipoArchivo.BAJADA_GESTION: 1,
     TipoArchivo.COMPROBANTES_EMITIDOS: 1,
     TipoArchivo.TIPOS_CAMBIO: 1,
-    TipoArchivo.CLIENTES_ESPECIALES: 2,
-    TipoArchivo.CRM: 3,
-    TipoArchivo.COMPROBANTES_RECIBIDOS: 4,
-    TipoArchivo.PROVEEDORES_APERTURA: 4,
+    TipoArchivo.CLIENTES_ESPECIALES: 3,   # Análisis Producto Ventas
+    TipoArchivo.CRM: 4,                   # Cruce CRM
 }
 
 

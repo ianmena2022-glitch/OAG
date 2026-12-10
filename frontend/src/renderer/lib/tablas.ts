@@ -2,13 +2,13 @@
  *  que backend/app/services/tablas_service.py::claves_filas. */
 export const CLAVES_TABLA: Record<string, string[]> = {
   p1_conciliacion: ['key'],
-  p2_ranking_clientes: ['cliente'],
-  p2_ranking_productos: ['articulo'],
-  p2_muestreo: ['tipo_comprobante', 'numero_comprobante'],
+  p3_ranking_clientes: ['cliente'],
+  p3_ranking_productos: ['articulo'],
+  p3_muestreo: ['tipo_comprobante', 'numero_comprobante'],
   p2_clasificacion: ['articulo'],
-  p2_excluidos: ['articulo', 'motivo'],
+  p3_excluidos: ['articulo', 'motivo'],
   p2_tabla_apertura: ['articulo'],
-  p3_conciliacion: ['tipo_comprobante', 'numero_comprobante', 'producto'],
+  p4_conciliacion: ['tipo_comprobante', 'numero_comprobante', 'producto'],
   p4_resumen: ['cuit_proveedor', 'nombre_proveedor'],
 }
 
@@ -34,7 +34,7 @@ export function clavesFilas(filas: any[], tabla: string): string[] {
 export const SOLO_LECTURA: Record<string, string[]> = {
   p1_conciliacion: ['diferencia_usd'],
   p2_clasificacion: ['criterio_match'],
-  p3_conciliacion: ['diferencia_cantidad', 'diferencia_monto'],
+  p4_conciliacion: ['diferencia_cantidad', 'diferencia_monto'],
   p2_tabla_apertura: ['Total'],
   p4_resumen: ['Total'],
 }
@@ -73,18 +73,18 @@ export function unirOpciones(elegidas: string[], detalle: string): string {
 
 /** Opciones que se tildan al editar una celda (una o varias; se puede igual escribir detalle). */
 export const OPCIONES_COLUMNA: Record<string, Record<string, string[]>> = {
-  p3_conciliacion: { justificacion: JUSTIFICACIONES_P3 },
+  p4_conciliacion: { justificacion: JUSTIFICACIONES_P3 },
 }
 
 export const TITULOS_TABLA: Record<string, string> = {
   p1_conciliacion: 'Cruce de Base de Datos - Conciliación por comprobante',
-  p2_ranking_clientes: 'Análisis Producto Ventas - Ranking clientes',
-  p2_ranking_productos: 'Análisis Producto Ventas - Ranking productos',
-  p2_muestreo: 'Análisis Producto Ventas - Muestreo',
+  p3_ranking_clientes: 'Análisis Producto Ventas - Ranking clientes',
+  p3_ranking_productos: 'Análisis Producto Ventas - Ranking productos',
+  p3_muestreo: 'Análisis Producto Ventas - Muestreo',
   p2_clasificacion: 'Análisis Producto Ventas - Clasificación',
-  p2_excluidos: 'Análisis Producto Ventas - No productos',
+  p3_excluidos: 'Análisis Producto Ventas - No productos',
   p2_tabla_apertura: 'Análisis Producto Ventas - Tabla de apertura',
-  p3_conciliacion: 'Cruce CRM - Conciliación CRM',
+  p4_conciliacion: 'Cruce CRM - Conciliación CRM',
 }
 
 export const esColumnaEditable = (tabla: string, col: string) =>

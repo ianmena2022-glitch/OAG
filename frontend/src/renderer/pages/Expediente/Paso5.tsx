@@ -44,7 +44,7 @@ export default function Paso5({ expediente }: Props) {
     onError: () => push('error', 'Error al descargar'),
   })
 
-  const canRun = [2, 3].every((p) => expediente.pasos_completados?.includes(p))
+  const canRun = [2, 3, 4].every((p) => expediente.pasos_completados?.includes(p))
   const totales = resultado?.totales
 
   return (
@@ -62,7 +62,7 @@ export default function Paso5({ expediente }: Props) {
         <p className="text-xs font-semibold text-oag-text mb-2">Flujo del distribuidor</p>
         <div className="max-w-sm">
           <FlujoAcciones expId={expediente.id} solo={['enviar_revision', 'enviar_informe_ds']} />
-          {[2, 3].every((p) => (expediente.pasos_completados || []).includes(p)) && (
+          {[2, 3, 4].every((p) => (expediente.pasos_completados || []).includes(p)) && (
             <BotonVistaPrevia expId={expediente.id} className="w-full mt-1.5" />
           )}
           {resultado && <PublicarSyngenta expId={expediente.id} informeFinal className="mt-1.5" />}

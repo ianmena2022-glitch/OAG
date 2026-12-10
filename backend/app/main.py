@@ -80,31 +80,117 @@ def _ensure_columnas_crm():
 _ensure_columnas_crm()
 
 
-def _migrar_tabla_apertura():
-    """La Tabla de Apertura (paso 7) se separó del Análisis Producto Ventas: los
-    distribuidores que ya tenían la apertura armada la tienen completa."""
+def _renumerar_pasos():
+    """Una sola vez: los pasos pasan a numerarse por su posición.
+        antes: 1 Cruce BD · 7 Tabla de Apertura · 2 Análisis Producto Ventas · 3 Cruce CRM · 5 Informe
+        ahora: 1 Cruce BD · 2 Tabla de Apertura · 3 Análisis Producto Ventas · 4 Cruce CRM · 5 Informe
+    Los datos de pasos dados de baja (4 = Compras, 6 = glosario) se conservan como 104 / 106.
+    La Tabla de Apertura ya guardaba sus resultados con paso=2 (subtipos de apertura)."""
+    from sqlalchemy import text
     from .core.database import SessionLocal
     from .models.expediente import Expediente, ResultadoPaso
+    MARCA = "renumerar_pasos_v2"
     db = SessionLocal()
     try:
-        con_apertura = {r.expediente_id for r in db.query(ResultadoPaso.expediente_id).filter(
-            ResultadoPaso.paso == 2, ResultadoPaso.subtipo == "tabla_apertura")}
-        n = 0
-        for e in db.query(Expediente).filter(Expediente.id.in_(con_apertura)).all():
-            if 2 in (e.pasos_completados or []) and 7 not in (e.pasos_completados or []):
-                e.pasos_completados = list(e.pasos_completados) + [7]
-                n += 1
+        db.execute(text("CREATE TABLE IF NOT EXISTS migraciones_app (nombre VARCHAR(100) PRIMARY KEY, fecha VARCHAR(40))"))
         db.commit()
-        if n:
-            print(f"[migration] Tabla de Apertura marcada como completa en {n} distribuidor(es)")
+        if db.execute(text("SELECT 1 FROM migraciones_app WHERE nombre = :n"), {"n": MARCA}).first():
+            return
+        apertura = "('clasificacion', 'tabla_apertura', 'agroquimicos', 'syngenta', 'totales_apertura')"
+        con_apertura = {r[0] for r in db.execute(text(
+            "SELECT DISTINCT expediente_id FROM resultados_pasos WHERE paso = 2 AND subtipo = 'tabla_apertura'"))}
+        # Pasos completados (los de antes de la 1.5.62 tenían la apertura dentro del paso 2)
+        viejo_a_nuevo = {1: 1, 7: 2, 2: 3, 3: 4, 5: 5}
+        for e in db.query(Expediente).all():
+            comp = list(e.pasos_completados or [])
+            if 2 in comp and 7 not in comp and e.id in con_apertura:
+                comp.append(7)
+            nuevos = sorted({viejo_a_nuevo[p] for p in comp if p in viejo_a_nuevo})
+            e.pasos_completados = nuevos
+            pend = [p for p in (1, 2, 3, 4, 5) if p not in nuevos]
+            e.paso_actual = pend[0] if pend else 5
+        # Resultados: la apertura queda en 2, el resto del 2 pasa al 3, el 3 al 4
+        db.execute(text(f"""UPDATE resultados_pasos SET paso = CASE
+            WHEN paso = 2 AND subtipo IN {apertura} THEN 2
+            WHEN paso = 2 THEN 3 WHEN paso = 3 THEN 4 WHEN paso = 4 THEN 104 WHEN paso = 6 THEN 106
+            ELSE paso END WHERE paso IN (2, 3, 4, 6)"""))
+        db.execute(text("UPDATE resultados_pasos SET subtipo = 'totales' WHERE paso = 2 AND subtipo = 'totales_apertura'"))
+        # Totales propios de la Tabla de Apertura donde no los tenía (se copian de los del paso 3)
+        claves = ("total_agro_usd", "total_syngenta_usd", "cant_productos_agro", "cant_productos_syngenta")
+        con_tot2 = {r[0] for r in db.execute(text(
+            "SELECT expediente_id FROM resultados_pasos WHERE paso = 2 AND subtipo = 'totales'"))}
+        for exp_id in con_apertura - con_tot2:
+            t3 = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 3,
+                                                ResultadoPaso.subtipo == "totales").first()
+            datos = {k: (t3.datos or {}).get(k) for k in claves} if t3 and isinstance(t3.datos, dict) else {}
+            db.add(ResultadoPaso(expediente_id=exp_id, paso=2, subtipo="totales", datos=datos))
+        caso = "CASE WHEN paso = 7 THEN 2 WHEN paso = 2 THEN 3 WHEN paso = 3 THEN 4 WHEN paso = 4 THEN 104 WHEN paso = 6 THEN 106 ELSE paso END"
+        for tabla in ("logs_evento", "anotaciones_conciliacion", "chat_mensajes", "drive_archivos"):
+            db.execute(text(f"UPDATE {tabla} SET paso = {caso} WHERE paso IN (2, 3, 4, 6, 7)"))
+        # Aprendizajes: los del 2 eran de la clasificación IA, que ahora es la Tabla de Apertura (2)
+        db.execute(text("UPDATE aprendizajes_ia SET paso = CASE WHEN paso = 3 THEN 4 WHEN paso = 4 THEN 104 "
+                        "WHEN paso = 6 THEN 106 ELSE paso END WHERE paso IN (3, 4, 6)"))
+        # Tablas editables: nombre y paso
+        for tabla in ("ediciones_tabla", "snapshots_tabla"):
+            db.execute(text(f"""UPDATE {tabla} SET
+                paso = CASE WHEN tabla IN ('p2_clasificacion', 'p2_tabla_apertura') THEN 2
+                            WHEN tabla LIKE 'p2_%' THEN 3 WHEN tabla = 'p3_conciliacion' THEN 4
+                            WHEN tabla = 'p4_resumen' THEN 104 ELSE paso END,
+                tabla = CASE tabla WHEN 'p2_ranking_clientes' THEN 'p3_ranking_clientes'
+                                   WHEN 'p2_ranking_productos' THEN 'p3_ranking_productos'
+                                   WHEN 'p2_muestreo' THEN 'p3_muestreo'
+                                   WHEN 'p2_excluidos' THEN 'p3_excluidos'
+                                   WHEN 'p3_conciliacion' THEN 'p4_conciliacion'
+                                   WHEN 'p4_resumen' THEN 'p104_resumen' ELSE tabla END"""))
+        from datetime import datetime as _dt
+        db.execute(text("INSERT INTO migraciones_app (nombre, fecha) VALUES (:n, :f)"),
+                   {"n": MARCA, "f": _dt.utcnow().isoformat()})
+        db.commit()
+        print("[migration] pasos renumerados (1 BD · 2 Apertura · 3 Ventas · 4 CRM · 5 Informe)")
     except Exception as ex:
         db.rollback()
-        print(f"[migration] tabla de apertura: {ex}")
+        print(f"[migration] renumerar pasos: {ex}")
+        return
+    finally:
+        db.close()
+    _mover_carpetas_drive()
+
+
+def _mover_carpetas_drive():
+    """Archivos del Drive a la carpeta de su paso nuevo (Paso 3 → Paso 4, Paso 2 → Paso 3;
+    los del ex Paso 4 de Compras a "Compras (anterior)"). Si un archivo no se puede
+    mover queda donde estaba, con su ruta vieja (sigue accesible)."""
+    from .core.database import SessionLocal
+    from .models.drive import DriveArchivo
+    from .services import drive_service as dsv
+    if not dsv.drive_configurado():
+        return
+    db = SessionLocal()
+    movidos = fallidos = 0
+    try:
+        for viejo, nuevo in (("Paso 4", "Compras (anterior)"), ("Paso 3", "Paso 4"), ("Paso 2", "Paso 3")):
+            for f in db.query(DriveArchivo).filter(DriveArchivo.carpeta.like(f"%/{viejo}")).all():
+                carpeta = f.carpeta[: -len(viejo)] + nuevo
+                key = f"{carpeta}/{f.nombre}"
+                try:
+                    cli = dsv._cliente()
+                    cli.copy_object(Bucket=settings.R2_BUCKET, Key=key,
+                                    CopySource={"Bucket": settings.R2_BUCKET, "Key": f.key})
+                    cli.delete_object(Bucket=settings.R2_BUCKET, Key=f.key)
+                    f.key, f.carpeta = key, carpeta
+                    db.commit()
+                    movidos += 1
+                except Exception as ex:
+                    db.rollback()
+                    fallidos += 1
+                    print(f"[migration] drive: no se pudo mover {f.key}: {ex}")
+        if movidos or fallidos:
+            print(f"[migration] drive: {movidos} archivo(s) movidos, {fallidos} sin mover")
     finally:
         db.close()
 
 
-_migrar_tabla_apertura()
+_renumerar_pasos()
 
 from .services.crm_service import sincronizar_distribuidores  # noqa: E402
 sincronizar_distribuidores()

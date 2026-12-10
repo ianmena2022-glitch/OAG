@@ -217,7 +217,7 @@ def guardar_competidores(data: CompetidoresIn, db: Session = Depends(get_db), _a
     db.query(Competidor).delete()
     db.add_all([Competidor(nombre=n) for n in nombres])
     # Forzar que las facturas a revisar se vuelvan a calcular con la lista nueva
-    for r in db.query(ResultadoPaso).filter(ResultadoPaso.paso == 2, ResultadoPaso.subtipo == "totales").all():
+    for r in db.query(ResultadoPaso).filter(ResultadoPaso.paso == 3, ResultadoPaso.subtipo == "totales").all():
         if isinstance(r.datos, dict) and "facturas_revisar" in r.datos:
             r.datos = {k: v for k, v in r.datos.items() if k != "facturas_revisar"}
     db.commit()

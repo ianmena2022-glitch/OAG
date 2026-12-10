@@ -22,12 +22,13 @@ def dashboard(db: Session = Depends(get_db), u: User = Depends(get_current_user)
     res = {}
     for r in db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id.in_(ids),
                                             ResultadoPaso.subtipo.in_(["resumen", "totales"]),
-                                            ResultadoPaso.paso.in_([1, 2])).all():
+                                            ResultadoPaso.paso.in_([1, 2, 3])).all():
         res[(r.expediente_id, r.paso, r.subtipo)] = r.datos or {}
     filas = []
     for e in exps:
         r1 = res.get((e.id, 1, "resumen"), {})
-        t2 = res.get((e.id, 2, "totales"), {})
+        t2 = res.get((e.id, 2, "totales"), {})   # Tabla de Apertura
+        t3 = res.get((e.id, 3, "totales"), {})   # Análisis Producto Ventas
         total_arca = r1.get("total_arca") or 0
         filas.append({
             "id": e.id, "ds": e.nombre_distribuidor, "cuit": e.cuit_distribuidor, "anio": e.anio_analisis,
@@ -42,7 +43,7 @@ def dashboard(db: Session = Depends(get_db), u: User = Depends(get_current_user)
                                if r1 else None),
             "match_pct": round(100 * (r1.get("ok") or 0) / total_arca, 1) if total_arca else None,
             "total_syngenta_usd": t2.get("total_syngenta_usd"),
-            "alertas_exclusividad": (t2.get("alerta_exclusividad") or {}).get("renglones"),
+            "alertas_exclusividad": (t3.get("alerta_exclusividad") or {}).get("renglones"),
         })
     por_estado = [{"codigo": c, "nombre": n, "color": ETAPA_COLOR.get(c),
                    "cantidad": sum(1 for f in filas if f["etapa"] == c)} for c, n in ETAPAS]

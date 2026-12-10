@@ -1,17 +1,17 @@
-"""Nombres de los pasos como se muestran (lenguaje O&G: sin "Paso N")."""
+"""Pasos de la auditoría: número (= posición) y nombre como se muestra."""
 NOMBRE_PASO = {
     1: "Cruce de Base de Datos",
-    2: "Análisis Producto Ventas",
-    3: "Cruce CRM",
+    2: "Tabla de Apertura",
+    3: "Análisis Producto Ventas",
+    4: "Cruce CRM",
     5: "Informe Ejecutivo",
-    7: "Tabla de Apertura",
 }
 
+PASOS_ACTIVOS = (1, 2, 3, 4, 5)
 
-# Orden de los pasos. Los números son internos (no se muestran): el Análisis de
-# Compras (ex 4) se dio de baja y la Tabla de Apertura (7) se agregó entre el
-# Cruce de Base de Datos y el Análisis Producto Ventas, sin renumerar datos guardados.
-PASOS_ACTIVOS = (1, 7, 2, 3, 5)
+# Datos de pasos dados de baja: quedan guardados con estos números (no se muestran).
+PASO_ARCHIVADO_COMPRAS = 104   # ex Análisis de Compras
+PASO_ARCHIVADO_GLOSARIO = 106  # ex informe con glosario
 
 
 def nombre_paso(n) -> str:

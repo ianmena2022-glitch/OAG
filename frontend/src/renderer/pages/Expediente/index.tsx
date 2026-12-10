@@ -9,7 +9,7 @@ import Paso1 from './Paso1'
 import Paso2 from './Paso2'
 import Paso3 from './Paso3'
 import Paso5 from './Paso5'
-import Paso7 from './Paso7'
+import Paso4 from './Paso4'
 import ColaboradoresPanel from '../../components/ColaboradoresPanel'
 import LogsPanel from '../../components/LogsPanel'
 import { EtapaSelect, ComunicacionMail, Observaciones, ComentarioEstado, SupervisorSelect } from '../CRM'
@@ -26,7 +26,7 @@ const PASO_COMPONENTS: Record<number, React.ComponentType<{ expediente: any }>> 
   2: Paso2,
   3: Paso3,
   5: Paso5,
-  7: Paso7,
+  4: Paso4,
 }
 
 const ESTADO_COLORS: Record<string, string> = {

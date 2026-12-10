@@ -33,10 +33,10 @@ router = APIRouter(prefix="/expedientes", tags=["revision"])
 # Mapeo de paso → tipos de archivo que son INPUT de ese paso
 PASO_INPUTS = {
     1: [TipoArchivo.BAJADA_GESTION, TipoArchivo.COMPROBANTES_EMITIDOS],
-    2: [TipoArchivo.BAJADA_GESTION],  # usa bajada_normalizada del Cruce de Base de Datos
-    3: [TipoArchivo.CRM],
+    2: [TipoArchivo.BAJADA_GESTION],  # Tabla de Apertura: bajada normalizada del Cruce de Base de Datos
+    3: [TipoArchivo.BAJADA_GESTION],  # Análisis Producto Ventas: idem
+    4: [TipoArchivo.CRM],
     5: [],
-    6: [],
 }
 
 
@@ -208,11 +208,6 @@ def revisar_con_ia(
     """
     # Solo dueño, admin o colaborador del expediente
     exp = _get_exp(exp_id, db, current_user)
-    if paso == 7:
-        # Tabla de Apertura: sus resultados (clasificación IA + apertura) se guardan
-        # con los del Análisis Producto Ventas, y los aprendizajes de la revisión
-        # alimentan al clasificador IA de ese paso.
-        paso = 2
     if paso not in PASO_INPUTS:
         raise HTTPException(400, f"{nombre_paso(paso)} no soportado")
 

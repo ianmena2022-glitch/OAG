@@ -50,7 +50,7 @@ Si todo está bien, devolvé ok=true y alertas=[]. NO inventes problemas que no 
 # (AGROSEMILLAS, Análisis Producto Ventas: restó dos veces los no-productos porque no sabía que
 # total_facturado_usd ya los excluye, y alertó una "inconsistencia" falsa).
 DEFINICIONES_CAMPOS = {
-    2: {
+    3: {   # Análisis Producto Ventas
         "total_facturado_usd": "Ventas de PRODUCTOS del año en USD netos sin IVA. YA EXCLUYE "
                                "los no-productos (intereses, diferencias de cambio, servicios, "
                                "retenciones, fletes, etc.).",
@@ -68,17 +68,6 @@ DEFINICIONES_CAMPOS = {
         "total_syngenta_usd": "Parte de total_agro_usd que corresponde a productos Syngenta.",
         "ranking_clientes / porcentajes": "Calculados sobre total_facturado_usd (solo productos).",
     },
-    4: {
-        "total_compras_usd": "Compras del año en USD netos sin IVA (neto gravado + no gravado "
-                             "+ exento), notas de crédito en negativo.",
-        "categoria (en las filas)": "Sale del archivo de proveedores: 'ABRIR' = se desglosa en "
-                                    "filas FC/NC/ND (nombre con sufijo '— FC', '— NC'...); "
-                                    "'INCLUIR' = siempre va al informe; vacío = proveedor común "
-                                    "(es lo normal para la mayoría).",
-        "muestra": "Son solo las primeras filas del resumen, ordenado por monto.",
-    },
-    # FELICE, Pasos 5/6: interpretó "apertura" como SALDOS INICIALES y comparó
-    # cantidades sin relación ("3 líneas de apertura más que proveedores").
     5: {
         "qué es este paso": "Arma el informe Excel con 2 anexos a partir de pasos anteriores. "
                             "No recalcula montos: solo selecciona y presenta.",

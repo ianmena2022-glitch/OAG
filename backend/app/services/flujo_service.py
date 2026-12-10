@@ -77,10 +77,10 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
     if accion == "enviar_revision":
         if e not in ("EN_PROCESO", "INFO_FALTANTE"):
             raise FlujoError("Se manda a revisión desde \"En proceso\"")
-        if primera and not {1, 2, 7} <= pasos:
+        if primera and not {1, 2, 3} <= pasos:
             raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos el Cruce de Base de Datos, "
                              "la Tabla de Apertura y el Análisis Producto Ventas")
-        if not primera and 3 not in pasos:
+        if not primera and 4 not in pasos:
             raise FlujoError("Para mandar a revisión antes del informe final tiene que estar completo el Cruce CRM")
         return "EN_SUPERVISION", None
     if accion == "devolver":
