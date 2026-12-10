@@ -19,6 +19,7 @@ from ...services.crm_service import cambiar_etapa
 from ...models.crm import ETAPAS as _ET
 ETAPA_NOMBRE = dict(_ET)
 from .expedientes import _get_exp
+from ...core.pasos import PASOS_ACTIVOS
 
 router = APIRouter(prefix="/crm", tags=["crm"])
 
@@ -59,7 +60,7 @@ def _exp_item(e: Expediente, usuarios: dict) -> dict:
         "etapa": e.etapa, "dias_en_etapa": _dias(e.etapa_desde),
         "paso_actual": e.paso_actual, "pasos_completados": e.pasos_completados or [],
         "auditor": usuarios.get(e.user_id), "updated_at": e.updated_at,
-        "avance": round(100 * len(set(e.pasos_completados or []) & {1, 2, 3, 4, 5}) / 5),
+        "avance": round(100 * len(set(e.pasos_completados or []) & set(PASOS_ACTIVOS)) / len(PASOS_ACTIVOS)),
         "revision1_aprobada": bool(e.revision1_aprobada), "observaciones": e.observaciones,
         "etapa_desde": e.etapa_desde, "etapa_comentario": e.etapa_comentario,
         "supervisor_id": e.supervisor_id, "supervisor": usuarios.get(e.supervisor_id),

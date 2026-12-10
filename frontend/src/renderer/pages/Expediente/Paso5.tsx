@@ -44,7 +44,7 @@ export default function Paso5({ expediente }: Props) {
     onError: () => push('error', 'Error al descargar'),
   })
 
-  const canRun = [2, 3, 4].every((p) => expediente.pasos_completados?.includes(p))
+  const canRun = [2, 3].every((p) => expediente.pasos_completados?.includes(p))
   const totales = resultado?.totales
 
   return (
@@ -53,7 +53,7 @@ export default function Paso5({ expediente }: Props) {
       <div>
         <h2 className="text-base font-semibold text-oag-text">Informe Ejecutivo</h2>
         <p className="text-xs text-oag-muted mt-0.5">
-          Genera el informe de presentación con los 3 anexos en Excel formateado.
+          Genera el informe de presentación con los 2 anexos en Excel formateado.
         </p>
       </div>
 
@@ -62,7 +62,7 @@ export default function Paso5({ expediente }: Props) {
         <p className="text-xs font-semibold text-oag-text mb-2">Flujo del distribuidor</p>
         <div className="max-w-sm">
           <FlujoAcciones expId={expediente.id} solo={['enviar_revision', 'enviar_informe_ds']} />
-          {[2, 3, 4].every((p) => (expediente.pasos_completados || []).includes(p)) && (
+          {[2, 3].every((p) => (expediente.pasos_completados || []).includes(p)) && (
             <BotonVistaPrevia expId={expediente.id} className="w-full mt-1.5" />
           )}
           {resultado && <PublicarSyngenta expId={expediente.id} informeFinal className="mt-1.5" />}
@@ -92,7 +92,7 @@ export default function Paso5({ expediente }: Props) {
 
         {!canRun && (
           <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded text-xs text-yellow-800">
-            Completar los Análisis Producto Ventas, Cruce CRM y Análisis de Compras para habilitar la generación del informe.
+            Completar el Análisis Producto Ventas y el Cruce CRM para habilitar la generación del informe.
           </div>
         )}
       </div>
@@ -148,7 +148,7 @@ export default function Paso5({ expediente }: Props) {
             <FileSpreadsheet size={16} className="text-green-700" />
             <div>
               <p className="text-xs font-medium text-green-800">O&G_Informe_Paso5_Exp{expediente.id}.xlsx</p>
-              <p className="text-xs text-green-700">4 hojas: Portada, Anexo I — Compras, Anexo II — Agroquímicos, Anexo III — CRM</p>
+              <p className="text-xs text-green-700">3 hojas: Portada, Anexo I — Agroquímicos, Anexo II — CRM</p>
             </div>
           </div>
         </div>

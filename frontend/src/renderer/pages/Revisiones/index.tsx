@@ -9,8 +9,8 @@ import { cn } from '../../lib/utils'
 
 const que = (e: any) =>
   e.etapa === 'PENDIENTE_VALIDACION' ? 'El DS tiene que validar el informe: cuando lo valide, publicá el informe final en el dashboard de Syngenta (pasa a Reportado)'
-    : e.revision1_aprobada ? 'Revisión final antes del informe (Cruce CRM y Análisis de Compras)'
-      : 'Revisar primera etapa (Cruce de Base de Datos y Análisis Producto Ventas): al aprobarla se envía la tabla de apertura a SYN'
+    : e.revision1_aprobada ? 'Revisión final antes del informe (Cruce CRM)'
+      : 'Revisar primera etapa (Cruce de Base de Datos, Análisis Producto Ventas y Tabla de Apertura): al aprobarla se envía la tabla de apertura a SYN'
 
 /** Bandeja del revisor: lo que espera revisión o el envío final a SYN. */
 export default function RevisionesPage() {

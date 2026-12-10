@@ -11,6 +11,7 @@ from typing import List, Dict, Optional
 
 from ..ai.clasificador import clasificar_productos
 from ..core.config import settings
+from ..core.tabla import leer_tabla
 from .paso1_service import (normalizar_tipo_comprobante, normalizar_monto, es_articulo_no_producto,
                             motivo_no_producto, parse_fechas, guardar_conceptos_ia,
                             es_sin_descripcion)
@@ -35,7 +36,7 @@ def ejecutar_paso2(
     clasificación de IA — el sistema "aprende" de correcciones previas
     sin tocar código.
     """
-    df = pd.read_excel(path_bajada_norm)
+    df = leer_tabla(path_bajada_norm)
     df = _preparar_df(df, anio_analisis)
 
     # Filtrar ajustes financieros (AJUSTE DE PRECIO, INTERES, RECARGO, etc.)
@@ -120,6 +121,81 @@ def ejecutar_paso2(
     muestreo = _generar_muestreo(df, ranking_clientes, ranking_productos, clientes_especiales,
                                  df_totales=df_completo)
 
+    # La clasificación (agroquímico / Syngenta) y la tabla de apertura se arman
+    # en el paso Tabla de Apertura, con esta misma clasificación de la IA (no se
+    # vuelve a llamar a la IA). Acá se guarda la bajada ya sin no-productos.
+    path_productos = os.path.join(upload_dir, "bajada_productos.xlsx")
+    df.to_excel(path_productos, index=False)
+
+    # Exclusividad con Syngenta: bonificaciones/comisiones y conceptos
+    # similares pueden indicar que el DS trabaja con otras marcas → alerta.
+    from .paso1_service import es_concepto_comercial, nota_concepto_comercial
+    excluidos_todos = excluidos_detalle + [
+        {"articulo": e["articulo"], "monto_usd": e["monto_usd"], "motivo": "marcado por la IA"}
+        for e in excluidos_por_ia
+    ]
+    for e in excluidos_todos:
+        e["alerta_exclusividad"] = es_concepto_comercial(e.get("articulo"))
+        e["nota_alerta"] = nota_concepto_comercial(e.get("articulo"))
+    comerciales = [e for e in excluidos_todos if e["alerta_exclusividad"]]
+
+    facturas_revisar = []
+    if db is not None:
+        from ..models.competidor import Competidor
+        facturas_revisar = facturas_a_revisar(df_completo, [c.nombre for c in db.query(Competidor).all()])
+
+    totales = {
+        "facturas_revisar": facturas_revisar,
+        "total_facturado_usd": round(df["monto_usd"].sum(), 2),
+        # Intereses, diferencias de cambio, servicios, etc. (no son productos).
+        # Análisis Producto Ventas + esto = total de gestión del Cruce de Base de Datos.
+        "excluido_no_producto_usd": excluido_no_producto_usd,
+        # Qué se excluyó y por qué, para que el auditor lo pueda revisar
+        # (las reglas y la IA pueden equivocarse: tiene que estar a la vista).
+        "excluidos_no_producto": excluidos_todos,
+        "alerta_exclusividad": {
+            "renglones": len(comerciales),
+            "probables_descuentos": sum(1 for e in comerciales if e["nota_alerta"]),
+            "monto_usd": round(sum(float(e.get("monto_usd") or 0) for e in comerciales), 2),
+        },
+        "cant_productos": len(productos_unicos),
+        "diagnostico": df.attrs.get("diagnostico", {}),
+    }
+
+    return {
+        "ranking_clientes": ranking_clientes,
+        "ranking_productos": ranking_productos,
+        "muestreo": muestreo,
+        "clasificacion_ia": clasificaciones,
+        "productos_path": path_productos,
+        "totales": totales,
+        # Guardas determinísticas (no dependen de IA) para mostrar como alertas
+        "guardas": _guardas_paso2(df, totales),
+    }
+
+
+def ejecutar_tabla_apertura(
+    path_productos: str,
+    clasificaciones: List[Dict],
+    maestro_syngenta: List[str],
+    expediente_id: int,
+    anio_analisis: int,
+    db=None,
+) -> dict:
+    """
+    Paso Tabla de Apertura: con la clasificación de la IA que hizo el Análisis
+    Producto Ventas (+ las correcciones del auditor) separa agroquímicos y
+    Syngenta y arma la tabla de apertura. No llama a la IA.
+    """
+    df = leer_tabla(path_productos, dtype={"articulo": str})   # nombres como "2,4 D" no se vuelven número
+    for col in ("monto_usd", "mes"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+    upload_dir = os.path.join(settings.UPLOAD_DIR, str(expediente_id))
+    productos_unicos = df["articulo"].dropna().unique().tolist()
+    clasificaciones = [c for c in clasificaciones if c["producto"] in set(productos_unicos)]
+    clasificacion_map = {c["producto"]: c for c in clasificaciones}
+
     # 6. Filtros
     #
     # AGROQUÍMICOS — usa la clasificación de la IA (es la mejor info que
@@ -183,56 +259,18 @@ def ejecutar_paso2(
     path_syngenta = os.path.join(upload_dir, "bajada_syngenta.xlsx")
     df_syngenta.to_excel(path_syngenta, index=False)
 
-    # Exclusividad con Syngenta: bonificaciones/comisiones y conceptos
-    # similares pueden indicar que el DS trabaja con otras marcas → alerta.
-    from .paso1_service import es_concepto_comercial, nota_concepto_comercial
-    excluidos_todos = excluidos_detalle + [
-        {"articulo": e["articulo"], "monto_usd": e["monto_usd"], "motivo": "marcado por la IA"}
-        for e in excluidos_por_ia
-    ]
-    for e in excluidos_todos:
-        e["alerta_exclusividad"] = es_concepto_comercial(e.get("articulo"))
-        e["nota_alerta"] = nota_concepto_comercial(e.get("articulo"))
-    comerciales = [e for e in excluidos_todos if e["alerta_exclusividad"]]
-
-    facturas_revisar = []
-    if db is not None:
-        from ..models.competidor import Competidor
-        facturas_revisar = facturas_a_revisar(df_completo, [c.nombre for c in db.query(Competidor).all()])
-
-    totales = {
-        "facturas_revisar": facturas_revisar,
-        "total_facturado_usd": round(df["monto_usd"].sum(), 2),
-        # Intereses, diferencias de cambio, servicios, etc. (no son productos).
-        # Análisis Producto Ventas + esto = total de gestión del Cruce de Base de Datos.
-        "excluido_no_producto_usd": excluido_no_producto_usd,
-        # Qué se excluyó y por qué, para que el auditor lo pueda revisar
-        # (las reglas y la IA pueden equivocarse: tiene que estar a la vista).
-        "excluidos_no_producto": excluidos_todos,
-        "alerta_exclusividad": {
-            "renglones": len(comerciales),
-            "probables_descuentos": sum(1 for e in comerciales if e["nota_alerta"]),
-            "monto_usd": round(sum(float(e.get("monto_usd") or 0) for e in comerciales), 2),
-        },
-        "total_agro_usd": round(df_agro["monto_usd"].sum(), 2),
-        "total_syngenta_usd": round(df_syngenta["monto_usd"].sum(), 2),
-        "cant_productos": len(productos_unicos),
-        "cant_productos_agro": len(productos_agro),
-        "cant_productos_syngenta": len(productos_syngenta),
-        "diagnostico": df.attrs.get("diagnostico", {}),
-    }
-
     return {
-        "ranking_clientes": ranking_clientes,
-        "ranking_productos": ranking_productos,
-        "muestreo": muestreo,
         "clasificacion": reporte_clasificacion,
         "tabla_apertura": tabla_apertura,
         "agroquimicos_path": path_agro,
         "syngenta_path": path_syngenta,
-        "totales": totales,
-        # Guardas determinísticas (no dependen de IA) para mostrar como alertas
-        "guardas": _guardas_paso2(df, totales) + _guarda_sin_clasificar(reporte_clasificacion),
+        "totales": {
+            "total_agro_usd": round(df_agro["monto_usd"].sum(), 2),
+            "total_syngenta_usd": round(df_syngenta["monto_usd"].sum(), 2),
+            "cant_productos_agro": len(productos_agro),
+            "cant_productos_syngenta": len(productos_syngenta),
+        },
+        "guardas": _guarda_sin_clasificar(reporte_clasificacion),
     }
 
 

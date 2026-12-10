@@ -1,6 +1,6 @@
 ﻿"""
 Informe Ejecutivo
-Genera Excel + PDF con 3 anexos: Resumen Compras (top 90%), Venta Agroquímicos, Cruce CRM.
+Genera el Excel con 2 anexos: Venta Agroquímicos y Cruce CRM.
 """
 import os
 import io
@@ -29,7 +29,6 @@ MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
 
 
 def ejecutar_paso5(
-    resumen_compras: List[Dict],
     tabla_apertura: List[Dict],
     conciliacion_crm: List[Dict],
     expediente_info: Dict,
@@ -41,53 +40,17 @@ def ejecutar_paso5(
     upload_dir = os.path.join(settings.UPLOAD_DIR, str(expediente_id))
     os.makedirs(upload_dir, exist_ok=True)
 
-    # Filtrar top 90% compras
-    resumen_top90 = _filtrar_top90(resumen_compras)
-
     # Generar Excel
     path_excel = os.path.join(upload_dir, "informe_paso5.xlsx")
-    _generar_excel(resumen_top90, tabla_apertura, conciliacion_crm, expediente_info, path_excel)
+    _generar_excel(tabla_apertura, conciliacion_crm, expediente_info, path_excel)
 
     return {
         "excel_path": path_excel,
         "totales": {
-            "proveedores_incluidos": len(resumen_top90),
-            "total_proveedores": len(resumen_compras),
             "lineas_apertura": len(tabla_apertura),
             "lineas_crm": len(conciliacion_crm),
         },
     }
-
-
-def _filtrar_top90(resumen: List[Dict]) -> List[Dict]:
-    """
-    Retorna los proveedores a incluir en el informe:
-      - Siempre los marcados como ABRIR o INCLUIR en el archivo de proveedores
-        (aunque su monto sea chico)
-      - Más los demás proveedores hasta cubrir el 90% del total
-    """
-    if not resumen:
-        return []
-
-    siempre = [r for r in resumen if r.get("categoria") in ("ABRIR", "INCLUIR")]
-    resto = [r for r in resumen if r.get("categoria") not in ("ABRIR", "INCLUIR")]
-
-    total_resto = sum(abs(r.get("Total", 0)) for r in resto)
-    if total_resto == 0:
-        # No hay otros — devolver solo los siempre (o todo si tampoco hay siempre)
-        return siempre if siempre else resumen
-
-    ordenado = sorted(resto, key=lambda x: abs(x.get("Total", 0)), reverse=True)
-    acumulado = 0
-    top = []
-    for r in ordenado:
-        top.append(r)
-        acumulado += abs(r.get("Total", 0))
-        if acumulado / total_resto >= 0.90:
-            break
-
-    # Ordenar el resultado final por Total descendente, conservando todos
-    return sorted(siempre + top, key=lambda x: abs(x.get("Total", 0)), reverse=True)
 
 
 def _estilo_header(ws, row: int, cols: list, color: str = COLOR_HEADER, font_color: str = COLOR_HEADER_FONT):
@@ -136,7 +99,6 @@ def _titulo_hoja(ws, titulo: str, subtitulo: str = ""):
 
 
 def _generar_excel(
-    resumen_compras: List[Dict],
     tabla_apertura: List[Dict],
     conciliacion_crm: List[Dict],
     expediente_info: Dict,
@@ -147,11 +109,9 @@ def _generar_excel(
 
     # Portada
     _hoja_portada(wb, expediente_info)
-    # Anexo 1: Resumen Compras
-    _hoja_resumen_compras(wb, resumen_compras)
-    # Anexo 2: Venta Agroquímicos
+    # Anexo I: Venta Agroquímicos
     _hoja_tabla_apertura(wb, tabla_apertura)
-    # Anexo 3: Cruce CRM
+    # Anexo II: Cruce CRM
     _hoja_conciliacion_crm(wb, conciliacion_crm)
 
     wb.save(path)
@@ -179,7 +139,7 @@ def _hoja_portada(wb: Workbook, info: Dict):
 
     ws.merge_cells("B5:I6")
     sub = ws["B5"]
-    sub.value = "Informe de Compras y Ventas"
+    sub.value = "Informe de Ventas"
     sub.font = Font(name="Calibri", size=11, color="AABDD4")
     sub.alignment = Alignment(horizontal="left", vertical="center")
 
@@ -188,7 +148,7 @@ def _hoja_portada(wb: Workbook, info: Dict):
         ("Distribuidor:", info.get("nombre_distribuidor", "")),
         ("CUIT:", info.get("cuit_distribuidor", "")),
         ("Período bajo análisis:", str(info.get("anio_analisis", ""))),
-        ("Índice:", "Anexo I — Resumen de Compras | Anexo II — Venta de Agroquímicos | Anexo III — Cruce CRM"),
+        ("Índice:", "Anexo I — Venta de Agroquímicos | Anexo II — Cruce CRM"),
     ]
     for i, (label, value) in enumerate(datos, start=10):
         ws.cell(row=i, column=2, value=label).font = Font(name="Calibri", bold=True, size=10)
@@ -196,52 +156,11 @@ def _hoja_portada(wb: Workbook, info: Dict):
         ws.row_dimensions[i].height = 16
 
 
-def _hoja_resumen_compras(wb: Workbook, resumen: List[Dict]):
-    ws = wb.create_sheet("Anexo I — Compras")
-    ws.sheet_view.showGridLines = False
-
-    _titulo_hoja(ws, "ANEXO I — RESUMEN DE COMPRAS", "Compras por proveedor — Top 90% del total (en USD)")
-
-    # Orden: Proveedor | CUIT | TOTAL USD | Enero..Diciembre
-    headers = ["Proveedor", "CUIT", "TOTAL USD"] + MESES
-    _estilo_header(ws, 4, headers)
-
-    for i, row in enumerate(resumen):
-        r = i + 5
-        zebra = i % 2 == 0
-        _estilo_celda(ws, r, 1, row.get("nombre_proveedor", ""), zebra)
-        _estilo_celda(ws, r, 2, row.get("cuit_proveedor", ""), zebra)
-        total = row.get("Total", 0)
-        c = _estilo_celda(ws, r, 3, total, zebra, '#,##0.00', bold=True)
-        if total < 0:
-            c.font = Font(name="Calibri", size=9, bold=True, color="C0392B")
-        for m_idx, mes in enumerate(MESES):
-            val = row.get(mes, 0)
-            _estilo_celda(ws, r, 4 + m_idx, val if val else None, zebra, '#,##0.00')
-
-    # Totalizadora
-    total_row = len(resumen) + 5
-    ws.cell(row=total_row, column=1, value="TOTAL").font = Font(bold=True, name="Calibri", size=10)
-    gran_total = sum(r.get("Total", 0) for r in resumen)
-    ws.cell(row=total_row, column=3, value=round(gran_total, 2)).number_format = '#,##0.00'
-    ws.cell(row=total_row, column=3).font = Font(bold=True, name="Calibri", size=10)
-    for m_idx in range(12):
-        col_vals = [r.get(MESES[m_idx], 0) for r in resumen]
-        ws.cell(row=total_row, column=4 + m_idx, value=round(sum(col_vals), 2)).number_format = '#,##0.00'
-
-    # Anchos de columna
-    ws.column_dimensions["A"].width = 40
-    ws.column_dimensions["B"].width = 16
-    ws.column_dimensions["C"].width = 14   # TOTAL USD
-    for col in range(4, 16):
-        ws.column_dimensions[get_column_letter(col)].width = 13
-
-
 def _hoja_tabla_apertura(wb: Workbook, tabla: List[Dict]):
-    ws = wb.create_sheet("Anexo II — Agroquímicos")
+    ws = wb.create_sheet("Anexo I — Agroquímicos")
     ws.sheet_view.showGridLines = False
 
-    _titulo_hoja(ws, "ANEXO II — VENTA DE AGROQUÍMICOS", "Facturación neta en USD por producto y mes")
+    _titulo_hoja(ws, "ANEXO I — VENTA DE AGROQUÍMICOS", "Facturación neta en USD por producto y mes")
 
     # Orden: Producto | Syngenta | TOTAL USD | Enero..Diciembre
     headers = ["Producto", "Syngenta", "TOTAL USD"] + MESES
@@ -287,10 +206,10 @@ def _hoja_tabla_apertura(wb: Workbook, tabla: List[Dict]):
 
 
 def _hoja_conciliacion_crm(wb: Workbook, conciliacion: List[Dict]):
-    ws = wb.create_sheet("Anexo III — CRM")
+    ws = wb.create_sheet("Anexo II — CRM")
     ws.sheet_view.showGridLines = False
 
-    _titulo_hoja(ws, "ANEXO III — CRUCE CRM", "Comparación gestión vs CRM Syngenta")
+    _titulo_hoja(ws, "ANEXO II — CRUCE CRM", "Comparación gestión vs CRM Syngenta")
 
     headers = [
         "Producto", "Fecha", "Tipo", "Comprobante", "CUIT Cliente",

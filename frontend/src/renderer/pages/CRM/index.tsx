@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader, Building2, X, Plus, Trash2, Search, ExternalLink, Clock, Mail, Sparkles } from 'lucide-react'
 import { crmAPI, mailAPI } from '../../lib/api'
 import { useNotificationStore, useAuthStore, esSoloLectura, esSyngenta, ETAPAS_MANUALES_AUDITOR } from '../../store'
-import { cn, formatDate } from '../../lib/utils'
+import { cn, formatDate, PASOS_ACTIVOS } from '../../lib/utils'
 
 type Etapa = { codigo: string; nombre: string; color?: string; comentario_obligatorio?: boolean }
 type ExpItem = {
@@ -63,7 +63,7 @@ export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa:
 }
 
 function Pasos({ completados }: { completados: number[] }) {
-  const avance = Math.round(100 * (completados || []).filter((p) => p >= 1 && p <= 5).length / 5)
+  const avance = Math.round(100 * (completados || []).filter((p) => PASOS_ACTIVOS.includes(p)).length / PASOS_ACTIVOS.length)
   return (
     <div className="flex items-center gap-1.5" title={`Pasos completos: ${(completados || []).join(', ') || 'ninguno'}`}>
       <div className="flex-1 h-1.5 rounded bg-oag-border overflow-hidden"><div className="h-full bg-oag-accent" style={{ width: `${avance}%` }} /></div>

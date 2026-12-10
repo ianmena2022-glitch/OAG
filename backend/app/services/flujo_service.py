@@ -3,7 +3,7 @@
 Estados: 1 contactado · 2 bajada programada · 3 bajada pendiente · 4 en proceso ·
 5 en supervisión · 6 pendiente reunión de cierre · 7 pendiente de validación ·
 8 reportado. La primera revisión aprobada (Cruce de Base de Datos y Análisis Producto Ventas) se guarda en
-Expediente.revision1_aprobada: habilita los Cruce CRM, Análisis de Compras e Informe Ejecutivo.
+Expediente.revision1_aprobada: habilita el Cruce CRM y el Informe Ejecutivo.
 
 | acción              | quién    | estado                                   | mail                      |
 |---------------------|----------|------------------------------------------|---------------------------|
@@ -77,10 +77,11 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
     if accion == "enviar_revision":
         if e not in ("EN_PROCESO", "INFO_FALTANTE"):
             raise FlujoError("Se manda a revisión desde \"En proceso\"")
-        if primera and not {1, 2} <= pasos:
-            raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos los Cruce de Base de Datos y Análisis Producto Ventas")
-        if not primera and not {3, 4} <= pasos:
-            raise FlujoError("Para mandar a revisión antes del informe final tienen que estar completos los Cruce CRM y Análisis de Compras")
+        if primera and not {1, 2, 7} <= pasos:
+            raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos el Cruce de Base de Datos, "
+                             "el Análisis Producto Ventas y la Tabla de Apertura")
+        if not primera and 3 not in pasos:
+            raise FlujoError("Para mandar a revisión antes del informe final tiene que estar completo el Cruce CRM")
         return "EN_SUPERVISION", None
     if accion == "devolver":
         if e != "EN_SUPERVISION":
@@ -210,8 +211,8 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
         enviado = m.para
     nota_hist = nota or (f"Mail enviado a {enviado}" if enviado else None)
     if accion == "aprobar" and not exp.revision1_aprobada:
-        exp.revision1_aprobada = True     # primera revisión: habilita los Cruce CRM, Análisis de Compras e Informe Ejecutivo
-        nota_hist = "Primera revisión aprobada (Cruce de Base de Datos y Análisis Producto Ventas)" + (f". {nota_hist}" if nota_hist else "")
+        exp.revision1_aprobada = True     # primera revisión: habilita el Cruce CRM y el Informe Ejecutivo
+        nota_hist = "Primera revisión aprobada (Cruce de Base de Datos, Análisis Producto Ventas y Tabla de Apertura)" + (f". {nota_hist}" if nota_hist else "")
     if not cambiar_etapa(db, exp, destino, u.id, nota_hist, armar_borrador=False) and nota_hist:
         # Mismo estado (ej. pedido de cierre): igual queda registrado en el historial
         from ..models.crm import HistorialEtapa

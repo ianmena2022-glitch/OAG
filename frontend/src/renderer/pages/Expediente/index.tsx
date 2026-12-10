@@ -3,13 +3,13 @@ import { useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { useAuthStore, isAdminRole, canSeeLogs, useNotificationStore } from '../../store'
-import { cn, PASO_LABELS, downloadBlob } from '../../lib/utils'
+import { cn, PASO_LABELS, PASOS_ACTIVOS, downloadBlob } from '../../lib/utils'
 import { Loader, CheckCircle, Circle, ArrowRight, Users, Terminal, Download, History, AlertTriangle, Mail, Lock } from 'lucide-react'
 import Paso1 from './Paso1'
 import Paso2 from './Paso2'
 import Paso3 from './Paso3'
-import Paso4 from './Paso4'
 import Paso5 from './Paso5'
+import Paso7 from './Paso7'
 import ColaboradoresPanel from '../../components/ColaboradoresPanel'
 import LogsPanel from '../../components/LogsPanel'
 import { EtapaSelect, ComunicacionMail, Observaciones, ComentarioEstado, SupervisorSelect } from '../CRM'
@@ -25,8 +25,8 @@ const PASO_COMPONENTS: Record<number, React.ComponentType<{ expediente: any }>> 
   1: Paso1,
   2: Paso2,
   3: Paso3,
-  4: Paso4,
   5: Paso5,
+  7: Paso7,
 }
 
 const ESTADO_COLORS: Record<string, string> = {
@@ -173,10 +173,10 @@ export default function ExpedientePage() {
         </div>
 
         <div className="card overflow-hidden">
-          {[1, 2, 3, 4, 5].map((p) => {
+          {PASOS_ACTIVOS.map((p, i) => {
             const done = expediente.pasos_completados?.includes(p)
             const active = pasoActivo === p
-            const available = p === 1 || expediente.pasos_completados?.includes(p - 1) || done
+            const available = i === 0 || expediente.pasos_completados?.includes(PASOS_ACTIVOS[i - 1]) || done
 
             return (
               <button

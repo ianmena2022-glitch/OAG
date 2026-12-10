@@ -430,6 +430,7 @@ ARCA_SCHEMA = {
     # TOTAL del neto (suma de todos los tramos de IVA), no la columna parcial.
     # "neto gravado total" NO es substring de "imp. neto gravado" → no hay falso positivo.
     "monto_neto": [
+        "total neto gravado",   # formato nuevo de ARCA (CSV 2025+): una columna por alícuota + el total
         "neto gravado total", "imp. neto gravado total", "importe neto gravado total",
         "gravado total",
         "neto gravado", "imp. neto gravado", "importe neto gravado",
@@ -437,7 +438,8 @@ ARCA_SCHEMA = {
     ],
     "monto_total": ["importe total", "imp. total", "imp total", "total"],
     # CUIT del cliente (receptor): completa el CUIT cuando la bajada del DS no lo trae
-    "cuit_cliente": ["nro. doc. receptor", "nro doc receptor", "nro. doc receptor",
+    "cuit_cliente": ["nro. doc. comprador", "nro doc comprador", "doc. comprador",   # formato nuevo de ARCA
+                     "nro. doc. receptor", "nro doc receptor", "nro. doc receptor",
                      "número doc. receptor", "numero doc receptor", "doc. receptor",
                      "cuit receptor", "cuit"],
 }

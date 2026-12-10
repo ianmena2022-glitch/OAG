@@ -21,6 +21,7 @@ from collections import Counter, defaultdict
 from typing import Optional
 
 from .claude_client import chat_opus
+from ..core.tabla import leer_tabla
 
 ESTADOS_SIN_PAR = ("SOLO_GESTION", "SOLO_ARCA", "PV_NO_ELECTRONICO", "INTERNO")
 
@@ -265,7 +266,7 @@ def _agregar_productos(evidencia: dict, path_bajada: str, puntos: list, pv_gap: 
     qué renglones tienen los comprobantes con diferencias más grandes."""
     try:
         import pandas as pd
-        df = pd.read_excel(path_bajada, usecols=lambda c: c in (
+        df = leer_tabla(path_bajada, usecols=lambda c: c in (
             "numero", "articulo", "monto_usd", "tipo", "tipo_raw", "cantidad"))
         df["pv"] = df["numero"].astype(str).map(_pv)
         col_tipo = ("tipo_raw" if "tipo_raw" in df.columns and df["tipo_raw"].notna().any()
@@ -459,7 +460,7 @@ def datos_de_comprobantes(numeros: list, conciliacion: list,
     if path_bajada:
         try:
             import pandas as pd
-            df = pd.read_excel(path_bajada)
+            df = leer_tabla(path_bajada)
             for n in numeros:
                 lineas = df[df["numero"].astype(str) == n]
                 if not lineas.empty:

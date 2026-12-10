@@ -17,7 +17,7 @@ const MESES_FULL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Juli
 export default function Paso2({ expediente }: Props) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
-  const [tab, setTab] = useState<'ranking_c' | 'ranking_p' | 'muestreo' | 'clasificacion' | 'apertura' | 'excluidos' | 'facturas'>('ranking_c')
+  const [tab, setTab] = useState<'ranking_c' | 'ranking_p' | 'muestreo' | 'excluidos' | 'facturas'>('ranking_c')
   const [uploading, setUploading] = useState<Record<string, boolean>>({})
   // ran: true después de ejecutar por primera vez en esta sesión,
   // para que el query se dispare aunque pasos_completados aún no esté actualizado
@@ -52,7 +52,7 @@ export default function Paso2({ expediente }: Props) {
       setRan(true)
       qc.invalidateQueries({ queryKey: ['expediente', String(expediente.id)] })
       qc.invalidateQueries({ queryKey: ['paso2', expediente.id] })
-      push('success', 'Análisis Producto Ventas ejecutado — clasificación con IA completada')
+      push('success', 'Análisis Producto Ventas ejecutado. Seguí con la Tabla de Apertura.')
     },
     onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Análisis Producto Ventas'),
   })
@@ -84,15 +84,6 @@ export default function Paso2({ expediente }: Props) {
     },
   ]
 
-  const colsStock: Column<any>[] = [
-    { key: 'empresa', label: 'Empresa', width: '140px' },
-    { key: 'producto', label: 'Producto', width: '220px' },
-    { key: 'principio_activo', label: 'Principio activo', width: '180px' },
-    { key: 'activo', label: 'Activo', width: '140px' },
-    { key: 'volumen', label: 'Volumen', type: 'number', align: 'right', width: '100px' },
-    { key: 'presentacion', label: 'Presentación', width: '110px' },
-    { key: 'fecha', label: 'Fecha', width: '100px' },
-  ]
 
   const colsFacturas: Column<any>[] = [
     { key: 'fecha', label: 'Fecha', width: '95px' },
@@ -106,34 +97,7 @@ export default function Paso2({ expediente }: Props) {
     { key: 'monto_usd', label: 'Monto USD', type: 'usd', align: 'right', width: '120px' },
   ]
 
-  const colsApertura: Column<any>[] = [
-    { key: 'articulo', label: 'Producto', width: '220px' },
-    { key: 'syngenta', label: 'Syngenta', width: '80px', align: 'center',
-      render: (v) => v === 'SI' ? <span className="badge-ok">SÍ</span> : <span className="text-oag-muted text-xs">—</span> },
-    { key: 'Total', label: 'Total USD', type: 'usd', align: 'right', width: '120px' },
-    ...MESES_FULL.map((m) => ({ key: m, label: m.slice(0, 3), type: 'usd' as const, align: 'right' as const, width: '100px' })),
-  ]
 
-  const colsClasificacion: Column<any>[] = [
-    { key: 'articulo', label: 'Producto facturado' },
-    { key: 'producto_maestro', label: 'Producto según maestro Syngenta',
-      render: (v, row: any) => v ? <span>{v}</span> : <span className={cn('text-xs', row.syngenta === 'SI' ? 'text-amber-700' : 'text-oag-muted')}>— sin match</span> },
-    { key: 'criterio_match', label: 'Criterio del match', width: '150px',
-      render: (v) => <span className={cn('text-xs', String(v).startsWith('solo IA') ? 'text-amber-700' : 'text-oag-muted')}>{v}</span> },
-    {
-      key: 'agroquimico', label: 'Agroquímico', width: '100px', align: 'center',
-      render: (v) => v === 'SI' ? <span className="badge-ok">SÍ</span> :
-        v === 'NO' ? <span className="badge-error">NO</span> :
-        <span className="badge-warning">{v}</span>,
-    },
-    {
-      key: 'syngenta', label: 'Syngenta', width: '90px', align: 'center',
-      render: (v) => v === 'SI' ? <span className="badge-ok">SÍ</span> :
-        v === 'NO' ? <span className="badge-error">NO</span> :
-        <span className="badge-warning">{v}</span>,
-    },
-    { key: 'justificacion', label: 'Justificación IA', render: (v) => <span className="text-xs text-oag-muted">{v}</span> },
-  ]
 
   const colsExcluidos: Column[] = [
     { key: 'articulo', label: 'Renglón', searchable: true },
@@ -151,7 +115,7 @@ export default function Paso2({ expediente }: Props) {
       <div>
         <h2 className="text-base font-semibold text-oag-text">Análisis Producto Ventas</h2>
         <p className="text-xs text-oag-muted mt-0.5">
-          Rankings, muestreo, clasificación con IA y tabla de apertura de agroquímicos.
+          Rankings de clientes y productos, muestreo, no productos y facturas a revisar. La IA clasifica los productos (se revisa y corrige en Tabla de Apertura).
         </p>
       </div>
 
@@ -198,13 +162,11 @@ export default function Paso2({ expediente }: Props) {
       {resultado && (
         <>
           {/* Totales */}
-          <div className="grid grid-cols-5 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             {[
-              { label: 'Total Facturado', value: formatUSD(resultado.totales?.total_facturado_usd) },
-              { label: 'Total Agroquímicos', value: formatUSD(resultado.totales?.total_agro_usd) },
-              { label: 'Total Syngenta', value: formatUSD(resultado.totales?.total_syngenta_usd) },
+              { label: 'Total Facturado (productos)', value: formatUSD(resultado.totales?.total_facturado_usd) },
+              { label: 'No productos', value: formatUSD(resultado.totales?.excluido_no_producto_usd) },
               { label: 'Productos únicos', value: resultado.totales?.cant_productos },
-              { label: 'Productos agroquímicos', value: resultado.totales?.cant_productos_agro },
             ].map((s, i) => (
               <div key={i} className="card p-3 flex flex-col items-center text-center">
                 <p className="text-xs text-oag-muted leading-tight min-h-[2.4em] flex items-center justify-center">
@@ -255,8 +217,6 @@ export default function Paso2({ expediente }: Props) {
                 { key: 'ranking_c', label: 'Ranking Clientes' },
                 { key: 'ranking_p', label: 'Ranking Productos' },
                 { key: 'muestreo', label: `Muestreo (${resultado.muestreo?.length ?? 0})` },
-                { key: 'clasificacion', label: 'Clasificación IA' },
-                { key: 'apertura', label: 'Tabla de Apertura' },
                 { key: 'excluidos', label: `No productos (${resultado.totales?.excluidos_no_producto?.length ?? 0})` },
                 { key: 'facturas', label: `Facturas a revisar (${resultado.totales?.facturas_revisar?.length ?? 0})` },
               ].map((t) => (
@@ -318,50 +278,6 @@ export default function Paso2({ expediente }: Props) {
                     rowClassName={(row: any) => (row.competidor ? '!bg-red-50' : '')} />
                 </>
               )}
-              {tab === 'clasificacion' && (
-                <>
-                {resultado.sin_match_maestro && (
-                  <div className={cn('mb-2 flex items-center gap-2 text-xs rounded px-3 py-2 border',
-                    resultado.sin_match_maestro.syngenta_solo_ia ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-green-200 bg-green-50/50 text-green-900')}>
-                    {resultado.sin_match_maestro.syngenta_solo_ia ? <AlertTriangle size={13} className="text-amber-600" /> : <CheckCircle size={13} className="text-green-700" />}
-                    <span>
-                      {resultado.sin_match_maestro.syngenta_solo_ia
-                        ? <><b>{resultado.sin_match_maestro.syngenta_solo_ia} producto(s) Syngenta sin match en el maestro</b> (los marcó solo la IA): revisalos.</>
-                        : <b>Todos los productos Syngenta matchean con el maestro.</b>}
-                      {' '}{resultado.sin_match_maestro.sin_match} producto(s) sin match en total (filtrá la columna "Producto según maestro" por vacías para verlos).
-                      La columna del maestro se puede corregir en pantalla completa.
-                    </span>
-                  </div>
-                )}
-                <DataTable columns={colsClasificacion} data={resultado.clasificacion || []} editable={{ expId: expediente.id, tabla: 'p2_clasificacion', ds: expediente.nombre_distribuidor }} searchable searchKeys={['articulo', 'producto_maestro']} maxHeight="340px" />
-                </>
-              )}
-              {tab === 'apertura' && (() => {
-                const totalApertura = (resultado.tabla_apertura || []).reduce((a: number, r: any) => a + (Number(r.Total) || 0), 0)
-                const totalAgro = Number(resultado.totales?.total_agro_usd) || 0
-                const ok = Math.abs(totalApertura - totalAgro) <= 1
-                return (
-                <>
-                <div className={cn('mb-2 flex items-center gap-2 text-xs rounded px-3 py-2 border',
-                  ok ? 'border-green-200 bg-green-50/50 text-green-900' : 'border-red-200 bg-red-50/60 text-red-900')}>
-                  {ok ? <CheckCircle size={13} className="text-green-700" /> : <AlertTriangle size={13} className="text-red-600" />}
-                  <span><b>Total de la tabla de apertura: {formatUSD(totalApertura)}</b> · Total agroquímicos: {formatUSD(totalAgro)}
-                    {ok ? ' · coinciden' : ` · no coinciden (diferencia ${formatUSD(totalApertura - totalAgro)})`}</span>
-                </div>
-                <DataTable columns={colsApertura} data={resultado.tabla_apertura || []} searchable searchKeys={['articulo']} maxHeight="340px"
-                  rowClassName={(row: any) => (row.syngenta === 'SI' ? 'bg-blue-50/60' : '')}
-                  editable={{ expId: expediente.id, tabla: 'p2_tabla_apertura', ds: expediente.nombre_distribuidor }} />
-                <div className="mt-5">
-                  <p className="text-xs font-semibold text-oag-text mb-1">Stock de productos de la competencia (informado por Syngenta)</p>
-                  {(resultado.stock_competencia || []).length ? (
-                    <DataTable columns={colsStock} data={resultado.stock_competencia} searchable searchKeys={['empresa', 'producto', 'activo']} maxHeight="300px" />
-                  ) : (
-                    <p className="text-xs text-oag-muted">No aplica: este distribuidor no figura en el archivo de stock de terceros de {expediente.anio_analisis} (Administración → Stock de terceros).</p>
-                  )}
-                </div>
-                </>
-                )
-              })()}
             </div>
           </div>
         </>

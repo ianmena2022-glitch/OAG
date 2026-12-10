@@ -270,7 +270,7 @@ def cargar_tipos_cambio(
     Carga el maestro global de tipos de cambio desde un Excel.
     Columnas esperadas: fecha + cotización (USD/ARS).
     Al cargar, reemplaza el maestro completo.
-    Este maestro se usa para todos los expedientes (Cruce de Base de Datos y Análisis de Compras) — los
+    Este maestro se usa para todos los expedientes (Cruce de Base de Datos) — los
     expedientes ya no necesitan subir su propio archivo de TC.
     """
     content = file.file.read()

@@ -22,6 +22,7 @@ from ...models.expediente import Expediente, ResultadoPaso
 from ...models.portal import PublicacionSyngenta
 from ...models.user import User
 from .expedientes import _get_exp
+from ...core.pasos import PASOS_ACTIVOS
 
 router = APIRouter(tags=["portal"])
 ETAPA_NOMBRE = dict(ETAPAS)
@@ -165,7 +166,7 @@ def dashboard_syngenta(db: Session = Depends(get_db), u: User = Depends(get_curr
         distribuidores.append({
             "id": e.id, "ds": e.nombre_distribuidor, "cuit": e.cuit_distribuidor, "anio": e.anio_analisis,
             "estado": e.etapa, "estado_nombre": ETAPA_NOMBRE.get(e.etapa, e.etapa),
-            "avance": round(100 * len(set(e.pasos_completados or []) & {1, 2, 3, 4, 5}) / 5),
+            "avance": round(100 * len(set(e.pasos_completados or []) & set(PASOS_ACTIVOS)) / len(PASOS_ACTIVOS)),
             "observaciones": e.observaciones, "publicaciones": pubs.get(e.id, []),
             "estado_desde": e.etapa_desde, "comentario_estado": e.etapa_comentario,
         })

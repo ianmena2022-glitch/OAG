@@ -85,7 +85,6 @@ export const TITULOS_TABLA: Record<string, string> = {
   p2_excluidos: 'Análisis Producto Ventas - No productos',
   p2_tabla_apertura: 'Análisis Producto Ventas - Tabla de apertura',
   p3_conciliacion: 'Cruce CRM - Conciliación CRM',
-  p4_resumen: 'Análisis de Compras - Resumen compras',
 }
 
 export const esColumnaEditable = (tabla: string, col: string) =>

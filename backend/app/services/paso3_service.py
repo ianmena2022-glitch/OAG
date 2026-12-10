@@ -12,6 +12,7 @@ from ..ai.justificador import generar_justificaciones
 from ..core.justificaciones import PENDIENTE as JUST_PENDIENTE, SOLO_GESTION as JUST_SOLO_GESTION, SOLO_CRM as JUST_SOLO_CRM
 from ..ai.smart_parser import parsear_excel
 from ..core.config import settings
+from ..core.tabla import leer_tabla
 from .paso1_service import (
     parse_fechas,
     normalizar_tipo_comprobante,
@@ -521,7 +522,7 @@ def ejecutar_paso3(
     que aparezcan como matches en lugar de SOLO_CRM erróneos.
     """
     # Cargar datos
-    df_agro = pd.read_excel(path_agroquimicos_syngenta, dtype=str)
+    df_agro = leer_tabla(path_agroquimicos_syngenta, dtype=str)
     # Conceptos (no productos) que la IA del Análisis Producto Ventas detectó en este expediente.
     conceptos_ia = cargar_conceptos_ia(os.path.join(settings.UPLOAD_DIR, str(expediente_id)))
 

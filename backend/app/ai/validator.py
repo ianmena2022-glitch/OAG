@@ -80,16 +80,12 @@ DEFINICIONES_CAMPOS = {
     # FELICE, Pasos 5/6: interpretó "apertura" como SALDOS INICIALES y comparó
     # cantidades sin relación ("3 líneas de apertura más que proveedores").
     5: {
-        "qué es este paso": "Arma el informe Excel con 3 anexos a partir de pasos anteriores. "
+        "qué es este paso": "Arma el informe Excel con 2 anexos a partir de pasos anteriores. "
                             "No recalcula montos: solo selecciona y presenta.",
-        "proveedores_incluidos": "Proveedores del Anexo I (compras): los que suman el 90% de "
-                                 "las compras + los marcados ABRIR/INCLUIR. Que entren pocos "
-                                 "sobre el total es lo esperado (muchos proveedores chicos).",
-        "total_proveedores": "Todos los proveedores con compras del Análisis de Compras.",
-        "lineas_apertura": "Filas del Anexo II: la 'tabla de apertura' es el DESGLOSE MENSUAL "
+        "lineas_apertura": "Filas del Anexo I: la 'tabla de apertura' es el DESGLOSE MENSUAL "
                            "POR PRODUCTO de las ventas de agroquímicos (Análisis Producto Ventas). NO son saldos "
                            "iniciales ni tiene relación con la cantidad de proveedores.",
-        "lineas_crm": "Comprobantes del Anexo III: el cruce gestión vs CRM Syngenta (Cruce CRM).",
+        "lineas_crm": "Comprobantes del Anexo II: el cruce gestión vs CRM Syngenta (Cruce CRM).",
         "nota": "Estos conteos miden cosas distintas: no se comparan entre sí.",
     },
 }

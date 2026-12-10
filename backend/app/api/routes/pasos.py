@@ -20,11 +20,12 @@ from ...models.expediente import (
     AnotacionConciliacion, TipoArchivo, EstadoExpediente
 )
 from ...services import paso1_service, paso2_service, paso3_service
-from ...services import paso4_service, paso5_service
+from ...services import paso5_service
 from ...ai.validator import validar_paso, combinar_validacion
 from ...core.logger import log as _log
 import time
 from ...core.pasos import nombre_paso
+from ...core.tabla import leer_tabla
 
 router = APIRouter(prefix="/expedientes/{exp_id}/pasos", tags=["pasos"])
 
@@ -77,6 +78,8 @@ def _save_resultado(db, exp_id, paso, subtipo, datos=None, archivo_path=None):
 
 
 PASO_FINAL = 5  # el Paso 6 (informe con glosario) se eliminó
+PASO_APERTURA = 7   # Tabla de Apertura (va entre el Análisis Producto Ventas y el Cruce CRM)
+SUBTIPOS_APERTURA = ("clasificacion", "tabla_apertura", "agroquimicos", "syngenta")
 
 
 def stock_del_ds(db, exp_id: int) -> list:
@@ -95,11 +98,11 @@ def stock_del_ds(db, exp_id: int) -> list:
 
 
 def _exigir_primera_revision(exp):
-    """Con los Cruce de Base de Datos y Análisis Producto Ventas hechos, no se sigue hasta que el revisor apruebe la
+    """Con el Cruce de Base de Datos, el Análisis Producto Ventas y la Tabla de Apertura hechos, no se sigue hasta que el revisor apruebe la
     primera etapa (etapa 7 del CRM en adelante)."""
     if not exp.revision1_aprobada:
         raise HTTPException(
-            400, "La primera etapa (Cruce de Base de Datos y Análisis Producto Ventas) tiene que estar revisada y aprobada por el revisor "
+            400, "La primera etapa (Cruce de Base de Datos, Análisis Producto Ventas y Tabla de Apertura) tiene que estar revisada y aprobada por el revisor "
                  "antes de seguir con los pasos siguientes. Mandala a revisión desde el expediente.")
 
 
@@ -112,7 +115,9 @@ def _marcar_paso_completado(exp, paso, db):
     if paso not in completados:
         completados.append(paso)
     exp.pasos_completados = completados
-    exp.paso_actual = max(completados) + 1 if completados else 1
+    from ...core.pasos import PASOS_ACTIVOS
+    pendientes = [p for p in PASOS_ACTIVOS if p not in completados]
+    exp.paso_actual = pendientes[0] if pendientes else PASOS_ACTIVOS[-1]
     if PASO_FINAL in completados:
         exp.estado = EstadoExpediente.COMPLETADO
     elif completados:
@@ -297,27 +302,6 @@ def _cross_step_checks(db: Session, exp_id: int, paso: int) -> list[dict]:
                 "Cruce CRM vs Análisis Producto Ventas: monto Syngenta",
                 "Cruce CRM.gestion vs Análisis Producto Ventas.total_syngenta",
             )
-
-    # ── Análisis de Compras: sanity check de escala vs ARCA (compras vs ventas) ────
-    if paso == 4:
-        r1 = _get_resumen_paso(db, exp_id, 1)
-        r4 = _get_resumen_paso(db, exp_id, 4)
-        t1_arca = r1.get("monto_total_arca_usd")
-        t4_compras = r4.get("total_compras_usd")
-        if t1_arca and t4_compras:
-            ratio = t4_compras / t1_arca
-            # Las compras suelen ser 70-95% de las ventas del distribuidor.
-            # Fuera de [0.3, 1.5] es sospechoso (compras 30% < ventas o 50% >).
-            if ratio < 0.3 or ratio > 1.5:
-                alertas.append({
-                    "nivel": "warning",
-                    "titulo": "Análisis de Compras: escala de compras sospechosa vs ventas",
-                    "mensaje": (
-                        f"Compras (USD {t4_compras:,.0f}) representan {ratio*100:.0f}% "
-                        f"de las ventas (USD {t1_arca:,.0f}). Fuera del rango típico "
-                        f"30-150%. Verificar conversión de moneda y filtros."
-                    ),
-                })
 
     return alertas
 
@@ -767,7 +751,7 @@ def ejecutar_paso2(
     ).first()
     if arch_esp:
         import pandas as pd
-        df_esp = pd.read_excel(arch_esp.path, dtype=str)
+        df_esp = leer_tabla(arch_esp.path, dtype=str)
         col = df_esp.columns[0]
         clientes_especiales = df_esp[col].dropna().str.strip().str.upper().tolist()
 
@@ -790,11 +774,13 @@ def ejecutar_paso2(
     _save_resultado(db, exp_id, 2, "ranking_clientes", datos=resultado["ranking_clientes"])
     _save_resultado(db, exp_id, 2, "ranking_productos", datos=resultado["ranking_productos"])
     _save_resultado(db, exp_id, 2, "muestreo", datos=resultado["muestreo"])
-    _save_resultado(db, exp_id, 2, "clasificacion", datos=resultado["clasificacion"])
-    _save_resultado(db, exp_id, 2, "tabla_apertura", datos=resultado["tabla_apertura"])
-    _save_resultado(db, exp_id, 2, "agroquimicos", archivo_path=resultado["agroquimicos_path"])
-    _save_resultado(db, exp_id, 2, "syngenta", archivo_path=resultado["syngenta_path"])
+    _save_resultado(db, exp_id, 2, "clasificacion_ia", datos=resultado["clasificacion_ia"])
+    _save_resultado(db, exp_id, 2, "productos", archivo_path=resultado["productos_path"])
     _save_resultado(db, exp_id, 2, "totales", datos=resultado["totales"])
+    # La Tabla de Apertura que hubiera quedó vieja: se vuelve a armar en su paso
+    db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 2,
+                                   ResultadoPaso.subtipo.in_(SUBTIPOS_APERTURA)).delete(synchronize_session=False)
+    exp.pasos_completados = [p for p in (exp.pasos_completados or []) if p != PASO_APERTURA]
 
     # Marcar completado primero — la validación que sigue es best-effort
     _marcar_paso_completado(exp, 2, db)
@@ -811,9 +797,47 @@ def ejecutar_paso2(
         "ranking_clientes_top10": resultado["ranking_clientes"][:10],
         "ranking_productos_top10": resultado["ranking_productos"][:10],
         "muestreo": resultado["muestreo"],
-        "tabla_apertura": resultado["tabla_apertura"][:50],
         "validacion": validacion,
     }
+
+
+# ── Tabla de Apertura (número interno 7: va entre el Análisis Producto Ventas y
+# el Cruce CRM). Sus resultados se guardan junto a los del Análisis Producto
+# Ventas (paso 2), donde los leen el informe, el mail de apertura y los controles.
+@router.post("/7/ejecutar")
+def ejecutar_tabla_apertura(exp_id: int, db: Session = Depends(get_db),
+                            current_user: User = Depends(get_current_user)):
+    exp = _get_exp(exp_id, db, current_user)
+    if 2 not in (exp.pasos_completados or []):
+        raise HTTPException(400, "Completar Análisis Producto Ventas antes de ejecutar Tabla de Apertura")
+    get = lambda sub: db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 2,
+                                                     ResultadoPaso.subtipo == sub).first()
+    r_clas, r_prod, r_tot = get("clasificacion_ia"), get("productos"), get("totales")
+    if not r_clas or not r_prod or not r_prod.archivo_path or not os.path.exists(r_prod.archivo_path):
+        raise HTTPException(400, "Volvé a ejecutar el Análisis Producto Ventas: la clasificación de la IA de "
+                                 "este distribuidor es de una versión anterior")
+    maestro = [m.nombre_estandar for m in db.query(MaestroSyngenta).filter(MaestroSyngenta.is_active == True).all()]
+    _t0 = time.time()
+    _log_paso_inicio(db, exp_id, current_user.id, PASO_APERTURA)
+    import traceback
+    try:
+        resultado = paso2_service.ejecutar_tabla_apertura(r_prod.archivo_path, r_clas.datos or [], maestro,
+                                                          exp_id, exp.anio_analisis, db=db)
+    except Exception as e:
+        _log_paso_error(db, exp_id, current_user.id, PASO_APERTURA, _t0, e, traceback.format_exc())
+        raise HTTPException(500, f"Error en Tabla de Apertura: {str(e)}")
+    _save_resultado(db, exp_id, 2, "clasificacion", datos=resultado["clasificacion"])
+    _save_resultado(db, exp_id, 2, "tabla_apertura", datos=resultado["tabla_apertura"])
+    _save_resultado(db, exp_id, 2, "agroquimicos", archivo_path=resultado["agroquimicos_path"])
+    _save_resultado(db, exp_id, 2, "syngenta", archivo_path=resultado["syngenta_path"])
+    # Los totales de agroquímicos/Syngenta se suman a los del Análisis Producto
+    # Ventas (los usan los controles cruzados, el dashboard y el Cruce CRM).
+    if r_tot:
+        r_tot.datos = {**(r_tot.datos or {}), **resultado["totales"]}
+    _marcar_paso_completado(exp, PASO_APERTURA, db)
+    _log_paso_fin(db, exp_id, current_user.id, PASO_APERTURA, _t0, contexto={"totales": resultado["totales"]})
+    return {"totales": resultado["totales"], "tabla_apertura": resultado["tabla_apertura"][:50],
+            "validacion": {"ok": not resultado["guardas"], "alertas": resultado["guardas"]}}
 
 
 @router.get("/2/resultado")
@@ -850,7 +874,7 @@ def resultado_paso2(
             rb = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1,
                                                 ResultadoPaso.subtipo == "bajada_normalizada").first()
             if rb and rb.archivo_path and os.path.exists(rb.archivo_path):
-                fr = facturas_a_revisar(pd.read_excel(rb.archivo_path), [c.nombre for c in db.query(Competidor).all()])
+                fr = facturas_a_revisar(leer_tabla(rb.archivo_path), [c.nombre for c in db.query(Competidor).all()])
                 rt = next(r for r in res if r.subtipo == "totales")
                 rt.datos = {**tot2, "facturas_revisar": fr}
                 db.commit()
@@ -912,8 +936,8 @@ def ejecutar_paso3(
     exp = _get_exp(exp_id, db, current_user)
     _exigir_primera_revision(exp)
 
-    if 2 not in (exp.pasos_completados or []):
-        raise HTTPException(400, "Completar Análisis Producto Ventas antes de ejecutar Cruce CRM")
+    if PASO_APERTURA not in (exp.pasos_completados or []):
+        raise HTTPException(400, "Completar Tabla de Apertura antes de ejecutar Cruce CRM")
 
     # Gestión a nivel línea para el cruce con CRM. Preferimos la bajada
     # NORMALIZADA del Cruce de Base de Datos (gestión completa, antes de cualquier filtro de
@@ -1031,89 +1055,6 @@ def resultado_paso3(
 
 # ── PASO 4 ────────────────────────────────────────────────────────────────────
 
-@router.post("/4/ejecutar")
-def ejecutar_paso4(
-    exp_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    exp = _get_exp(exp_id, db, current_user)
-    _exigir_primera_revision(exp)
-
-    path_recibidos = _get_archivo_path(exp_id, TipoArchivo.COMPROBANTES_RECIBIDOS, db)
-
-    # Tipos de cambio: maestro global (Administración). Si no hay, error 400.
-    from ...models.expediente import TipoCambioMaestro
-    tc_count = db.query(TipoCambioMaestro).filter(TipoCambioMaestro.is_active == True).count()
-    if tc_count == 0:
-        raise HTTPException(
-            400,
-            "No hay tipos de cambio cargados. Pedile al administrador que los "
-            "suba en Administración → Tipos de Cambio."
-        )
-
-    # Archivo de proveedores: configura cuáles abrir en FC/NC/ND ("ABRIR")
-    # y cuáles incluir siempre en el top 90% aunque sean chicos ("INCLUIR").
-    # Formato flexible — ver paso4_service.leer_archivo_proveedores.
-    proveedores_config = {"por_cuit": {}, "por_nombre": {}}
-    arch_prov = db.query(Archivo).filter(
-        Archivo.expediente_id == exp_id,
-        Archivo.tipo == TipoArchivo.PROVEEDORES_APERTURA,
-    ).first()
-    if arch_prov:
-        proveedores_config = paso4_service.leer_archivo_proveedores(arch_prov.path)
-
-    _t0 = time.time()
-    _log_paso_inicio(db, exp_id, current_user.id, 4)
-    import traceback
-    try:
-        resultado = paso4_service.ejecutar_paso4(
-            path_recibidos, proveedores_config, exp.anio_analisis, db=db
-        )
-    except Exception as e:
-        _log_paso_error(db, exp_id, current_user.id, 4, _t0, e, traceback.format_exc())
-        raise HTTPException(500, f"Error en Análisis de Compras: {str(e)}")
-
-    _save_resultado(db, exp_id, 4, "resumen", datos=resultado["resumen"])
-    _save_resultado(db, exp_id, 4, "totales", datos=resultado["totales"])
-    _save_resultado(db, exp_id, 4, "parser_diagnostico",
-                    datos={"items": resultado.get("parser_diagnostico", [])})
-
-    # Marcar completado primero — la validación que sigue es best-effort
-    _marcar_paso_completado(exp, 4, db)
-    validacion = _safe_validar(db, exp_id, 4, lambda: validar_paso(
-        4, resultado["totales"], muestra=resultado["resumen"][:5],
-    ))
-    _log_paso_fin(db, exp_id, current_user.id, 4, _t0, contexto={
-        "totales": resultado.get("totales"),
-    })
-
-    return {
-        "totales": resultado["totales"],
-        "resumen_top20": resultado["resumen"][:20],
-        "parser_diagnostico": resultado.get("parser_diagnostico", []),
-        "validacion": validacion,
-    }
-
-
-@router.get("/4/resultado")
-def resultado_paso4(
-    exp_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    _get_exp(exp_id, db, current_user)
-    res = db.query(ResultadoPaso).filter(
-        ResultadoPaso.expediente_id == exp_id,
-        ResultadoPaso.paso == 4,
-    ).all()
-    if not res:
-        raise HTTPException(404, "Análisis de Compras no ejecutado aún")
-    return {r.subtipo: r.datos for r in res}
-
-
-# ── PASO 5 ────────────────────────────────────────────────────────────────────
-
 @router.post("/5/ejecutar")
 def ejecutar_paso5(
     exp_id: int,
@@ -1123,10 +1064,10 @@ def ejecutar_paso5(
     exp = _get_exp(exp_id, db, current_user)
     _exigir_primera_revision(exp)
 
-    reqs = [2, 3, 4]
+    reqs = [2, 3]
     faltantes = [p for p in reqs if p not in (exp.pasos_completados or [])]
     if faltantes:
-        raise HTTPException(400, f"Completar pasos {faltantes} antes del Informe Ejecutivo")
+        raise HTTPException(400, "Completar " + " y ".join(nombre_paso(p) for p in faltantes) + " antes del Informe Ejecutivo")
 
     # Cargar datos de pasos anteriores
     def get_datos(paso, subtipo):
@@ -1137,7 +1078,6 @@ def ejecutar_paso5(
         ).first()
         return r.datos if r else []
 
-    resumen_compras = get_datos(4, "resumen")
     tabla_apertura = get_datos(2, "tabla_apertura")
     conciliacion_crm = get_datos(3, "conciliacion")
 
@@ -1152,7 +1092,7 @@ def ejecutar_paso5(
     import traceback
     try:
         resultado = paso5_service.ejecutar_paso5(
-            resumen_compras, tabla_apertura, conciliacion_crm,
+            tabla_apertura, conciliacion_crm,
             expediente_info, exp_id
         )
     except Exception as e:
@@ -1175,12 +1115,12 @@ def _armar_informe_tmp(db, exp, destino: str):
         r = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp.id, ResultadoPaso.paso == paso,
                                            ResultadoPaso.subtipo == subtipo).first()
         return r.datos if r else []
-    faltantes = [p for p in (2, 3, 4) if p not in (exp.pasos_completados or [])]
+    faltantes = [p for p in (2, 3) if p not in (exp.pasos_completados or [])]
     if faltantes:
-        raise HTTPException(400, f"Para ver el informe tienen que estar completos los pasos {faltantes}")
+        raise HTTPException(400, "Para ver el informe tiene que estar completo: " + ", ".join(nombre_paso(p) for p in faltantes))
     info = {"nombre_distribuidor": exp.nombre_distribuidor, "cuit_distribuidor": exp.cuit_distribuidor,
             "anio_analisis": exp.anio_analisis}
-    paso5_service._generar_excel(paso5_service._filtrar_top90(get_datos(4, "resumen")), get_datos(2, "tabla_apertura"),
+    paso5_service._generar_excel(get_datos(2, "tabla_apertura"),
                                  get_datos(3, "conciliacion"), info, destino)
 
 
@@ -1266,14 +1206,16 @@ def exportar_paso(
     Útil para reportar bugs sin tener que copiar pantallas — adjuntar el zip
     a un ticket y el dev tiene todo lo necesario para reproducir.
     """
-    if paso < 1 or paso > PASO_FINAL:
-        raise HTTPException(400, "Paso debe ser 1-5")
+    if paso not in (1, 2, 3, 5, PASO_APERTURA):
+        raise HTTPException(400, "Paso inexistente")
     exp = _get_exp(exp_id, db, current_user)
-    resultados = (
-        db.query(ResultadoPaso)
-        .filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == paso)
-        .all()
-    )
+    q = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id,
+                                       ResultadoPaso.paso == (2 if paso == PASO_APERTURA else paso))
+    if paso == PASO_APERTURA:
+        q = q.filter(ResultadoPaso.subtipo.in_(SUBTIPOS_APERTURA))
+    elif paso == 2:
+        q = q.filter(~ResultadoPaso.subtipo.in_(SUBTIPOS_APERTURA))
+    resultados = q.all()
     if not resultados:
         raise HTTPException(404, f"{nombre_paso(paso)} no ejecutado aún")
 

@@ -6,6 +6,7 @@ import unicodedata
 from datetime import date, datetime
 
 import pandas as pd
+from ..core.tabla import leer_tabla
 
 
 def _n(s) -> str:
@@ -44,7 +45,7 @@ def _num(v):
 
 def leer_stock(path: str) -> list[dict]:
     filas = []
-    for hoja, crudo in pd.read_excel(path, sheet_name=None, header=None).items():
+    for hoja, crudo in leer_tabla(path, sheet_name=None, header=None).items():
         # fila de encabezado: la que tiene CUIT y EMPRESA
         h = next((i for i in range(min(15, len(crudo)))
                   if any(_n(x) == "cuit" for x in crudo.iloc[i]) and any("empresa" in _n(x) for x in crudo.iloc[i])), None)

@@ -30,16 +30,14 @@ TABLAS = {
     "p2_muestreo": {"paso": 2, "subtipo": "muestreo", "clave": ["tipo_comprobante", "numero_comprobante"],
                     "titulo": "Análisis Producto Ventas - Muestreo", "afecta": []},
     "p2_clasificacion": {"paso": 2, "subtipo": "clasificacion", "clave": ["articulo"],
-                         "titulo": "Análisis Producto Ventas - Clasificacion", "afecta": [2, 3, 5]},
+                         "titulo": "Tabla de Apertura - Clasificacion", "afecta": [7, 3, 5]},
     "p2_excluidos": {"paso": 2, "subtipo": "totales", "subclave": "excluidos_no_producto",
                      "clave": ["articulo", "motivo"], "titulo": "Análisis Producto Ventas - No productos", "afecta": []},
     "p2_tabla_apertura": {"paso": 2, "subtipo": "tabla_apertura", "clave": ["articulo"],
-                          "titulo": "Análisis Producto Ventas - Tabla de apertura", "afecta": [5]},
+                          "titulo": "Tabla de Apertura - Tabla de apertura", "afecta": [5]},
     "p3_conciliacion": {"paso": 3, "subtipo": "conciliacion",
                         "clave": ["tipo_comprobante", "numero_comprobante", "producto"],
                         "titulo": "Cruce CRM - Conciliacion CRM", "afecta": [5]},
-    "p4_resumen": {"paso": 4, "subtipo": "resumen", "clave": ["cuit_proveedor", "nombre_proveedor"],
-                   "titulo": "Análisis de Compras - Resumen compras", "afecta": [5]},
 }
 
 # Por subtipo de ResultadoPaso, qué tablas viven ahí (para reaplicar al guardar).
@@ -268,10 +266,12 @@ def pasos_desactualizados(db: Session, exp_id: int, pasos_completados: list) -> 
         for p in c["afecta"]:
             if p not in (pasos_completados or []):
                 continue
-            calc = db.query(ResultadoPaso).filter(
-                ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == p,
-                ResultadoPaso.subtipo != "validacion",
-            ).order_by(ResultadoPaso.created_at.desc()).first()
+            q = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id,
+                                               ResultadoPaso.subtipo != "validacion")
+            # La Tabla de Apertura (7) guarda sus resultados junto a los del paso 2
+            q = (q.filter(ResultadoPaso.paso == 2, ResultadoPaso.subtipo.in_(("tabla_apertura", "clasificacion")))
+                 if p == 7 else q.filter(ResultadoPaso.paso == p))
+            calc = q.order_by(ResultadoPaso.created_at.desc()).first()
             # created_at del resultado = cuándo se corrió ese paso por última vez
             if calc and calc.created_at and calc.created_at < ult.created_at:
                 avisos.setdefault(p, set()).add(c["titulo"])

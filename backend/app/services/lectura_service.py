@@ -17,6 +17,7 @@ from typing import Optional
 import pandas as pd
 
 from ..ai.smart_parser import reparar_texto, detectar_header_row
+from ..core.tabla import leer_tabla
 
 CAMPOS_GESTION = [
     {"clave": "fecha", "label": "Fecha de comprobante", "obligatorio": True},
@@ -25,8 +26,8 @@ CAMPOS_GESTION = [
     {"clave": "punto_venta", "label": "Punto de venta (solo si viene en otra columna)", "obligatorio": False},
     {"clave": "cliente", "label": "Nombre del cliente", "obligatorio": True},
     {"clave": "cuit_cliente", "label": "CUIT del cliente (si falta, se completa desde ARCA)", "obligatorio": False},
-    {"clave": "articulo", "label": "Producto", "obligatorio": True},
-    {"clave": "cantidad", "label": "Unidades", "obligatorio": True},
+    {"clave": "articulo", "label": "Producto (si el archivo lo trae; las notas de ajuste pueden no tenerlo)", "obligatorio": False},
+    {"clave": "cantidad", "label": "Unidades (si el archivo las trae)", "obligatorio": False},
     {"clave": "monto_neto", "label": "Importe neto gravado", "obligatorio": True},
     {"clave": "tipo_cambio", "label": "Cotización del comprobante (pasa a pesos las filas en dólares)", "obligatorio": False},
     {"clave": "moneda", "label": "Moneda (si el importe viene mezclado)", "obligatorio": False},
@@ -38,7 +39,7 @@ MODOS_MONEDA = ("ARS", "USD", "COLUMNA")
 
 
 def _leer(path: str, header_row: int) -> pd.DataFrame:
-    df = pd.read_excel(path, header=header_row, dtype=str)
+    df = leer_tabla(path, header=header_row, dtype=str)
     df = df.dropna(how="all").dropna(axis=1, how="all")
     df.columns = [reparar_texto(c) for c in df.columns]
     return df

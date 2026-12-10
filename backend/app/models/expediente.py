@@ -48,7 +48,7 @@ class Expediente(Base):
     # CRM: distribuidor (DS) y etapa del circuito de gestión (ver models/crm.ETAPAS)
     distribuidor_id = Column(Integer, ForeignKey("distribuidores.id"), nullable=True, index=True)
     etapa = Column(String(40), default="CONTACTADO")
-    revision1_aprobada = Column(Boolean, default=False)   # habilita los Cruce CRM, Análisis de Compras e Informe Ejecutivo
+    revision1_aprobada = Column(Boolean, default=False)   # habilita el Cruce CRM y el Informe Ejecutivo
     observaciones = Column(Text, nullable=True)           # campo libre del CRM
     etapa_comentario = Column(Text, nullable=True)        # comentario del estado actual
     supervisor_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # quien lo revisa

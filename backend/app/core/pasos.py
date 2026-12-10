@@ -3,9 +3,15 @@ NOMBRE_PASO = {
     1: "Cruce de Base de Datos",
     2: "Análisis Producto Ventas",
     3: "Cruce CRM",
-    4: "Análisis de Compras",
     5: "Informe Ejecutivo",
+    7: "Tabla de Apertura",
 }
+
+
+# Orden de los pasos. Los números son internos (no se muestran): el Análisis de
+# Compras (ex 4) se dio de baja y la Tabla de Apertura (7) se agregó entre el
+# Análisis Producto Ventas y el Cruce CRM, sin renumerar datos guardados.
+PASOS_ACTIVOS = (1, 2, 7, 3, 5)
 
 
 def nombre_paso(n) -> str:

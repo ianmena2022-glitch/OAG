@@ -79,6 +79,33 @@ def _ensure_columnas_crm():
 
 _ensure_columnas_crm()
 
+
+def _migrar_tabla_apertura():
+    """La Tabla de Apertura (paso 7) se separó del Análisis Producto Ventas: los
+    distribuidores que ya tenían la apertura armada la tienen completa."""
+    from .core.database import SessionLocal
+    from .models.expediente import Expediente, ResultadoPaso
+    db = SessionLocal()
+    try:
+        con_apertura = {r.expediente_id for r in db.query(ResultadoPaso.expediente_id).filter(
+            ResultadoPaso.paso == 2, ResultadoPaso.subtipo == "tabla_apertura")}
+        n = 0
+        for e in db.query(Expediente).filter(Expediente.id.in_(con_apertura)).all():
+            if 2 in (e.pasos_completados or []) and 7 not in (e.pasos_completados or []):
+                e.pasos_completados = list(e.pasos_completados) + [7]
+                n += 1
+        db.commit()
+        if n:
+            print(f"[migration] Tabla de Apertura marcada como completa en {n} distribuidor(es)")
+    except Exception as ex:
+        db.rollback()
+        print(f"[migration] tabla de apertura: {ex}")
+    finally:
+        db.close()
+
+
+_migrar_tabla_apertura()
+
 from .services.crm_service import sincronizar_distribuidores  # noqa: E402
 sincronizar_distribuidores()
 from .services.tablas_service import sincronizar_ediciones  # noqa: E402
@@ -492,7 +519,7 @@ LANDING_HTML = """<!DOCTYPE html>
       <div class="feature-card">
         <div class="feature-icon">📊</div>
         <h3>Exportación Excel formateada</h3>
-        <p>Informes con 3 anexos (Compras, Agroquímicos, CRM) con estilos O&amp;G listos para entregar.</p>
+        <p>Informes con anexos de Agroquímicos y CRM con estilos O&amp;G listos para entregar.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon">☁️</div>
@@ -518,28 +545,28 @@ LANDING_HTML = """<!DOCTYPE html>
           <div class="step-num">02</div>
           <div class="step-content">
             <h4>Análisis de Ventas</h4>
-            <p>Ranking clientes y productos. Muestreo de 70. IA clasifica agroquímicos y productos Syngenta.</p>
+            <p>Ranking clientes y productos, muestreo, no productos y facturas a revisar. IA clasifica los productos.</p>
           </div>
         </div>
         <div class="step-card">
           <div class="step-num">03</div>
+          <div class="step-content">
+            <h4>Tabla de Apertura</h4>
+            <p>Agroquímicos y productos Syngenta por mes, con la clasificación de la IA revisada por el auditor.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">04</div>
           <div class="step-content">
             <h4>Cruce CRM Syngenta</h4>
             <p>Compara ventas de gestión vs CRM. Claude genera justificaciones automáticas por diferencia.</p>
           </div>
         </div>
         <div class="step-card">
-          <div class="step-num">04</div>
-          <div class="step-content">
-            <h4>Análisis de Compras</h4>
-            <p>Comprobantes recibidos de ARCA convertidos a USD. Resumen mensual por proveedor.</p>
-          </div>
-        </div>
-        <div class="step-card">
           <div class="step-num">05</div>
           <div class="step-content">
             <h4>Informe Ejecutivo</h4>
-            <p>Excel con Anexo I (Compras top 90%), Anexo II (Agroquímicos) y Anexo III (CRM).</p>
+            <p>Excel con Anexo I (Agroquímicos) y Anexo II (CRM).</p>
           </div>
         </div>
               </div>

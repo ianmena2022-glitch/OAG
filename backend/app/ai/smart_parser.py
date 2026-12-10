@@ -18,6 +18,7 @@ import pandas as pd
 
 from . import cache
 from .claude_client import chat, chat_with_thinking
+from ..core.tabla import leer_tabla
 
 
 # ─── Helpers de normalización ──────────────────────────────────────────────────
@@ -62,7 +63,7 @@ def detectar_header_row(path: str, max_skip: int = 10) -> int:
     best_score = -1
     for skip in range(max_skip):
         try:
-            df = pd.read_excel(path, header=skip, dtype=str, nrows=3)
+            df = leer_tabla(path, header=skip, dtype=str, nrows=3)
         except Exception:
             continue
         cols = list(df.columns)
@@ -113,7 +114,7 @@ def detectar_metadata_reporte(path: str, header_row: int) -> dict:
         return metadata
 
     try:
-        df_pre = pd.read_excel(path, header=None, dtype=str, nrows=header_row)
+        df_pre = leer_tabla(path, header=None, dtype=str, nrows=header_row)
     except Exception:
         return metadata
 
@@ -444,7 +445,7 @@ def parsear_excel(
             cache.invalidate(cache_k)
             cached = None
         if cached:
-            df = pd.read_excel(path, header=cached["header_row"], dtype=str)
+            df = leer_tabla(path, header=cached["header_row"], dtype=str)
             df = df.dropna(how="all").dropna(axis=1, how="all")
             df.columns = [reparar_texto(c) for c in df.columns]
             # El mapeo guardado tiene que apuntar a columnas que existen (los
@@ -459,7 +460,7 @@ def parsear_excel(
     # 2. Detectar header y metadatos del reporte (título, tipo inferido)
     header_row = detectar_header_row(path)
     metadata = detectar_metadata_reporte(path, header_row)
-    df = pd.read_excel(path, header=header_row, dtype=str)
+    df = leer_tabla(path, header=header_row, dtype=str)
     df = df.dropna(how="all").dropna(axis=1, how="all")
     df.columns = [reparar_texto(c) for c in df.columns]
     cols = [str(c) for c in df.columns]

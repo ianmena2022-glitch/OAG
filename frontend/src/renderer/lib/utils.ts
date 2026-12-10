@@ -55,12 +55,15 @@ export function downloadBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url)
 }
 
+/** Pasos en orden. Los números son internos: el Análisis de Compras (ex 4) se dio de baja y la Tabla de Apertura (7) va entre el Análisis Producto Ventas y el Cruce CRM. */
+export const PASOS_ACTIVOS = [1, 2, 7, 3, 5]
+
 export const PASO_LABELS: Record<number, string> = {
   1: 'Cruce de Base de Datos',
   2: 'Análisis Producto Ventas',
   3: 'Cruce CRM',
-  4: 'Análisis de Compras',
   5: 'Informe Ejecutivo',
+  7: 'Tabla de Apertura',
 }
 
 export const TIPO_ARCHIVO_LABELS: Record<string, string> = {

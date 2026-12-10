@@ -9,6 +9,7 @@ from ...models.user import User
 from ...models.expediente import Expediente, ResultadoPaso
 from ...models.crm import ETAPAS, ETAPA_COLOR, AGING_DIAS
 from .crm import _expedientes_visibles, _nombres_usuarios, atrasado
+from ...core.pasos import PASOS_ACTIVOS
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -31,7 +32,7 @@ def dashboard(db: Session = Depends(get_db), u: User = Depends(get_current_user)
         filas.append({
             "id": e.id, "ds": e.nombre_distribuidor, "cuit": e.cuit_distribuidor, "anio": e.anio_analisis,
             "auditor": usuarios.get(e.user_id), "etapa": e.etapa,
-            "avance": round(100 * len(set(e.pasos_completados or []) & {1, 2, 3, 4, 5}) / 5),
+            "avance": round(100 * len(set(e.pasos_completados or []) & set(PASOS_ACTIVOS)) / len(PASOS_ACTIVOS)),
             "dias_en_etapa": (datetime.utcnow() - e.etapa_desde).days if e.etapa_desde else None,
             "observaciones": e.observaciones, "etapa_desde": e.etapa_desde,
             "etapa_comentario": e.etapa_comentario, "atrasado": atrasado(e),

@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, FolderOpen, Trash2, Calendar, Building2, Loader, Pencil, X } from 'lucide-react'
 import { expedientesAPI } from '../lib/api'
 import { useNotificationStore, useAuthStore, puedeCrearExpedientes } from '../store'
-import { formatDate, PASO_LABELS } from '../lib/utils'
+import { formatDate, PASO_LABELS, PASOS_ACTIVOS } from '../lib/utils'
 import { cn } from '../lib/utils'
 
 const ESTADO_COLORS: Record<string, string> = {
@@ -177,7 +177,7 @@ export default function Dashboard() {
 
                 {/* Progreso de pasos */}
                 <div className="flex items-center gap-1 ml-4">
-                  {[1, 2, 3, 4, 5].map((p) => {
+                  {PASOS_ACTIVOS.map((p) => {
                     const done = exp.pasos_completados?.includes(p)
                     const current = exp.paso_actual === p
                     return (

@@ -847,7 +847,7 @@ function ExpCard({
 
 // ─── Página principal ─────────────────────────────────────────────────────────
 
-const PASOS = [1, 2, 3, 4, 5]
+const PASOS = [1, 2, 3, 5]
 const PASO_LABELS: Record<number, string> = {
   1: 'Conciliación', 2: 'Clasificación', 3: 'Cruce CRM', 4: 'Compras', 5: 'Informe',
 }
@@ -859,7 +859,7 @@ export default function TestingPage() {
   })
 
   const [selectedExps,   setSelectedExps]   = useState<Set<number>>(new Set())
-  const [selectedPasos,  setSelectedPasos]  = useState<Set<number>>(new Set([1, 2, 3, 4, 5]))
+  const [selectedPasos,  setSelectedPasos]  = useState<Set<number>>(new Set([1, 2, 3, 5]))
   const [runState,       setRunState]       = useState<RunState>('idle')
   const [results,        setResults]        = useState<Record<number, ExpResult>>({})
   const [goldenVersion,  setGoldenVersion]  = useState(0)
