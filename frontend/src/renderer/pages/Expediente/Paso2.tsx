@@ -52,12 +52,12 @@ export default function Paso2({ expediente }: Props) {
       setRan(true)
       qc.invalidateQueries({ queryKey: ['expediente', String(expediente.id)] })
       qc.invalidateQueries({ queryKey: ['paso2', expediente.id] })
-      push('success', 'Análisis Producto Ventas ejecutado. Seguí con la Tabla de Apertura.')
+      push('success', 'Análisis Producto Ventas ejecutado')
     },
     onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Análisis Producto Ventas'),
   })
 
-  const canRun = expediente.pasos_completados?.includes(1)
+  const canRun = expediente.pasos_completados?.includes(7)
 
   // Columnas ranking clientes
   const colsClientes: Column<any>[] = [
@@ -115,7 +115,7 @@ export default function Paso2({ expediente }: Props) {
       <div>
         <h2 className="text-base font-semibold text-oag-text">Análisis Producto Ventas</h2>
         <p className="text-xs text-oag-muted mt-0.5">
-          Rankings de clientes y productos, muestreo, no productos y facturas a revisar. La IA clasifica los productos (se revisa y corrige en Tabla de Apertura).
+          Rankings de clientes y productos, muestreo, no productos y facturas a revisar.
         </p>
       </div>
 
@@ -139,8 +139,8 @@ export default function Paso2({ expediente }: Props) {
         <div className="flex-1 card p-3 flex items-start gap-2">
           <Info size={14} className="text-oag-blue mt-0.5 flex-shrink-0" />
           <p className="text-xs text-oag-muted">
-            La clasificación de productos (agroquímico/Syngenta) se realiza con IA (Claude Opus).
-            Requiere el maestro Syngenta cargado en Administración. El proceso puede demorar varios minutos.
+            Excluye los no productos (por reglas y los conceptos que marcó la IA en la Tabla de Apertura).
+            Requiere la Tabla de Apertura ejecutada.
           </p>
         </div>
         <button
@@ -149,7 +149,7 @@ export default function Paso2({ expediente }: Props) {
           disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending}
         >
           {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
-          {ejecutarMutation.isPending ? 'Procesando con IA...' : 'Ejecutar Análisis'}
+          {ejecutarMutation.isPending ? 'Procesando...' : 'Ejecutar Análisis'}
         </button>
       </div>
 

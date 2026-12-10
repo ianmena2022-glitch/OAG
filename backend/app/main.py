@@ -544,15 +544,15 @@ LANDING_HTML = """<!DOCTYPE html>
         <div class="step-card">
           <div class="step-num">02</div>
           <div class="step-content">
-            <h4>Análisis de Ventas</h4>
-            <p>Ranking clientes y productos, muestreo, no productos y facturas a revisar. IA clasifica los productos.</p>
+            <h4>Tabla de Apertura</h4>
+            <p>IA clasifica agroquímicos y productos Syngenta. Apertura mensual de agroquímicos.</p>
           </div>
         </div>
         <div class="step-card">
           <div class="step-num">03</div>
           <div class="step-content">
-            <h4>Tabla de Apertura</h4>
-            <p>Agroquímicos y productos Syngenta por mes, con la clasificación de la IA revisada por el auditor.</p>
+            <h4>Análisis de Ventas</h4>
+            <p>Ranking clientes y productos, muestreo, no productos y facturas a revisar.</p>
           </div>
         </div>
         <div class="step-card">

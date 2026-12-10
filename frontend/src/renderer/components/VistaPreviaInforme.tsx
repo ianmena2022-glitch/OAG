@@ -5,7 +5,7 @@ import { pasosAPI } from '../lib/api'
 import { useNotificationStore } from '../store'
 import { cn, downloadBlob } from '../lib/utils'
 
-/** El Cruce CRM y el Informe Ejecutivo no se ejecutan hasta que el revisor aprueba la primera etapa (Cruce de Base de Datos, Análisis Producto Ventas y Tabla de Apertura). */
+/** El Cruce CRM y el Informe Ejecutivo no se ejecutan hasta que el revisor aprueba la primera etapa (Cruce de Base de Datos, Tabla de Apertura y Análisis Producto Ventas). */
 export const bloqueadoPorRevision = (exp: { revision1_aprobada?: boolean }) => !exp?.revision1_aprobada
 
 export function AvisoRevision({ expediente }: { expediente: { revision1_aprobada?: boolean; etapa?: string } }) {
@@ -16,8 +16,8 @@ export function AvisoRevision({ expediente }: { expediente: { revision1_aprobada
       <Lock size={14} className="text-amber-700 flex-shrink-0 mt-0.5" />
       <p className="text-xs text-amber-900">
         {enRevision
-          ? <>La primera etapa (Cruce de Base de Datos, Análisis Producto Ventas y Tabla de Apertura) <b>está en supervisión</b>. Cuando el revisor la apruebe vas a poder seguir con este paso.</>
-          : <>Para seguir, la primera etapa (Cruce de Base de Datos, Análisis Producto Ventas y Tabla de Apertura) tiene que estar <b>revisada y aprobada</b>. Mandala a revisión con el botón
+          ? <>La primera etapa (Cruce de Base de Datos, Tabla de Apertura y Análisis Producto Ventas) <b>está en supervisión</b>. Cuando el revisor la apruebe vas a poder seguir con este paso.</>
+          : <>Para seguir, la primera etapa (Cruce de Base de Datos, Tabla de Apertura y Análisis Producto Ventas) tiene que estar <b>revisada y aprobada</b>. Mandala a revisión con el botón
             "Enviar a revisión" del panel del distribuidor.</>}
       </p>
     </div>

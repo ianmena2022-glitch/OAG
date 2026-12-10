@@ -12,9 +12,9 @@ interface Props { expediente: any }
 
 const MESES_FULL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
 
-/** Tabla de Apertura (paso interno 7): clasificación IA (agroquímico / Syngenta) y
- *  tabla de apertura. Usa la clasificación que hizo la IA en el Análisis Producto
- *  Ventas; sus resultados se leen del resultado de ese paso. */
+/** Tabla de Apertura (paso interno 7, va después del Cruce de Base de Datos): la IA
+ *  clasifica los productos y se arma la tabla de apertura. Sus resultados se guardan
+ *  junto a los del Análisis Producto Ventas y se leen de ahí. */
 export default function Paso7({ expediente }: Props) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
@@ -36,12 +36,12 @@ export default function Paso7({ expediente }: Props) {
       setValidacion(r?.data?.validacion || null)
       qc.invalidateQueries({ queryKey: ['expediente', String(expediente.id)] })
       qc.invalidateQueries({ queryKey: ['paso2', expediente.id] })
-      push('success', 'Tabla de Apertura armada')
+      push('success', 'Tabla de Apertura lista. Seguí con el Análisis Producto Ventas.')
     },
     onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Tabla de Apertura'),
   })
 
-  const canRun = expediente.pasos_completados?.includes(2)
+  const canRun = expediente.pasos_completados?.includes(1)
   const listo = (expediente.pasos_completados?.includes(7) || ran) && resultado?.tabla_apertura
 
   const colsStock: Column<any>[] = [
@@ -96,8 +96,9 @@ export default function Paso7({ expediente }: Props) {
         <div className="flex-1 card p-3 flex items-start gap-2">
           <Info size={14} className="text-oag-blue mt-0.5 flex-shrink-0" />
           <p className="text-xs text-oag-muted">
-            Usa la clasificación que hizo la IA en el Análisis Producto Ventas y el maestro Syngenta. Si corregís la
-            clasificación, volvé a ejecutar este paso para que la tabla de apertura la tome (no vuelve a llamar a la IA).
+            La clasificación de productos (agroquímico / Syngenta) se hace con IA y el maestro Syngenta (cargado en
+            Administración). La IA también marca los conceptos que no son productos, que el Análisis Producto Ventas
+            excluye. Puede demorar unos minutos. Si lo volvés a ejecutar, hay que volver a correr el Análisis Producto Ventas.
           </p>
         </div>
         <button
@@ -106,11 +107,11 @@ export default function Paso7({ expediente }: Props) {
           disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending}
         >
           {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
-          {ejecutarMutation.isPending ? 'Armando...' : 'Armar Tabla de Apertura'}
+          {ejecutarMutation.isPending ? 'Procesando con IA...' : 'Ejecutar Tabla de Apertura'}
         </button>
       </div>
 
-      {!canRun && <p className="text-xs text-oag-muted">Primero ejecutá el Análisis Producto Ventas.</p>}
+      {!canRun && <p className="text-xs text-oag-muted">Primero ejecutá el Cruce de Base de Datos.</p>}
 
       {loadingResultado && (
         <div className="flex items-center justify-center py-8">

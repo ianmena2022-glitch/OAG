@@ -79,7 +79,7 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
             raise FlujoError("Se manda a revisión desde \"En proceso\"")
         if primera and not {1, 2, 7} <= pasos:
             raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos el Cruce de Base de Datos, "
-                             "el Análisis Producto Ventas y la Tabla de Apertura")
+                             "la Tabla de Apertura y el Análisis Producto Ventas")
         if not primera and 3 not in pasos:
             raise FlujoError("Para mandar a revisión antes del informe final tiene que estar completo el Cruce CRM")
         return "EN_SUPERVISION", None
@@ -212,7 +212,7 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
     nota_hist = nota or (f"Mail enviado a {enviado}" if enviado else None)
     if accion == "aprobar" and not exp.revision1_aprobada:
         exp.revision1_aprobada = True     # primera revisión: habilita el Cruce CRM y el Informe Ejecutivo
-        nota_hist = "Primera revisión aprobada (Cruce de Base de Datos, Análisis Producto Ventas y Tabla de Apertura)" + (f". {nota_hist}" if nota_hist else "")
+        nota_hist = "Primera revisión aprobada (Cruce de Base de Datos, Tabla de Apertura y Análisis Producto Ventas)" + (f". {nota_hist}" if nota_hist else "")
     if not cambiar_etapa(db, exp, destino, u.id, nota_hist, armar_borrador=False) and nota_hist:
         # Mismo estado (ej. pedido de cierre): igual queda registrado en el historial
         from ..models.crm import HistorialEtapa
