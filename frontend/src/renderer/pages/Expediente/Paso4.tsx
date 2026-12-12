@@ -44,7 +44,7 @@ export default function Paso4({ expediente }: Props) {
       setRan(true)
       qc.invalidateQueries({ queryKey: ['expediente', String(expediente.id)] })
       qc.invalidateQueries({ queryKey: ['paso4', expediente.id] })
-      push('success', 'Cruce CRM completado — justificaciones IA generadas')
+      push('success', 'Cruce CRM completado')
     },
     onError: (err: any) => push('error', err.response?.data?.detail || 'Error en Cruce CRM'),
   })
@@ -57,7 +57,7 @@ export default function Paso4({ expediente }: Props) {
     { key: 'producto', label: 'Producto', width: '160px' },
     { key: 'fecha', label: 'Fecha', type: 'date', width: '90px' },
     { key: 'tipo_comprobante', label: 'Tipo', width: '55px', align: 'center' },
-    { key: 'numero_comprobante', label: 'Comprobante', width: '130px' },
+    { key: 'concatenado', label: 'Comprobante', width: '120px' },
     { key: 'cuit_cliente', label: 'CUIT', width: '120px' },
     { key: 'cantidad_gestion', label: 'Cant. Gestión', type: 'number', align: 'right', width: '100px' },
     { key: 'cantidad_crm', label: 'Cant. CRM', type: 'number', align: 'right', width: '90px' },
@@ -70,6 +70,8 @@ export default function Paso4({ expediente }: Props) {
       render: (v) => <span className={cn('font-mono', Math.abs(v ?? 0) > 1 ? 'text-red-700 font-semibold' : 'text-green-700')}>{formatUSD(v)}</span>
     },
     { key: 'justificacion', label: 'Justificación', render: (v) => <span className="text-xs text-oag-muted">{v}</span> },
+    { key: 'aclaraciones', label: 'Aclaraciones', render: (v) => <span className="text-xs text-oag-muted">{v}</span> },
+    { key: 'producto_erp', label: 'Producto en el ERP', width: '180px' },
   ]
 
   return (
@@ -78,7 +80,7 @@ export default function Paso4({ expediente }: Props) {
       <div>
         <h2 className="text-base font-semibold text-oag-text">Cruce CRM</h2>
         <p className="text-xs text-oag-muted mt-0.5">
-          Comparación de ventas Syngenta (gestión) vs reporte CRM de Syngenta. Justificaciones automáticas con IA.
+          Cruce por producto (descripción homogénea) + comprobante + CUIT de lo facturado Syngenta SI contra el reporte CRM. Tolerancia de monto: 5% de lo facturado.
         </p>
       </div>
 
@@ -102,8 +104,9 @@ export default function Paso4({ expediente }: Props) {
         <div className="flex-1 card p-3 flex items-start gap-2">
           <Info size={14} className="text-oag-blue mt-0.5 flex-shrink-0" />
           <p className="text-xs text-oag-muted">
-            Se usan solo los productos de Syngenta del Análisis Producto Ventas. Las justificaciones de diferencias
-            son generadas automáticamente por IA y pueden editarse manualmente si es necesario.
+            Se usa lo facturado Agroquímico SI / Syngenta SI de la Tabla de Apertura. El producto del ERP se pasa a
+            la descripción homogénea (maestro; la IA solo en caso de duda) y cada diferencia se justifica con las
+            definiciones de O&G. Las justificaciones se pueden editar.
           </p>
         </div>
         <button

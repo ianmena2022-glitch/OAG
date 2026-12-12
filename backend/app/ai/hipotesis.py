@@ -76,12 +76,16 @@ PARAMETROS_IA = [
     "sin su cotización: su diferencia es de tipo de cambio, no un error del DS; no los presentes como "
     "venta no declarada ni como error de registración.",
     # Regla del negocio (O&G): justificaciones estándar del Cruce CRM.
-    "En el Cruce CRM cada diferencia gestión vs CRM se justifica con una de las justificaciones "
-    "estándar de O&G (diferencia de cambio, difiere CUIT reportado, reportado en CRM no corresponde "
-    "con producto/cliente facturado, no reportado en CRM, reportado en CRM que no se encuentra en "
+    "El Cruce CRM cruza por producto (descripción homogénea) + comprobante (tipo, punto de venta y "
+    "número) + CUIT, solo lo facturado Agroquímico SI / Syngenta SI. Lo que cruza con la misma "
+    "cantidad y una diferencia de monto de hasta el 5% de lo facturado está OK y no lleva "
+    "justificación. Cada diferencia lleva una de las justificaciones estándar de O&G (reportado en CRM "
+    "no corresponde con producto / con cliente facturado, reportado en CRM que no se encuentra en "
     "facturación, error de reporte, error de reporte en presentación de producto, error de reporte en "
-    "monto, diferencia UM, error número FC en CRM, error número FC en CRM / error de reporte). "
-    "A una diferencia le pueden aplicar dos o más a la vez (van unidas con \" + \"). Usá esas categorías al hablar de las diferencias; si ninguna aplica, es pendiente de análisis.",
+    "monto, diferencia UM, error número FC en CRM, no reportado en CRM, diferencia T/C aplicado, "
+    "difiere CUIT reportado); pueden aplicar varias a la vez (unidas con \" + \"). Diferencia T/C "
+    "aplicado = la diferencia de monto desaparece con el tipo de cambio BCRA; si no, es error de "
+    "reporte en monto. Usá esas categorías al hablar de las diferencias.",
 ]
 
 

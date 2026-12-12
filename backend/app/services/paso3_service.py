@@ -1,15 +1,13 @@
 """
 Cruce CRM
-Compara agroquímicos Syngenta (bajada de gestión) vs CRM de Syngenta.
-Genera conciliación con justificaciones IA.
+Lee el reporte CRM de Syngenta (filtrado al distribuidor) y lo cruza por
+producto contra lo facturado Syngenta SI (ver services/crm_cruce.py).
 """
 import os
 import pandas as pd
-import numpy as np
 from typing import List, Dict
 
-from ..ai.justificador import generar_justificaciones
-from ..core.justificaciones import PENDIENTE as JUST_PENDIENTE, SOLO_GESTION as JUST_SOLO_GESTION, SOLO_CRM as JUST_SOLO_CRM
+from . import crm_cruce, equivalencias as eqv
 from ..ai.smart_parser import parsear_excel
 from ..core.config import settings
 from ..core.tabla import leer_tabla
@@ -228,138 +226,6 @@ def _leer_crm_filtrado_streaming(path: str, cuit_distribuidor: str) -> tuple:
     return df, diag
 
 
-def _extraer_marcas_syngenta(df_crm: pd.DataFrame) -> set:
-    """
-    Devuelve el conjunto de marcas Syngenta presentes en el CRM filtrado al
-    distribuidor. Estas marcas son el GROUND TRUTH para identificar productos
-    Syngenta en la gestión del distribuidor — más confiable que una
-    clasificación con IA.
-
-    Prioridad:
-      1. Columna "marca_crm" (Nombre comercial — la marca pura, ej "MEGAFOL")
-      2. Primera palabra de "producto_crm" como proxy (ej "MIRAVIS" de
-         "MIRAVIS DUO 4X5 L")
-    """
-    marcas = set()
-    for col in ("marca_crm", "producto_crm"):
-        if col not in df_crm.columns:
-            continue
-        for v in df_crm[col].dropna().unique():
-            s = str(v).strip().upper()
-            if not s or s == "NAN":
-                continue
-            if col == "marca_crm":
-                marcas.add(s)
-            else:
-                # Primera palabra significativa (>2 chars) como marca proxy
-                primera = s.split()[0] if s.split() else ""
-                if len(primera) > 2 and primera.isalpha():
-                    marcas.add(primera)
-    # Quitar palabras genéricas que generarían falsos positivos
-    GENERICAS = {"PRODUCTO", "ARTICULO", "ITEM", "DESC", "VARIOS", "OTROS"}
-    return marcas - GENERICAS
-
-
-def _filtrar_gestion_por_marcas_crm(df_gestion: pd.DataFrame, marcas: set,
-                                    numeros_crm: set = None,
-                                    conceptos_extra: set = None) -> pd.DataFrame:
-    """
-    Filtra la gestión al subset Syngenta usando las marcas del CRM como
-    referencia. Más preciso que la clasificación con IA porque el CRM ES la
-    fuente oficial de Syngenta.
-
-    Incluye:
-      - Cualquier línea cuyo articulo contenga ALGUNA marca del CRM
-      - Todas las NC/ND (los archivos de NC/ND no traen articulo y pueden
-        afectar productos Syngenta — quedarán como SOLO_GESTION si el CRM
-        no las tiene, lo cual es una señal honesta para el auditor)
-    """
-    if df_gestion.empty:
-        return df_gestion
-    df = df_gestion.copy()
-    if "articulo" not in df.columns:
-        df["articulo"] = ""
-    if "tipo" not in df.columns:
-        df["tipo"] = ""
-
-    # Vaciar el articulo en filas que son ajustes financieros para que NO se
-    # muestre "AJUSTE DE PRECIO" como producto en el resultado del cruce.
-    # PERO la fila se conserva (es un NC fiscal real con número) — si su
-    # número matchea con un NC del CRM, va a aparecer correctamente como OK
-    # o DIFERENCIA y el producto visible viene del CRM.
-    # Antes de vaciar: ¿la línea venía SIN detalle de producto en el archivo?
-    # (ej. archivos de NC/ND sin columna de artículo). Esas no se pueden juzgar
-    # por producto y se conservan.
-    # Vacío o un texto que solo dice que falta ("SIN DESCRIPCIÓN", "S/D", "VARIOS").
-    sin_detalle_original = df["articulo"].apply(es_sin_descripcion)
-    es_no_prod = df["articulo"].apply(lambda a: es_articulo_no_producto(a, conceptos_extra))
-    n_no_prod = int(es_no_prod.sum())
-    if n_no_prod:
-        df.loc[es_no_prod, "articulo"] = ""
-        print(f"[PASO 3] {n_no_prod} líneas con etiqueta de ajuste financiero "
-              f"(AJUSTE/INTERES/RECARGO/etc): se vació el articulo para no "
-              f"mostrarlo como producto, pero la NC se conserva para el cruce.")
-
-    art_upper = df["articulo"].fillna("").astype(str).str.upper()
-    es_nc_nd = df["tipo"].astype(str).isin(["NC", "ND"])
-
-    # NC/ND internas: las que quedaron sin artículo después del vaciado
-    # (es_articulo_no_producto los detectó) son ajustes contables que
-    # NO van al CRM. Excluirlas del cruce para no generar SOLO_GESTION
-    # falsos (caso Germinare: "DIFERENCIA DE COTIZACIÓN", "CAMBIO DE
-    # TITULAR POR ERROR DE SISTEMA", etc.).
-    # Regla: NC/ND con artículo vacío + (PV=0 o tiene comprobante_asociado)
-    # son internas. NC/ND con artículo real (producto Syngenta) se incluyen.
-    def _es_nota_interna(row):
-        if not es_nc_nd[row.name]:
-            return False
-        art = str(row.get("articulo", "") or "").strip()
-        if art:
-            return False  # tiene artículo real → no es interna
-        # Sin artículo: verificar si es interna por PV o comp_asociado
-        numero = str(row.get("numero", "") or "")
-        pv_cero = numero.startswith("00000-") or numero.startswith("0-")
-        comp_asoc = str(row.get("comprobante_asociado", "") or "").strip()
-        return pv_cero or bool(comp_asoc)
-
-    try:
-        es_nota_interna = df.apply(_es_nota_interna, axis=1)
-        n_internas = int(es_nota_interna.sum())
-        if n_internas:
-            print(f"[PASO 3] {n_internas} NC/ND internas excluidas del cruce "
-                  f"(ajustes contables sin artículo Syngenta: diferencias de "
-                  f"cotización, cambios de titular, etc.)")
-    except Exception:
-        es_nota_interna = pd.Series(False, index=df.index)
-
-    # ¿El número del comprobante está en el CRM? (últimos 8 dígitos, igual que el cruce)
-    col_num = "numero" if "numero" in df.columns else "numero_comprobante"
-    if numeros_crm and col_num in df.columns:
-        num8 = df[col_num].astype(str).str.replace(r"\D", "", regex=True).str[-8:].str.zfill(8)
-        en_crm = num8.isin(numeros_crm)
-    else:
-        en_crm = pd.Series(False, index=df.index)
-
-    # NC/ND que entran al cruce aunque su artículo no sea de una marca Syngenta:
-    #   - su número está en el CRM (Syngenta la registró), o
-    #   - vino SIN detalle de producto y no es interna (no se puede saber si es
-    #     Syngenta: si falta en el CRM es un hallazgo honesto).
-    # Quedan AFUERA las de productos de otras marcas (sorgo, trigo…) y las de
-    # ajustes financieros (diferencia de cotización…) que el CRM no tiene: en
-    # GERMINARE y EL GUAYABO eran ~650 "solo en gestión" falsos.
-    es_nc_nd_legitima = es_nc_nd & ~es_nota_interna & (sin_detalle_original | en_crm)
-
-    if not marcas:
-        return df[es_nc_nd_legitima].copy()
-
-    # Match si alguna marca aparece como PALABRA en el articulo (no substring:
-    # "COLOR" no debe matchear "COLORATUM"; ver services/marcas.py)
-    from .marcas import compilar_marcas, contiene_marca
-    patron = compilar_marcas(marcas)
-    matches = art_upper.apply(lambda s: contiene_marca(s, patron))
-    return df[matches | es_nc_nd_legitima].copy()
-
-
 def _numero_crm_a_estandar(valor: str) -> str:
     """
     El CRM de Syngenta usa un formato compuesto en 'Numero de factura':
@@ -494,6 +360,38 @@ def _filtrar_crm_por_distribuidor(df: pd.DataFrame, cuit_exp: str,
     )
 
 
+def _tipo_simple(t) -> str:
+    t = str(t or "").upper().strip()
+    if "NC" in t or t.startswith("N/C") or "CREDITO" in t:
+        return "NC"
+    if "ND" in t or t.startswith("N/D") or "DEBITO" in t:
+        return "ND"
+    return "FC"
+
+
+def _dh_del_archivo(path_crm: str) -> set:
+    """Descripciones homogéneas de la hoja DH del reporte CRM (si la trae)."""
+    out = set()
+    if not str(path_crm).lower().endswith((".xlsx", ".xlsm")):
+        return out
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(path_crm, read_only=True, data_only=True)
+        for ws in wb.worksheets:
+            filas = ws.iter_rows(values_only=True)
+            hdr = [_norm_header(h) for h in (next(filas, None) or [])]
+            col = next((i for i, h in enumerate(hdr) if "homogenea" in h), None)
+            if col is None or ws.title.upper() not in ("DH",) and len(hdr) > 6:
+                continue
+            for r in filas:
+                if col < len(r) and r[col]:
+                    out.add(str(r[col]).strip())
+        wb.close()
+    except Exception as e:
+        print(f"[CRUCE CRM] No se pudo leer la hoja DH: {e}")
+    return out
+
+
 def _find_col(cols_lower: dict, keywords: list):
     for kw in keywords:
         for col_l, col_orig in cols_lower.items():
@@ -509,6 +407,10 @@ def ejecutar_paso3(
     cuit_distribuidor: str = "",
     nombre_distribuidor: str = "",
     anotaciones_manuales: list = None,
+    path_bajada_completa: str = None,
+    candidatos_dh: list = None,
+    equivalencias_guardadas: dict = None,
+    tc_bcra: dict = None,
 ) -> dict:
     """
     Cruza agroquímicos Syngenta (Análisis Producto Ventas) vs CRM.
@@ -523,8 +425,6 @@ def ejecutar_paso3(
     """
     # Cargar datos
     df_agro = leer_tabla(path_agroquimicos_syngenta, dtype=str)
-    # Conceptos (no productos) que la IA del Análisis Producto Ventas detectó en este expediente.
-    conceptos_ia = cargar_conceptos_ia(os.path.join(settings.UPLOAD_DIR, str(expediente_id)))
 
     # ── Lectura del CRM con FILTRO INLINE (streaming) ───────────────────────
     # El CRM puede tener 200k+ filas (todos los distribuidores). Leer todo
@@ -595,89 +495,85 @@ def ejecutar_paso3(
               f"{filtro_diag['filas_distribuidor']:,} de "
               f"{filtro_diag['filas_archivo_total']:,} filas")
 
-    # Preparar DataFrame de gestión (puede ser bajada_normalizada completa o
-    # bajada_syngenta ya filtrada — _preparar_gestion tolera ambos esquemas).
+    # ── Lado gestión: lo facturado Agroquímico SI / Syngenta SI (Tabla de Apertura) ──
     df_gestion = _preparar_gestion(df_agro)
-
-    # ── Anotaciones manuales del Cruce de Base de Datos ─────────────────────────────────────
-    # Solo se agregan al cruce las que vienen COMPLETAS:
-    #   - monto_gestion_usd > 0 (sin monto no aportan al match)
-    #   - producto con texto (sino no podemos cruzar con CRM por producto)
-    # Las anotaciones a medio llenar (cliente sin monto, sin clasificación) se
-    # ignoran — meterlas al cruce solo agregaría ruido.
     if anotaciones_manuales:
         completas = [
             a for a in anotaciones_manuales
             if (a.get("monto_usd") or 0) != 0 and str(a.get("articulo") or "").strip()
         ]
         if completas:
-            df_an = _preparar_gestion(pd.DataFrame(completas))
-            df_gestion = pd.concat([df_gestion, df_an], ignore_index=True)
-            print(f"[PASO 3] +{len(df_an)} anotaciones manuales completas agregadas "
-                  f"(de {len(anotaciones_manuales)} totales)")
-
+            df_gestion = pd.concat([df_gestion, _preparar_gestion(pd.DataFrame(completas))], ignore_index=True)
     df_crm = _preparar_crm(df_crm)
 
-    # ── Filtrar gestión usando el CRM como GROUND TRUTH ──────────────────────
-    # En vez de confiar en la clasificación con IA del Análisis Producto Ventas (que tiene falsos
-    # positivos y negativos), usamos las marcas que aparecen en el CRM del
-    # distribuidor para decidir qué líneas de gestión son Syngenta. Esto
-    # garantiza que las dos sumas que comparamos (gestión vs CRM) midan
-    # exactamente el mismo universo de productos.
-    marcas_crm = _extraer_marcas_syngenta(df_crm)
-    if marcas_crm:
-        n_antes = len(df_gestion)
-        numeros_crm = set(
-            df_crm["numero_crm"].astype(str).str.replace(r"\D", "", regex=True)
-            .str[-8:].str.zfill(8)
-        ) if "numero_crm" in df_crm.columns else set()
-        df_gestion = _filtrar_gestion_por_marcas_crm(df_gestion, marcas_crm, numeros_crm,
-                                                     conceptos_extra=conceptos_ia)
-        print(f"[PASO 3] Filtro gestión por marcas Syngenta del CRM "
-              f"({len(marcas_crm)} marcas): {len(df_gestion):,} de {n_antes:,} líneas")
+    # Toda la facturación (también lo no Syngenta): para saber si una factura del
+    # CRM existe aunque no tenga productos Syngenta.
+    df_full = (_preparar_gestion(leer_tabla(path_bajada_completa, dtype=str))
+               if path_bajada_completa and os.path.exists(path_bajada_completa) else df_gestion)
+    facturados = {}
+    for t, n, art, m in zip(df_full["tipo_comprobante"], df_full["numero_comprobante"],
+                            df_full["articulo"], df_full["monto_usd"]):
+        k = (_tipo_simple(t), crm_cruce._comprobante(n)[1])
+        f = facturados.setdefault(k, {"monto": 0.0, "con_detalle": False})
+        f["monto"] += float(m or 0)
+        if str(art or "").strip() and not es_sin_descripcion(art):
+            f["con_detalle"] = True
 
-    # Cruce
-    conciliacion = _cruzar_crm(df_gestion, df_crm, conceptos_extra=conceptos_ia)
+    # ── Equivalencias ERP → descripción homogénea (maestro, reglas, IA si hay duda) ──
+    col_codigo = next((c for c in df_crm.columns
+                       if "codigo" in _norm_header(c) and "producto" in _norm_header(c)), None)
+    codigo_a_dh = {}
+    if col_codigo:
+        for cod, dh in zip(df_crm[col_codigo], df_crm["producto_crm"]):
+            if str(cod or "").strip() and str(dh or "").strip():
+                codigo_a_dh[str(cod).strip()] = str(dh).strip()
+    candidatos = set(candidatos_dh or []) | set(df_crm["producto_crm"]) | _dh_del_archivo(path_crm)
+    erps = [a for a in df_gestion["articulo"].unique() if str(a).strip()]
+    equiv = eqv.resolver(erps, candidatos, {eqv.normalizar(k): v for k, v in (equivalencias_guardadas or {}).items()},
+                         codigo_a_dh)
+    origenes = {}
+    for v in equiv.values():
+        origenes[v["origen"]] = origenes.get(v["origen"], 0) + 1
+    print(f"[CRUCE CRM] Equivalencias: {origenes}")
 
-    # Generar justificaciones con IA SOLO para las verdaderas DIFERENCIAS
-    # (matchearon en ambos lados pero los montos no cuadran). Las SOLO_GESTION
-    # y SOLO_CRM ya tienen una justificación template ("Venta sin reporte en
-    # CRM" / "Reportado en CRM sin factura") — la IA no aporta nada ahí y son
-    # la MAYORÍA de las filas (lo que disparaba los $13 de tokens).
-    #
-    # Además se ordenan por monto descendente y se capean a 200 — más que eso
-    # no aporta valor y empieza a costar caro / tardar minutos. Las que sobran
-    # quedan como pendientes para análisis manual.
-    MAX_IA = 200
-    diferencias_reales = [
-        r for r in conciliacion
-        if r.get("estado") == "DIFERENCIA"
-        and abs(r.get("diferencia_monto") or 0) > 0.01
-    ]
-    diferencias_reales.sort(key=lambda r: abs(r.get("diferencia_monto") or 0), reverse=True)
-    overflow = []
-    if len(diferencias_reales) > MAX_IA:
-        overflow = diferencias_reales[MAX_IA:]
-        diferencias_reales = diferencias_reales[:MAX_IA]
-        for r in overflow:
-            r["justificacion"] = (
-                f"{JUST_PENDIENTE}: más de {MAX_IA} diferencias para analizar con IA, "
-                f"revisar manualmente"
-            )
+    gestion = []
+    for _, r in df_gestion.iterrows():
+        erp = str(r["articulo"] or "").strip()
+        e = equiv.get(erp) or {"dh": None, "origen": "sin equivalencia"}
+        pv, num8 = crm_cruce._comprobante(r["numero_comprobante"])
+        if not num8:
+            continue
+        monto_bcra = None
+        if str(r.get("moneda") or "").upper() == "ARS":
+            tc = crm_cruce.tc_en_fecha(tc_bcra, r.get("fecha"))
+            orig = pd.to_numeric(r.get("monto_original"), errors="coerce")
+            if tc and pd.notna(orig):
+                monto_bcra = float(orig) / tc
+        gestion.append({
+            "tipo": _tipo_simple(r["tipo_comprobante"]), "pv": pv, "num8": num8,
+            "numero": str(r["numero_comprobante"]), "cuit": _solo_digitos(r.get("cuit_cliente")),
+            "producto": (e["dh"] or erp).upper().strip(), "erp": erp, "origen_eq": e["origen"],
+            "sin_equivalencia": not e["dh"],
+            "cantidad": float(r["cantidad"] or 0), "monto": float(r["monto_usd"] or 0),
+            "monto_bcra": monto_bcra, "fecha": r.get("fecha"), "cliente": str(r.get("cliente") or ""),
+        })
+    crm = []
+    for _, r in df_crm.iterrows():
+        pv, num8 = crm_cruce._comprobante(r["numero_crm"])
+        if not num8:
+            continue
+        crm.append({
+            "tipo": _tipo_simple(r["tipo_crm"]), "pv": pv, "num8": num8, "numero": str(r["numero_crm"]),
+            "cuit": r["cuit_cliente_crm"], "producto": str(r["producto_crm"] or "").upper().strip(),
+            "cantidad": float(r["cantidad_crm"] or 0), "monto": float(r["monto_crm"] or 0),
+            "fecha": r.get("fecha_crm"), "cliente": str(r.get("cliente_crm") or ""),
+        })
 
-    if diferencias_reales:
-        try:
-            justificaciones = generar_justificaciones(diferencias_reales)
-        except Exception as e:
-            print(f"[PASO 3] generar_justificaciones falló: {e}")
-            justificaciones = []
-        for r, j in zip(diferencias_reales, justificaciones):
-            if j:
-                r["justificacion"] = j
-
-    print(f"[PASO 3] IA: {len(diferencias_reales)} diferencias procesadas"
-          f"{' (+' + str(len(overflow)) + ' overflow)' if overflow else ''}, "
-          f"SOLO_* con template (sin IA)")
+    conciliacion = crm_cruce.cruzar(gestion, crm, facturados)
+    por_justificacion = {}
+    for r in conciliacion:
+        for j in filter(None, (r.get("justificacion") or "").split(" + ")):
+            por_justificacion[j] = por_justificacion.get(j, 0) + 1
 
     resumen = {
         "total_lineas": len(conciliacion),
@@ -694,6 +590,9 @@ def ejecutar_paso3(
         "monto_gestion_total_usd": round(sum(r.get("monto_gestion_usd") or 0 for r in conciliacion), 2),
         "monto_crm_total_usd": round(sum(r.get("monto_crm_usd") or 0 for r in conciliacion), 2),
         "diferencia_total_usd": round(sum(r.get("diferencia_monto") or 0 for r in conciliacion), 2),
+        "por_justificacion": por_justificacion,
+        "equivalencias": origenes,
+        "sin_equivalencia": sorted(k for k, v in equiv.items() if not v["dh"]),
     }
 
     # Sumar el diagnóstico del filtro de distribuidor a los warnings del parser
@@ -805,258 +704,3 @@ def _preparar_crm(df: pd.DataFrame) -> pd.DataFrame:
         print(f"[CRM] Excluidos {descartados} comprobantes que no son facturas "
               f"(remitos / movimientos internos)")
     return df
-
-
-def _cruzar_crm(df_gestion: pd.DataFrame, df_crm: pd.DataFrame,
-                conceptos_extra: set = None) -> List[Dict]:
-    """
-    Cruce gestión vs CRM AGREGADO POR COMPROBANTE.
-
-    Por qué agregado y no por línea:
-      - Los archivos de NC/ND en gestión no traen artículo ni CUIT del cliente
-        (son a nivel comprobante), por eso un match línea-a-línea
-        articulo+numero+cuit nunca encontraba nada para las NC.
-      - Las FACTURAS del ERP a veces no traen Punto de Venta (PV=00000),
-        mientras que el CRM sí tiene el PV real → los números no coincidirían
-        exactamente aunque sean el mismo comprobante.
-      - Los nombres de producto difieren entre el ERP del distribuidor y la
-        "Descripción Homogénea" de Syngenta — matching exacto falla.
-
-    Solución: agrupar ambos lados por NÚMERO FISCAL (los últimos 8 dígitos del
-    número, ignorando PV y prefijos). Sumar cantidad y monto por comprobante y
-    comparar. Esto es lo que un auditor mira: "¿cuánto facturó el distribuidor
-    por este comprobante vs cuánto reportó al CRM?".
-
-    Cada fila de salida = un comprobante. Productos quedan como texto
-    informativo (lista comma-separated de lo que aparece en cada lado).
-    """
-    def _num_fiscal(s):
-        """Últimos 8 dígitos del número de comprobante (la parte fiscal)."""
-        d = "".join(c for c in str(s or "") if c.isdigit())
-        return d[-8:].zfill(8) if d else ""
-
-    def _tipo_norm(t):
-        """Normaliza el tipo a FC/NC/ND para que matche entre gestión y CRM.
-        Importante usar el tipo en la clave de match para no confundir FC nro
-        X con NC nro X (mismo número fiscal, comprobantes distintos).
-        Los RM (remitos) deben venir ya filtrados de _preparar_crm porque no
-        son facturas — si aparece alguno acá se trata como su propio tipo
-        para que NO matchee con FCs del distribuidor."""
-        t = str(t or "").upper().strip()
-        if "NC" in t or t.startswith("N/C"):
-            return "NC"
-        if "ND" in t or t.startswith("N/D"):
-            return "ND"
-        if t == "RM" or "REMITO" in t:
-            return "RM"
-        return "FC"   # FC, FB y resto quedan como FC
-
-    def _primer_no_vacio(serie):
-        for v in serie:
-            sv = str(v or "").strip()
-            if sv:
-                return sv
-        return ""
-
-    def _productos_concat(serie, max_len=300):
-        # Filtrar valores vacíos, NaN literal "nan"/"NAN" y "NONE" — son ruido
-        # que aparecía como producto en filas NC/ND sin detalle.
-        BASURA = {"", "NAN", "NONE", "NULL"}
-        unicos = sorted({
-            str(v).strip() for v in serie
-            if str(v or "").strip() and str(v).strip().upper() not in BASURA
-        })
-        s = ", ".join(unicos)
-        return s if len(s) <= max_len else s[:max_len - 1] + "…"
-
-    # ── Preparar gestión ────────────────────────────────────────────────────
-    g = df_gestion.copy()
-    g["__num__"] = g["numero_comprobante"].apply(_num_fiscal)
-    if "tipo_comprobante" not in g.columns:
-        g["tipo_comprobante"] = ""
-    g["__tipo__"] = g["tipo_comprobante"].apply(_tipo_norm)
-    g["__key__"] = g["__tipo__"] + "|" + g["__num__"]
-    g = g[g["__num__"] != ""]
-    if "articulo" not in g.columns:
-        g["articulo"] = ""
-
-    g_agg = g.groupby("__key__", dropna=False).agg(
-        numero=("numero_comprobante", _primer_no_vacio),
-        fecha=("fecha", "first"),
-        cuit=("cuit_cliente", _primer_no_vacio),
-        tipo=("__tipo__", "first"),
-        productos=("articulo", _productos_concat),
-        cantidad=("cantidad", "sum"),
-        monto=("monto_usd", "sum"),
-    ).reset_index()
-
-    # ── Preparar CRM ────────────────────────────────────────────────────────
-    c = df_crm.copy()
-    c["__num__"] = c["numero_crm"].apply(_num_fiscal)
-    if "tipo_crm" not in c.columns:
-        c["tipo_crm"] = ""
-    c["__tipo__"] = c["tipo_crm"].apply(_tipo_norm)
-    c["__key__"] = c["__tipo__"] + "|" + c["__num__"]
-    c = c[c["__num__"] != ""]
-    if "cliente_crm" not in c.columns:
-        c["cliente_crm"] = ""
-
-    c_agg = c.groupby("__key__", dropna=False).agg(
-        numero=("numero_crm", _primer_no_vacio),
-        fecha=("fecha_crm", "first"),
-        cuit=("cuit_cliente_crm", _primer_no_vacio),
-        cliente=("cliente_crm", _primer_no_vacio),
-        tipo=("__tipo__", "first"),
-        productos=("producto_crm", _productos_concat),
-        cantidad=("cantidad_crm", "sum"),
-        monto=("monto_crm", "sum"),
-    ).reset_index()
-
-    g_map = {r["__key__"]: r for _, r in g_agg.iterrows()}
-    c_map = {r["__key__"]: r for _, r in c_agg.iterrows()}
-
-    def _fmt_fecha(v):
-        s = str(v or "")[:10]
-        return s if s and s != "NaT" else ""
-
-    conciliacion = []
-    for num in set(g_map) | set(c_map):
-        gr = g_map.get(num)
-        cr = c_map.get(num)
-
-        if gr is not None and cr is not None:
-            cant_g = float(gr["cantidad"] or 0)
-            cant_c = float(cr["cantidad"] or 0)
-            monto_g = float(gr["monto"] or 0)
-            monto_c = float(cr["monto"] or 0)
-            diff_monto = round(monto_g - monto_c, 2)
-
-            # Detalle de producto en gestión: si NO tiene (típico de NC/ND
-            # cuyo archivo no trae columna de producto), no se puede comparar
-            # el monto Syngenta-específico contra el CRM — el monto del lado
-            # gestión es el TOTAL del comprobante (todos los productos del
-            # cliente), no solo la porción Syngenta. Hacer comparación parcial:
-            # OK por presencia.
-            gestion_tiene_detalle = bool(str(gr["productos"] or "").strip())
-
-            # CUIT distinto entre gestión y CRM es un finding genuino aun
-            # cuando los montos coincidan (lo detecta el auditor).
-            cuit_g_d = _solo_digitos(gr["cuit"])
-            cuit_c_d = _solo_digitos(cr["cuit"])
-            cuit_difiere = bool(cuit_g_d and cuit_c_d and cuit_g_d != cuit_c_d)
-
-            # Tolerancia 5% relativo o $5 absoluto — calibrada contra los
-            # umbrales que usan auditores humanos. Diferencias chicas son ruido
-            # del TC distinto entre Syngenta y el TC del usuario.
-            ABS_TOL = 5.0
-            REL_TOL = 0.05
-            max_monto = max(abs(monto_g), abs(monto_c))
-            rel = abs(diff_monto) / max_monto if max_monto > 0 else 0
-
-            justif = ""
-            if cuit_difiere:
-                estado = "DIFERENCIA"
-                justif = f"CUIT difiere — gestión: {cuit_g_d} vs CRM: {cuit_c_d}"
-            elif not gestion_tiene_detalle and abs(monto_g) > abs(monto_c) * 1.10:
-                # NC/ND sin detalle de producto Y monto gestión >> monto CRM:
-                # típico de NC que cubre varios productos del cliente, donde el
-                # CRM solo refleja la porción Syngenta. No se puede comparar
-                # montos justamente → OK por presencia.
-                estado = "OK"
-                justif = ("Reportada en CRM (NC sin detalle de producto en "
-                          "gestión — el monto del lado gestión incluye otros "
-                          "productos no Syngenta del mismo cliente)")
-            else:
-                # Comparación normal (vale para FC con detalle y para NC
-                # Syngenta-only donde gestion ≈ CRM).
-                estado = "OK" if abs(diff_monto) <= ABS_TOL or rel <= REL_TOL else "DIFERENCIA"
-                if estado == "DIFERENCIA":
-                    justif = JUST_PENDIENTE
-
-            tipo = str(gr["tipo"] or cr["tipo"] or "")
-            if not tipo:
-                tipo = "NC" if (monto_c < 0 or monto_g < 0) else "FC"
-            conciliacion.append({
-                "numero_comprobante": str(gr["numero"] or cr["numero"]),
-                "fecha": _fmt_fecha(gr["fecha"] or cr["fecha"]),
-                "tipo_comprobante": tipo,
-                "cuit_cliente": gr["cuit"] or cr["cuit"],
-                "cliente": cr["cliente"],
-                "producto": gr["productos"] or cr["productos"],
-                "cantidad_gestion": round(cant_g, 4),
-                "cantidad_crm": round(cant_c, 4),
-                "diferencia_cantidad": round(cant_g - cant_c, 4),
-                "monto_gestion_usd": round(monto_g, 2),
-                "monto_crm_usd": round(monto_c, 2),
-                "diferencia_monto": diff_monto,
-                "justificacion": justif,
-                "estado": estado,
-            })
-        elif gr is not None:
-            monto_g = float(gr["monto"] or 0)
-            tipo = str(gr["tipo"]) or ("NC" if monto_g < 0 else "FC")
-            # Excluir filas SOLO_GESTION cuyo producto es un ajuste financiero
-            # o contable interno (DIFERENCIA DE COTIZACIÓN, CAMBIO DE TITULAR,
-            # HONORARIOS, etc.). Estos nunca van al CRM — si los incluimos como
-            # SOLO_GESTION generamos falsos positivos que confunden al auditor.
-            # Detectamos por el nombre del producto (mismo criterio que Análisis Producto Ventas).
-            prod_str = str(gr["productos"] or "").strip()
-            if prod_str and es_articulo_no_producto(prod_str, conceptos_extra):
-                continue  # ignorar — es ajuste interno, no venta Syngenta
-            conciliacion.append({
-                "numero_comprobante": str(gr["numero"]),
-                "fecha": _fmt_fecha(gr["fecha"]),
-                "tipo_comprobante": tipo,
-                "cuit_cliente": gr["cuit"],
-                "cliente": "",
-                "producto": gr["productos"],
-                "cantidad_gestion": round(float(gr["cantidad"] or 0), 4),
-                "cantidad_crm": 0,
-                "diferencia_cantidad": round(float(gr["cantidad"] or 0), 4),
-                "monto_gestion_usd": round(monto_g, 2),
-                "monto_crm_usd": 0,
-                "diferencia_monto": round(monto_g, 2),
-                "justificacion": JUST_SOLO_GESTION,
-                "estado": "SOLO_GESTION",
-            })
-        else:
-            monto_c = float(cr["monto"] or 0)
-            tipo = str(cr["tipo"]) or ("NC" if monto_c < 0 else "FC")
-            conciliacion.append({
-                "numero_comprobante": str(cr["numero"]),
-                "fecha": _fmt_fecha(cr["fecha"]),
-                "tipo_comprobante": tipo,
-                "cuit_cliente": cr["cuit"],
-                "cliente": cr["cliente"],
-                "producto": cr["productos"],
-                "cantidad_gestion": 0,
-                "cantidad_crm": round(float(cr["cantidad"] or 0), 4),
-                "diferencia_cantidad": -round(float(cr["cantidad"] or 0), 4),
-                "monto_gestion_usd": 0,
-                "monto_crm_usd": round(monto_c, 2),
-                "diferencia_monto": -round(monto_c, 2),
-                "justificacion": JUST_SOLO_CRM,
-                "estado": "SOLO_CRM",
-            })
-
-    # Limpiar ruido: NC/ND del distribuidor que (a) no tienen detalle de
-    # producto y (b) no matchearon con nada en CRM. Sin detalle no podemos
-    # confirmar si eran Syngenta, y como tampoco aparecen en el CRM Syngenta,
-    # casi seguro son NC/ND para productos NO Syngenta. Mostrarlas solo
-    # generaría ruido en la conciliación (cientos de filas sin valor para el
-    # auditor humano, que las descarta manualmente).
-    #
-    # Se conservan las NC/ND SOLO_GESTION que SÍ tienen producto identificado
-    # — esas son los hallazgos reales (NC para producto Syngenta que el
-    # distribuidor no le reportó a Syngenta).
-    conciliacion = [
-        r for r in conciliacion
-        if not (
-            r["estado"] == "SOLO_GESTION"
-            and str(r.get("tipo_comprobante", "")).upper() in ("NC", "ND")
-            and not str(r.get("producto") or "").strip()
-        )
-    ]
-
-    conciliacion.sort(key=lambda x: x.get("fecha", ""))
-    return conciliacion

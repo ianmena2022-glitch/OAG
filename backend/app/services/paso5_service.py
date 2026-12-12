@@ -212,10 +212,10 @@ def _hoja_conciliacion_crm(wb: Workbook, conciliacion: List[Dict]):
     _titulo_hoja(ws, "ANEXO II — CRUCE CRM", "Comparación gestión vs CRM Syngenta")
 
     headers = [
-        "Producto", "Fecha", "Tipo", "Comprobante", "CUIT Cliente",
-        "Cant. Gestión", "Cant. CRM", "Δ Cant.",
-        "Monto Gestión USD", "Monto CRM USD", "Δ Monto USD",
-        "Justificación",
+        "Artículo", "Fecha", "Tipo", "Comprobante", "CUIT Cliente",
+        "Cant. Facturada", "Cant. CRM", "Δ Cant.",
+        "Monto Facturado USD", "Monto CRM USD", "Δ Monto USD",
+        "Justificación", "Aclaraciones adicionales",
     ]
     _estilo_header(ws, 4, headers)
 
@@ -238,7 +238,7 @@ def _hoja_conciliacion_crm(wb: Workbook, conciliacion: List[Dict]):
             row.get("producto", ""),
             row.get("fecha", ""),
             row.get("tipo_comprobante", ""),
-            row.get("numero_comprobante", ""),
+            row.get("concatenado") or row.get("numero_comprobante", ""),
             row.get("cuit_cliente", ""),
             row.get("cantidad_gestion"),
             row.get("cantidad_crm"),
@@ -247,6 +247,7 @@ def _hoja_conciliacion_crm(wb: Workbook, conciliacion: List[Dict]):
             row.get("monto_crm_usd"),
             row.get("diferencia_monto"),
             row.get("justificacion", ""),
+            row.get("aclaraciones", ""),
         ]
 
         for col_idx, val in enumerate(valores, start=1):
@@ -255,7 +256,7 @@ def _hoja_conciliacion_crm(wb: Workbook, conciliacion: List[Dict]):
             c.font = Font(name="Calibri", size=9)
             if isinstance(val, float):
                 c.number_format = '#,##0.00'
-            if col_idx == 12:
+            if col_idx >= 12:
                 c.alignment = Alignment(wrap_text=True)
 
     ws.column_dimensions["A"].width = 35
@@ -266,3 +267,4 @@ def _hoja_conciliacion_crm(wb: Workbook, conciliacion: List[Dict]):
     for col in ["F", "G", "H", "I", "J", "K"]:
         ws.column_dimensions[col].width = 14
     ws.column_dimensions["L"].width = 45
+    ws.column_dimensions["M"].width = 45

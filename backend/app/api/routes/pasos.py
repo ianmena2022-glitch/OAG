@@ -17,7 +17,7 @@ from ...core.deps import get_current_user
 from ...models.user import User
 from ...models.expediente import (
     Expediente, Archivo, ResultadoPaso, MaestroSyngenta,
-    AnotacionConciliacion, TipoArchivo, EstadoExpediente
+    AnotacionConciliacion, TipoArchivo, EstadoExpediente, TipoCambioMaestro
 )
 from ...services import paso1_service, paso2_service, paso3_service
 from ...services import paso5_service
@@ -345,7 +345,6 @@ def ejecutar_paso1(
     path_emitidos = _get_archivo_path(exp_id, TipoArchivo.COMPROBANTES_EMITIDOS, db)
 
     # Tipos de cambio: maestro global (Administración). Si no hay, error 400.
-    from ...models.expediente import TipoCambioMaestro
     tc_count = db.query(TipoCambioMaestro).filter(TipoCambioMaestro.is_active == True).count()
     if tc_count == 0:
         raise HTTPException(
@@ -961,16 +960,11 @@ def ejecutar_paso3(
         ).first()
         return r.archivo_path if r and r.archivo_path else None
 
-    path_paso2 = (
-        _archivo_paso(1, "bajada_normalizada")
-        or _archivo_paso(2, "syngenta")
-        or _archivo_paso(2, "agroquimicos")
-    )
-    if not path_paso2:
-        raise HTTPException(
-            400,
-            "No se encontró la bajada de gestión normalizada. Re-ejecutá Cruce de Base de Datos.",
-        )
+    # Lado gestión: lo facturado Agroquímico SI / Syngenta SI de la Tabla de Apertura
+    path_paso2 = _archivo_paso(PASO_APERTURA, "syngenta")
+    if not path_paso2 or not os.path.exists(path_paso2):
+        raise HTTPException(400, "No se encontró la facturación Syngenta de la Tabla de Apertura. Volvé a ejecutarla.")
+    path_bajada = _archivo_paso(1, "bajada_normalizada")
 
     # CRM
     path_crm = _get_archivo_path(exp_id, TipoArchivo.CRM, db)
@@ -1018,6 +1012,10 @@ def ejecutar_paso3(
             cuit_distribuidor=exp.cuit_distribuidor,
             nombre_distribuidor=exp.nombre_distribuidor,
             anotaciones_manuales=anotaciones_manuales,
+            path_bajada_completa=path_bajada,
+            candidatos_dh=[m.nombre_estandar for m in db.query(MaestroSyngenta).filter(MaestroSyngenta.is_active == True)],
+            tc_bcra={t.fecha: float(t.cotizacion_usd) for t in db.query(TipoCambioMaestro)
+                     .filter(TipoCambioMaestro.is_active == True) if t.fecha and t.cotizacion_usd},
         )
         _save_resultado(db, exp_id, PASO_CRM, "conciliacion", datos=resultado["conciliacion"])
         _save_resultado(db, exp_id, PASO_CRM, "resumen", datos=resultado["resumen"])

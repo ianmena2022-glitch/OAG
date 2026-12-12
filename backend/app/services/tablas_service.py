@@ -36,7 +36,7 @@ TABLAS = {
     "p2_tabla_apertura": {"paso": 2, "subtipo": "tabla_apertura", "clave": ["articulo"],
                           "titulo": "Tabla de Apertura - Tabla de apertura", "afecta": [5]},
     "p4_conciliacion": {"paso": 4, "subtipo": "conciliacion",
-                        "clave": ["tipo_comprobante", "numero_comprobante", "producto"],
+                        "clave": ["concatenado", "producto", "cuit_cliente", "cuit_crm"],
                         "titulo": "Cruce CRM - Conciliacion CRM", "afecta": [5]},
 }
 
@@ -92,9 +92,8 @@ def _estado_por_montos(fila: dict, col_g: str, col_o: str, solo_otro: str, solo_
 
 
 def _ok_p3(g: float, c: float) -> bool:
-    diff = abs(g - c)
-    mx = max(abs(g), abs(c))
-    return diff <= 5.0 or (mx > 0 and diff / mx <= 0.05)   # = tolerancia del Cruce CRM
+    from .crm_cruce import _monto_ok
+    return _monto_ok(g, c)   # = tolerancia del Cruce CRM
 
 
 def _recalcular_fila(tabla: str, fila: dict, columna: Optional[str] = None) -> None:
