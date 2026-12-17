@@ -1,20 +1,25 @@
 """Botones del flujo del expediente que mueven el estado del CRM (y mandan su mail).
 
-Estados: 1 contactado · 2 bajada programada · 3 bajada pendiente · 4 en proceso ·
-5 en supervisión · 6 pendiente reunión de cierre · 7 pendiente de validación ·
-8 reportado. La primera revisión aprobada (Cruce de Base de Datos y Análisis Producto Ventas) se guarda en
-Expediente.revision1_aprobada: habilita el Cruce CRM y el Informe Ejecutivo.
+Circuito (planilla "STATUS PROCESO" de O&G): primero el IPSS (Cruce de Base de
+Datos + Tabla de Apertura), que se supervisa y se publica a Syngenta; después se
+rehacen los pasos hasta el informe final (IF), que se supervisa, se cierra con
+el DS y se publica; por último el muestreo.
 
-| acción              | quién    | estado                                   | mail                      |
-|---------------------|----------|------------------------------------------|---------------------------|
-| enviar_revision     | auditor  | en proceso → en supervisión              | —                         |
-| devolver            | revisor  | en supervisión → en proceso              | —                         |
-| aprobar (1ª, P1-2)  | revisor  | en supervisión → en proceso (+ habilita) | tabla de apertura a SYN   |
-| aprobar (final)     | revisor  | en supervisión → pendiente cierre        | —                         |
-| pedir_cierre        | revisor  | pendiente cierre (se queda)              | pedido de reunión al DS   |
-| enviar_informe_ds   | revisor  | pendiente cierre → pendiente validación  | informe y certificación   |
-| (publicar informe final en el dashboard de Syngenta) → reportado — ver api/routes/portal.py |
+| acción              | quién (en el DS) | estado                                          | mail                    |
+|---------------------|------------------|-------------------------------------------------|-------------------------|
+| enviar_revision     | back office      | IPSS/IF en proceso → IPSS/IF en supervisión     | —                       |
+| devolver            | supervisor       | en supervisión → en proceso (del mismo informe) | —                       |
+| aprobar (IPSS)      | supervisor       | IPSS en supervisión → IPSS reportado (lo publica)| aviso a Syngenta        |
+| aprobar (IF)        | supervisor       | IF en supervisión → pendiente reunión de cierre | —                       |
+| pedir_cierre        | front office     | → reunión de cierre programada                  | pedido de reunión al DS |
+| enviar_informe_ds   | front office     | → pendiente de validación                       | informe y certificación |
+| (publicar informe final en el dashboard de Syngenta: front office) → IF reportado — ver api/routes/portal.py |
+| iniciar_muestreo    | front office     | IF reportado → muestreo iniciado                | mail std de muestreo    |
+| finalizar_muestreo  | front o back     | muestreo iniciado → muestreo finalizado         | —                       |
+| validar_muestreo    | front o back     | muestreo finalizado → proceso finalizado        | —                       |
 
+El admin asigna el front office, el back office y el supervisor de cada
+distribuidor, y puede hacer todas las acciones.
 El texto de cada mail sale de su plantilla (Mails → Plantillas, "botón: …");
 si no hay, se usa un texto base. Antes de enviar, el usuario ve el mail y puede
 editarlo: confirmar es la aprobación.
@@ -34,9 +39,11 @@ from .crm_service import cambiar_etapa
 ETAPA_NOMBRE = dict(ETAPAS)
 
 TEXTO_BASE = {
-    "MAIL_APERTURA_SYN": ("Tabla de apertura - {{ds}} {{anio}}",
-                       "Hola,\n\nles enviamos la tabla de apertura de {{ds}} (CUIT {{cuit}}) correspondiente a {{anio}}.\n\nSaludos,\n{{auditor}}",
-                       "fijo"),
+    "MAIL_MUESTREO": ("Muestreo - Auditoría {{anio}} {{ds}}",
+                      "Hola {{contacto}},\n\npara terminar la auditoría {{anio}} de {{ds}} necesitamos la documentación "
+                      "respaldatoria de los comprobantes del muestreo que les adjuntamos (factura, remito y comprobante "
+                      "de cobro de cada uno).\n\nSaludos,\n{{auditor}}",
+                      "ds"),
     "MAIL_CIERRE": ("Reunión de cierre - Auditoría {{anio}} {{ds}}",
                           "Hola {{contacto}},\n\nterminamos la auditoría {{anio}} de {{ds}} y queremos coordinar la reunión de cierre. "
                           "¿Qué día y horario les queda bien?\n\nSaludos,\n{{auditor}}",
@@ -53,7 +60,10 @@ TEXTO_BASE = {
                       "fijo"),
 }
 
-ES_REVISOR = ("REVISOR", "ADMIN")
+
+
+_DESPUES_SUPERVISION_IF = ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO", "PENDIENTE_VALIDACION", "IF_REPORTADO",
+                           "MUESTREO_INICIADO", "MUESTREO_FINALIZADO", "PROCESO_FINALIZADO")
 
 
 class FlujoError(ValueError):
@@ -61,8 +71,7 @@ class FlujoError(ValueError):
 
 
 def _es_de_permiso(e: Exception) -> bool:
-    t = str(e)
-    return t.startswith("Solo un revisor") or t.startswith("Esto lo hace") or t.startswith("No podés revisar")
+    return str(e).startswith("Esto lo hace")
 
 
 def _idx(etapa: Optional[str]) -> int:
@@ -71,26 +80,36 @@ def _idx(etapa: Optional[str]) -> int:
 
 def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
     """(estado destino, mail que se manda o None)."""
+    from .crm_service import ipss_publicado
     e = exp.etapa
     pasos = set(exp.pasos_completados or [])
-    primera = not exp.revision1_aprobada
+    final = ipss_publicado(exp)          # False: se trabaja el IPSS · True: el informe final
     if accion == "enviar_revision":
-        if e not in ("EN_PROCESO", "INFO_FALTANTE"):
-            raise FlujoError("Se manda a revisión desde \"En proceso\"")
-        if primera and not {1, 2, 3} <= pasos:
-            raise FlujoError("Para mandar la primera etapa a revisión tienen que estar completos el Cruce de Base de Datos, "
-                             "la Tabla de Apertura y el Análisis Producto Ventas")
-        if not primera and 4 not in pasos:
-            raise FlujoError("Para mandar a revisión antes del informe final tiene que estar completo el Cruce CRM")
-        return "EN_SUPERVISION", None
+        if not final:
+            if e not in ("IPSS_EN_PROCESO", "IPSS_INFO_FALTANTE"):
+                raise FlujoError("El IPSS se manda a supervisión desde \"IPSS - En proceso\"")
+            if not {1, 2} <= pasos:
+                raise FlujoError("Para mandar el IPSS a supervisión tienen que estar completos el Cruce de Base de Datos "
+                                 "y la Tabla de Apertura")
+            return "IPSS_EN_SUPERVISION", None
+        if e not in ("IF_EN_PROCESO", "IF_INFO_FALTANTE"):
+            raise FlujoError("El informe final se manda a supervisión desde \"IF - En proceso\"")
+        if not {1, 2, 3, 4} <= pasos:
+            raise FlujoError("Para mandar el informe final a supervisión tienen que estar completos el Cruce de Base de "
+                             "Datos, la Tabla de Apertura, el Análisis Producto Ventas y el Cruce CRM")
+        return "IF_EN_SUPERVISION", None
     if accion == "devolver":
-        if e != "EN_SUPERVISION":
-            raise FlujoError("El distribuidor no está en supervisión")
-        return "EN_PROCESO", None
+        if e == "IPSS_EN_SUPERVISION":
+            return "IPSS_EN_PROCESO", None
+        if e == "IF_EN_SUPERVISION":
+            return "IF_EN_PROCESO", None
+        raise FlujoError("El distribuidor no está en supervisión")
     if accion == "aprobar":
-        if e != "EN_SUPERVISION":
-            raise FlujoError("El distribuidor no está en supervisión")
-        return ("EN_PROCESO", "MAIL_APERTURA_SYN") if primera else ("PENDIENTE_CIERRE", None)
+        if e == "IPSS_EN_SUPERVISION":
+            return "IPSS_REPORTADO", None      # el supervisor aprueba y publica el IPSS
+        if e == "IF_EN_SUPERVISION":
+            return "PENDIENTE_CIERRE", None
+        raise FlujoError("El distribuidor no está en supervisión")
     if accion == "pedir_cierre":
         if e not in ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO"):
             raise FlujoError("El mail de reunión de cierre se manda con el distribuidor en \"Pendiente reunión de cierre\"")
@@ -99,52 +118,70 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
         if 5 not in pasos:
             raise FlujoError("Primero hay que generar el informe (Informe Ejecutivo)")
         if e not in ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO"):
-            raise FlujoError("El informe se manda al DS después de la revisión final (estado \"Pendiente reunión de cierre\")")
+            raise FlujoError("El informe se manda al DS después de la supervisión del informe final (estado \"Pendiente reunión de cierre\")")
         return "PENDIENTE_VALIDACION", "MAIL_INFORME_DS"
+    if accion == "iniciar_muestreo":
+        if e != "IF_REPORTADO":
+            raise FlujoError("El muestreo se inicia con el informe final reportado")
+        return "MUESTREO_INICIADO", "MAIL_MUESTREO"
+    if accion == "finalizar_muestreo":
+        if e != "MUESTREO_INICIADO":
+            raise FlujoError("El muestreo no está iniciado")
+        return "MUESTREO_FINALIZADO", None
+    if accion == "validar_muestreo":
+        if e != "MUESTREO_FINALIZADO":
+            raise FlujoError("Primero se marca el muestreo como finalizado (se recibieron los documentos)")
+        return "PROCESO_FINALIZADO", None
     raise FlujoError("Acción desconocida")
 
 
-DEL_REVISOR = ("devolver", "aprobar", "pedir_cierre", "enviar_informe_ds")
+# Quién hace cada acción, según su función en el distribuidor (el admin, todas)
+QUIEN = {
+    "enviar_revision": ("back",),
+    "devolver": ("supervisor",), "aprobar": ("supervisor",),
+    "pedir_cierre": ("front",), "enviar_informe_ds": ("front",), "iniciar_muestreo": ("front",),
+    "finalizar_muestreo": ("front", "back"), "validar_muestreo": ("front", "back"),
+}
+NOMBRE_FUNCION = {"front": "el front office", "back": "el back office", "supervisor": "el supervisor"}
+ACCIONES = ("enviar_revision", "devolver", "aprobar", "pedir_cierre", "enviar_informe_ds",
+            "iniciar_muestreo", "finalizar_muestreo", "validar_muestreo")
 
 
 def _permiso(accion: str, u: User, db: Session = None, exp: Expediente = None) -> None:
-    """enviar_revision → el auditor del expediente (o el admin).
-    El resto → revisor o admin; el revisor no actúa sobre expedientes propios."""
-    from ..core.permisos import rol, es_miembro
-    r = rol(u)
-    if accion == "enviar_revision":
-        if r not in ("AUDITOR", "ADMIN"):
-            raise FlujoError("Esto lo hace el auditor del distribuidor")
+    from ..core.permisos import tiene_funcion
+    funcs = QUIEN.get(accion, ())
+    if exp is None or tiene_funcion(u, exp, *funcs):
         return
-    if accion in DEL_REVISOR:
-        if r not in ES_REVISOR:
-            raise FlujoError("Solo un revisor puede hacer esto")
-        if r == "REVISOR" and db is not None and exp is not None and es_miembro(db, u, exp):
-            raise FlujoError("No podés revisar un distribuidor donde sos auditor o colaborador")
-        if r == "REVISOR" and exp is not None and exp.supervisor_id and exp.supervisor_id != u.id:
-            sup = db.get(User, exp.supervisor_id) if db is not None else None
-            raise FlujoError(f"Lo revisa el supervisor asignado{' (' + sup.nombre + ')' if sup else ''}")
+    if "supervisor" in funcs and not exp.supervisor_ids:
+        raise FlujoError("Esto lo hace el supervisor del distribuidor: el admin tiene que asignarlo")
+    raise FlujoError("Esto lo hace " + " o ".join(NOMBRE_FUNCION[f] for f in funcs) + " del distribuidor")
 
 
 def acciones_disponibles(exp: Expediente, u: User, db: Session = None) -> list[dict]:
     out = []
-    for accion in ("enviar_revision", "devolver", "aprobar", "pedir_cierre", "enviar_informe_ds"):
+    from .crm_service import ipss_publicado
+    for accion in ACCIONES:
         try:
             _permiso(accion, u, db, exp)
             destino, etapa_mail = _destino(accion, exp)
             out.append({"accion": accion, "destino": destino, "destino_nombre": ETAPA_NOMBRE[destino],
-                        "manda_mail": bool(etapa_mail), "primera_revision": not exp.revision1_aprobada})
+                        "manda_mail": bool(etapa_mail), "primera_revision": not ipss_publicado(exp)})
         except FlujoError as e:
             # Se informa por qué no se puede todavía (solo las del rol del usuario)
-            if not _es_de_permiso(e) and accion in ("enviar_revision", "enviar_informe_ds", "pedir_cierre"):
+            avisa = (accion == "enviar_revision" and exp.etapa not in ("IPSS_REPORTADO",) + _DESPUES_SUPERVISION_IF) or \
+                (accion in ("enviar_informe_ds", "pedir_cierre") and exp.etapa in ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO"))
+            if not _es_de_permiso(e) and avisa:
                 out.append({"accion": accion, "bloqueada": str(e)})
     return out
 
 
 def _adjuntos(db: Session, exp: Expediente, etapa_mail: str) -> list[tuple[str, bytes]]:
-    if etapa_mail == "MAIL_APERTURA_SYN":
+    if etapa_mail == "MAIL_MUESTREO":
         from ..api.routes.tablas import generar_excel
-        return [generar_excel(db, exp, "p2_tabla_apertura")]
+        try:
+            return [generar_excel(db, exp, "p3_muestreo")]
+        except Exception:
+            return []
     if etapa_mail == "MAIL_INFORME_DS":
         r = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp.id, ResultadoPaso.paso == 5,
                                            ResultadoPaso.subtipo == "informe").first()
@@ -172,22 +209,41 @@ def borrador(db: Session, exp: Expediente, etapa_mail: str, u: User) -> dict:
             "adjuntos": [n for n, _ in _adjuntos(db, exp, etapa_mail)]}
 
 
+def _ipss(exp) -> bool:
+    from .crm_service import ipss_publicado
+    return ipss_publicado(exp)
+
+
 def previsualizar(db: Session, exp: Expediente, accion: str, u: User) -> dict:
     _permiso(accion, u, db, exp)
     destino, etapa_mail = _destino(accion, exp)
     out = {"accion": accion, "destino": destino, "destino_nombre": ETAPA_NOMBRE[destino], "mail": None,
-           "primera_revision": not exp.revision1_aprobada}
+           "primera_revision": not _ipss(exp)}
     if etapa_mail:
         out["mail"] = borrador(db, exp, etapa_mail, u)
     return out
 
 
 def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[str] = None,
-             mail: Optional[dict] = None) -> dict:
+             mail: Optional[dict] = None, link_dashboard: str = "") -> dict:
     _permiso(accion, u, db, exp)
     destino, etapa_mail = _destino(accion, exp)
+    if accion == "aprobar" and exp.etapa == "IPSS_EN_SUPERVISION":
+        from . import ipss_service
+        exp.revision1_aprobada = True
+        r = ipss_service.publicar(db, exp, u, link_dashboard)
+        try:
+            from .aviso_service import avisar
+            avisar(db, [*(exp.back_office_ids or [exp.user_id]), *exp.front_office_ids], exp,
+                   f"{u.nombre} aprobó y publicó el IPSS de {exp.nombre_distribuidor} {exp.anio_analisis} para "
+                   f"Syngenta. Sigue el informe final.", u)
+            db.commit()
+        except Exception as e:
+            print(f"[aviso] {e}")
+        return {"ok": True, "etapa": destino, "etapa_nombre": ETAPA_NOMBRE[destino], "mail_enviado_a": None,
+                "aviso_mail": r.get("aviso_mail"), "revision1_aprobada": True}
     if accion == "devolver" and not (nota or "").strip():
-        raise FlujoError("Escribí las observaciones para el auditor")
+        raise FlujoError("Escribí las observaciones para el back office")
     enviado = None
     if etapa_mail:
         base = borrador(db, exp, etapa_mail, u)
@@ -210,9 +266,6 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
             raise FlujoError(f"No se pudo enviar el mail: {e}")
         enviado = m.para
     nota_hist = nota or (f"Mail enviado a {enviado}" if enviado else None)
-    if accion == "aprobar" and not exp.revision1_aprobada:
-        exp.revision1_aprobada = True     # primera revisión: habilita el Cruce CRM y el Informe Ejecutivo
-        nota_hist = "Primera revisión aprobada (Cruce de Base de Datos, Tabla de Apertura y Análisis Producto Ventas)" + (f". {nota_hist}" if nota_hist else "")
     if not cambiar_etapa(db, exp, destino, u.id, nota_hist, armar_borrador=False) and nota_hist:
         # Mismo estado (ej. pedido de cierre): igual queda registrado en el historial
         from ..models.crm import HistorialEtapa
@@ -225,9 +278,10 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
         if accion == "enviar_revision":
             avisar(db, destinatarios_revision(db, exp), exp, f"{u.nombre} mandó {ds} a supervisión.", u)
         elif accion == "devolver":
-            avisar(db, [exp.user_id], exp, f"Supervisión devolvió {ds}: {nota}", u)
+            avisar(db, list(exp.back_office_ids or [exp.user_id]), exp, f"Supervisión devolvió {ds}: {nota}", u)
         elif accion == "aprobar":
-            avisar(db, [exp.user_id], exp, f"Supervisión aprobó {ds}. Nuevo estado: {ETAPA_NOMBRE[destino]}.", u)
+            avisar(db, [*(exp.back_office_ids or [exp.user_id]), *exp.front_office_ids], exp,
+                   f"Supervisión aprobó {ds}. Nuevo estado: {ETAPA_NOMBRE[destino]}.", u)
     except Exception as e:
         print(f"[aviso] {e}")
     db.commit()

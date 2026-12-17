@@ -38,7 +38,7 @@ function Ventana({ expId, informeFinal, cerrar }: { expId: number; informeFinal?
     setEnviando(true)
     try {
       const r = await portalAPI.publicar(expId, { tipo, titulo, texto, adjuntar_informe: tipo === 'informe_final' && adjInforme, avisar_mail: avisar, archivos })
-      push('success', tipo === 'informe_final' ? 'Informe final publicado: el distribuidor pasó a Reportado' : 'Publicado en el dashboard de Syngenta')
+      push('success', tipo === 'informe_final' ? 'Informe final publicado: el distribuidor pasó a IF - Reportado' : 'Publicado en el dashboard de Syngenta')
       if (r.data.aviso_mail) push(r.data.aviso_mail.startsWith('Aviso enviado') ? 'success' : 'error', r.data.aviso_mail)
       qc.invalidateQueries({ queryKey: ['portal-pubs', expId] }); qc.invalidateQueries({ queryKey: ['portal-syngenta'] })
       qc.invalidateQueries({ queryKey: ['expediente', String(expId)] }); qc.invalidateQueries({ queryKey: ['crm-tablero'] })
@@ -67,7 +67,7 @@ function Ventana({ expId, informeFinal, cerrar }: { expId: number; informeFinal?
         <div><label className="label">Detalle (opcional)</label><textarea className="input-field h-24" value={texto} onChange={(e) => setTexto(e.target.value)} /></div>
         {tipo === 'informe_final' && (<>
           <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={adjInforme} onChange={(e) => setAdjInforme(e.target.checked)} />Adjuntar el informe del Informe Ejecutivo</label>
-          <p className="text-xs text-amber-700">Publicar el informe final es la liberación a Syngenta: el distribuidor pasa a "Reportado". Se puede cuando el DS ya lo validó.</p>
+          <p className="text-xs text-amber-700">Publicar el informe final es la liberación a Syngenta: el distribuidor pasa a "IF - Reportado". Se puede cuando el DS ya lo validó.</p>
         </>)}
         <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={avisar} onChange={(e) => setAvisar(e.target.checked)} />
           Avisar por mail a la línea de reporte de Syngenta (plantilla en Mails → "Aviso a Syngenta")</label>
@@ -92,7 +92,7 @@ function Ventana({ expId, informeFinal, cerrar }: { expId: number; informeFinal?
           {pubs.map((p) => (
             <div key={p.id} className="text-xs py-1.5 border-b border-oag-border flex items-start gap-2">
               <div className="flex-1">
-                <b>{p.tipo === 'informe_final' && <span className="text-green-700 mr-1">INFORME FINAL ·</span>}{p.titulo}</b>
+                <b>{p.tipo === 'informe_final' && <span className="text-green-700 mr-1">INFORME FINAL ·</span>}{p.tipo === 'ipss' && <span className="text-amber-700 mr-1">IPSS ·</span>}{p.titulo}</b>
                 <span className="text-oag-muted"> · {formatDate(p.fecha)} · {p.autor}</span>
                 {p.texto && <div className="text-oag-muted whitespace-pre-wrap">{p.texto}</div>}
                 {p.archivos.length > 0 && <div className="text-oag-muted">{p.archivos.map((a: any) => a.nombre).join(', ')}</div>}

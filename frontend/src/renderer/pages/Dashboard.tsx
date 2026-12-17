@@ -1,10 +1,10 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, FolderOpen, Trash2, Calendar, Building2, Loader, Pencil, X } from 'lucide-react'
+import { Plus, FolderOpen, Trash2, Calendar, Building2, Loader, Pencil, X, Search } from 'lucide-react'
 import { expedientesAPI } from '../lib/api'
 import { useNotificationStore, useAuthStore, puedeCrearExpedientes } from '../store'
-import { formatDate, PASO_LABELS, PASOS_ACTIVOS } from '../lib/utils'
+import { formatDate, PASO_LABELS, PASOS_ACTIVOS, formatCUIT } from '../lib/utils'
 import { cn } from '../lib/utils'
 
 const ESTADO_COLORS: Record<string, string> = {
@@ -55,6 +55,14 @@ export default function Dashboard() {
 
   // Edición de expediente existente
   const [editExp, setEditExp] = useState<any | null>(null)
+  const [busqueda, setBusqueda] = useState('')
+  const norm = (t: any) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const filtrados = [...(expedientes || [])].sort((a: any, b: any) =>
+    String(a.nombre_distribuidor).localeCompare(String(b.nombre_distribuidor), 'es', { sensitivity: 'base' }) || (b.anio_analisis - a.anio_analisis)
+  ).filter((e: any) => {
+    const q = norm(busqueda).trim()
+    return !q || q.split(/\s+/).every((w) => norm(`${e.nombre_distribuidor} ${e.cuit_distribuidor} ${formatCUIT(e.cuit_distribuidor)} ${e.anio_analisis}`).includes(w))
+  })
   const editarMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: any }) => expedientesAPI.actualizar(id, data),
     onSuccess: () => {
@@ -73,7 +81,7 @@ export default function Dashboard() {
         <div>
           <h1 className="text-lg font-semibold text-oag-text">Distribuidores</h1>
           <p className="text-xs text-oag-muted mt-0.5">
-            {expedientes?.length ?? 0} expediente{expedientes?.length !== 1 ? 's' : ''}
+            {busqueda ? `${filtrados.length} de ` : ''}{expedientes?.length ?? 0} distribuidor{expedientes?.length !== 1 ? 'es' : ''}
           </p>
         </div>
         {puedeCrearExpedientes(user?.role) && (
@@ -135,6 +143,14 @@ export default function Dashboard() {
         </div>
       )}
 
+      {(expedientes?.length ?? 0) > 0 && (
+        <div className="relative mb-3">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-oag-muted" />
+          <input className="input-field !pl-9" placeholder="Buscar por nombre, CUIT o año…" value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)} autoFocus />
+        </div>
+      )}
+
       {/* Lista de expedientes */}
       {isLoading ? (
         <div className="flex items-center justify-center py-20">
@@ -148,7 +164,8 @@ export default function Dashboard() {
         </div>
       ) : (
         <div className="grid gap-3">
-          {expedientes?.map((exp: any) => (
+          {filtrados.length === 0 && <p className="text-sm text-oag-muted text-center py-8">Ningún distribuidor coincide con "{busqueda}".</p>}
+          {filtrados.map((exp: any) => (
             <div
               key={exp.id}
               className="card p-4 hover:border-oag-blue transition-colors cursor-pointer group"
@@ -166,7 +183,7 @@ export default function Dashboard() {
                   <div className="flex items-center gap-4 mt-1.5 text-xs text-oag-muted">
                     <span className="flex items-center gap-1">
                       <Building2 size={11} />
-                      CUIT: {exp.cuit_distribuidor}
+                      CUIT: {formatCUIT(exp.cuit_distribuidor)}
                     </span>
                     <span className="flex items-center gap-1">
                       <Calendar size={11} />

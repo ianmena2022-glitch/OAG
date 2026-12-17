@@ -108,3 +108,6 @@
 .chat-md th, .chat-md td { border: 1px solid #DDE1E7; padding: 0.2rem 0.35rem; text-align: left; }
 .chat-md th { background: #E8EDF3; font-weight: 600; }
 .chat-md code { background: #EEF0F4; padding: 0 0.2rem; border-radius: 3px; }
+
+/* Títulos y encabezados en mayúsculas */
+main h1, main h2, main h3 { text-transform: uppercase; }

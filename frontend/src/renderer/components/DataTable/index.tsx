@@ -222,11 +222,14 @@ export default function DataTable<T extends Record<string, any>>({
                 return (
                 <th
                   key={k}
-                  className="table-header text-left whitespace-nowrap select-none"
+                  className="table-header text-center whitespace-nowrap select-none"
                   style={{ width: col.width }}
                 >
-                  <div className={cn('flex items-center gap-1.5', col.align === 'right' && 'justify-end')}>
-                    {col.label}
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span className={cn(conDatos.has(k) && 'cursor-pointer hover:underline')} title={conDatos.has(k) ? 'Tocá para ordenar' : undefined}
+                      onClick={() => conDatos.has(k) && setOrden(orden?.col !== k ? { col: k, dir: 'asc' } : orden.dir === 'asc' ? { col: k, dir: 'desc' } : null)}>
+                      {col.label}{orden?.col === k && <span className="ml-0.5">{orden.dir === 'asc' ? '▲' : '▼'}</span>}
+                    </span>
                     {conDatos.has(k) && (
                       <FiltroColumna col={k} label={col.label} numerica={numericas.has(k)}
                         filasParaLista={() => indicesFiltrados(data, filtros, numericas, k).map((i) => data[i])}

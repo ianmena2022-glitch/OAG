@@ -44,6 +44,17 @@ export function formatDate(dateStr: string | null | undefined): string {
   }
 }
 
+/** Nombre del estado sin el número de orden ("9. IF - En proceso" → "IF - EN PROCESO"). */
+export function nombreEstado(n: string | null | undefined): string {
+  return String(n ?? '').replace(/^\d+\.\s*/, '').toUpperCase()
+}
+
+/** CUIT con guiones: 30715150413 → 30-71515041-3 (si no tiene 11 dígitos, queda como está). */
+export function formatCUIT(c: string | null | undefined): string {
+  const d = String(c ?? '').replace(/\D/g, '')
+  return d.length === 11 ? `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}` : String(c ?? '')
+}
+
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

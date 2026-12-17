@@ -219,11 +219,8 @@ function TabUsuarios() {
             <div>
               <label className="label">Rol</label>
               <select className="input-field" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-                <option value="AUDITOR">Auditor</option>
+                <option value="AUDITOR">Equipo O&G (front, back o supervisor según el distribuidor)</option>
                 <option value="ADMIN">Administrador</option>
-                <option value="TECNICO">Técnico (admin + logs de debugging)</option>
-                <option value="REVISOR">Revisor (revisa, devuelve y edita; envía a SYN)</option>
-                <option value="LECTOR">Solo lectura (socio / supervisor)</option>
                 <option value="SYNGENTA">Syngenta (solo su dashboard)</option>
               </select>
             </div>
@@ -261,15 +258,9 @@ function TabUsuarios() {
                   <td className="table-cell">
                     <span className={cn('px-2 py-0.5 rounded text-xs font-medium',
                       u.role === 'ADMIN' ? 'bg-blue-100 text-blue-700'
-                        : u.role === 'TECNICO' ? 'bg-purple-100 text-purple-700'
                         : 'bg-gray-100 text-gray-700'
                     )}>
-                      {u.role === 'ADMIN' ? 'Administrador'
-                        : u.role === 'TECNICO' ? 'Técnico'
-                        : u.role === 'REVISOR' ? 'Revisor'
-                        : u.role === 'LECTOR' ? 'Solo lectura'
-                        : u.role === 'SYNGENTA' ? 'Syngenta'
-                        : 'Auditor'}
+                      {u.role === 'ADMIN' ? 'Administrador' : u.role === 'SYNGENTA' ? 'Syngenta' : 'Equipo O&G'}
                     </span>
                   </td>
                   <td className="table-cell">
@@ -280,7 +271,7 @@ function TabUsuarios() {
                           qc.invalidateQueries({ queryKey: ['admin-usuarios'] })
                         }}>
                         <option value="">— Sin asignar —</option>
-                        {(usuarios || []).filter((x: any) => x.is_active && (x.role === 'REVISOR' || x.role === 'ADMIN')).map((x: any) => (
+                        {(usuarios || []).filter((x: any) => x.is_active && x.id !== u.id && (x.role === 'AUDITOR' || x.role === 'ADMIN')).map((x: any) => (
                           <option key={x.id} value={x.id}>{x.nombre}</option>
                         ))}
                       </select>

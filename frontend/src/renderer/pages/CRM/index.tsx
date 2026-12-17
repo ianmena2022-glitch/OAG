@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader, Building2, X, Plus, Trash2, Search, ExternalLink, Clock, Mail, Sparkles } from 'lucide-react'
 import { crmAPI, mailAPI } from '../../lib/api'
-import { useNotificationStore, useAuthStore, esSoloLectura, esSyngenta, ETAPAS_MANUALES_AUDITOR } from '../../store'
-import { cn, formatDate, PASOS_ACTIVOS } from '../../lib/utils'
+import { useNotificationStore, useAuthStore, esSoloLectura, esSyngenta, ETAPAS_MANUALES_AUDITOR, useAnioStore } from '../../store'
+import { cn, formatDate, PASOS_ACTIVOS, formatCUIT, nombreEstado } from '../../lib/utils'
 
 type Etapa = { codigo: string; nombre: string; color?: string; comentario_obligatorio?: boolean }
 type ExpItem = {
@@ -50,7 +50,7 @@ export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa:
       disabled={mut.isPending || esSoloLectura(user?.role)}
       onClick={e => e.stopPropagation()}
       onChange={e => cambiar(e.target.value)}
-      title={user?.role === 'AUDITOR' ? 'Como auditor podés marcar las etapas manuales; el resto las mueve el sistema o el revisor' : undefined}
+      title={user?.role === 'AUDITOR' ? 'Podés marcar las etapas manuales; el resto las mueven los botones del flujo' : undefined}
     >
       {etapas.map(et => (
         <option key={et.codigo} value={et.codigo}
@@ -72,27 +72,56 @@ function Pasos({ completados }: { completados: number[] }) {
   )
 }
 
-/** Supervisor del DS: lo cambia un revisor o el admin (el resto lo ve). */
-export function SupervisorSelect({ expId, valor }: { expId: number; valor: number | null }) {
+/** Equipo del distribuidor: front office, back office y supervisores (sin límite por función). Lo asigna el admin. */
+type Equipo = { front_office_ids: number[]; back_office_ids: number[]; supervisor_ids: number[] }
+export function EquipoDS({ exp }: { exp: { id: number } & Partial<Equipo> }) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
   const { user } = useAuthStore()
-  const { data: sups = [] } = useQuery<any[]>({ queryKey: ['supervisores'], queryFn: () => crmAPI.supervisores().then((r) => r.data), staleTime: 300_000 })
-  const puede = user?.role === 'REVISOR' || user?.role === 'ADMIN'
+  const { data: gente = [] } = useQuery<any[]>({ queryKey: ['supervisores'], queryFn: () => crmAPI.supervisores().then((r) => r.data), staleTime: 300_000 })
+  const puede = user?.role === 'ADMIN'
+  const valores: Equipo = { front_office_ids: exp.front_office_ids || [], back_office_ids: exp.back_office_ids || [], supervisor_ids: exp.supervisor_ids || [] }
+  const nombre = (id: number) => gente.find((g) => g.id === id)?.nombre ?? `#${id}`
+  const guardar = async (campo: keyof Equipo, ids: number[]) => {
+    try {
+      await crmAPI.equipo(exp.id, { ...valores, [campo]: ids })
+      qc.invalidateQueries({ queryKey: ['expediente', String(exp.id)] }); qc.invalidateQueries({ queryKey: ['crm-tablero'] })
+      qc.invalidateQueries({ queryKey: ['revisiones'] }); qc.invalidateQueries({ queryKey: ['flujo-acciones', exp.id] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+    } catch (err: any) { push('error', err.response?.data?.detail || 'No se pudo cambiar el equipo') }
+  }
+  const filas: [keyof Equipo, string, string][] = [
+    ['front_office_ids', 'Front office', 'Contacta al DS, le manda los mails y publica el informe final'],
+    ['back_office_ids', 'Back office', 'Ejecuta los pasos y manda a supervisión'],
+    ['supervisor_ids', 'Supervisión', 'Aprueba o devuelve; al aprobar el IPSS lo publica para Syngenta'],
+  ]
   return (
-    <select className="input-field !py-1 !text-xs w-full" value={valor ?? ''} disabled={!puede}
-      title={puede ? undefined : 'El supervisor lo cambia un revisor o el admin'}
-      onClick={(e) => e.stopPropagation()}
-      onChange={async (e) => {
-        try {
-          await crmAPI.supervisor(expId, e.target.value ? Number(e.target.value) : null)
-          qc.invalidateQueries({ queryKey: ['expediente', String(expId)] }); qc.invalidateQueries({ queryKey: ['crm-tablero'] })
-          qc.invalidateQueries({ queryKey: ['revisiones'] })
-        } catch (err: any) { push('error', err.response?.data?.detail || 'No se pudo cambiar el supervisor') }
-      }}>
-      <option value="">— Sin asignar (cualquier revisor) —</option>
-      {sups.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-    </select>
+    <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+      {filas.map(([campo, label, ayuda]) => {
+        const ids = valores[campo]
+        const libres = gente.filter((g) => !ids.includes(g.id))
+        return (
+          <div key={campo} title={ayuda}>
+            <label className="block text-[11px] text-oag-muted">{label}</label>
+            <div className="flex flex-wrap gap-1 items-center">
+              {ids.length === 0 && <span className="text-[11px] text-amber-700">Sin asignar</span>}
+              {ids.map((id) => (
+                <span key={id} className="inline-flex items-center gap-1 bg-oag-zebra border border-oag-border rounded px-1.5 py-0.5 text-[11px]">
+                  {nombre(id)}
+                  {puede && <button className="text-oag-muted hover:text-red-600" title="Quitar" onClick={() => guardar(campo, ids.filter((x) => x !== id))}>×</button>}
+                </span>
+              ))}
+              {puede && libres.length > 0 && (
+                <select className="input-field !py-0 !px-1 !text-[11px] !w-auto" value="" onChange={(e) => e.target.value && guardar(campo, [...ids, Number(e.target.value)])}>
+                  <option value="">+ agregar</option>
+                  {libres.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+                </select>
+              )}
+            </div>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -230,7 +259,7 @@ function Tablero({ filtro, anio, abrirDS }: { filtro: string; anio: string; abri
         return (
           <div key={et.codigo} className="w-64 flex-shrink-0 bg-oag-zebra rounded-lg p-2">
             <div className="flex items-center justify-between px-1 mb-2">
-              <span className="text-xs font-semibold text-oag-text flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: et.color }} />{et.nombre}</span>
+              <span className="text-xs font-semibold text-oag-text flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: et.color }} />{nombreEstado(et.nombre)}</span>
               <span className="text-xs text-oag-muted">{items.length}</span>
             </div>
             <div className="space-y-2">
@@ -291,7 +320,7 @@ function Distribuidores({ filtro, anio, abrirDS }: { filtro: string; anio: strin
           {lista.map(d => (
             <tr key={d.id} className="border-t border-oag-border hover:bg-oag-zebra cursor-pointer" onClick={() => abrirDS(d.id)}>
               <td className="px-4 py-2 font-medium">{d.nombre}</td>
-              <td className="px-4 py-2 text-oag-muted">{d.cuit}</td>
+              <td className="px-4 py-2 text-oag-muted">{formatCUIT(d.cuit)}</td>
               <td className="px-4 py-2">{d.anios.join(', ')}</td>
               <td className="px-4 py-2">
                 {d.ultimo_expediente
@@ -334,7 +363,7 @@ function FichaDS({ id, cerrar }: { id: number; cerrar: () => void }) {
           <div className="flex items-start justify-between">
             <div>
               <h2 className="text-lg font-semibold text-oag-text flex items-center gap-2"><Building2 size={18} />{data.nombre}</h2>
-              <p className="text-xs text-oag-muted">CUIT {data.cuit}</p>
+              <p className="text-xs text-oag-muted">CUIT {formatCUIT(data.cuit)}</p>
             </div>
             <button onClick={cerrar}><X size={18} className="text-oag-muted" /></button>
           </div>
@@ -409,22 +438,24 @@ function FichaDS({ id, cerrar }: { id: number; cerrar: () => void }) {
   )
 }
 
-export default function CRMPage() {
+export default function CRMPage({ embebido = false }: { embebido?: boolean }) {
   const [tab, setTab] = useState<'tablero' | 'ds'>('tablero')
   const [filtro, setFiltro] = useState('')
   const [anio, setAnio] = useState('')
   const [dsAbierto, setDsAbiertoReal] = useState<number | null>(null)
   const { user } = useAuthStore()
+  const anioGlobal = useAnioStore((st) => st.anio)
   // Syngenta ve el estado de cada DS, no las fichas internas
   const setDsAbierto = (id: number | null) => { if (!esSyngenta(user?.role)) setDsAbiertoReal(id) }
   const { data = [] } = useQuery<ExpItem[]>({ queryKey: ['crm-tablero'], queryFn: () => crmAPI.tablero().then(r => r.data) })
   const anios = useMemo(() => [...new Set(data.map(e => e.anio_analisis))].sort((a, b) => b - a), [data])
 
   return (
-    <div className="p-6">
+    <div className={embebido ? 'card p-4' : 'p-6'}>
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h1 className="text-lg font-semibold text-oag-text">CRM</h1>
+          {embebido ? <p className="text-xs font-semibold text-oag-text uppercase">CRM</p>
+            : <h1 className="text-lg font-semibold text-oag-text">CRM</h1>}
           <p className="text-xs text-oag-muted mt-0.5">Estado de cada distribuidor</p>
         </div>
         <div className="flex items-center gap-2">
@@ -433,10 +464,10 @@ export default function CRMPage() {
             <input className="input-field !pl-7 w-56" placeholder="Buscar DS, CUIT o auditor"
               value={filtro} onChange={e => setFiltro(e.target.value)} />
           </div>
-          <select className="input-field w-28" value={anio} onChange={e => setAnio(e.target.value)}>
+          {!anioGlobal && <select className="input-field w-28" value={anio} onChange={e => setAnio(e.target.value)}>
             <option value="">Todos</option>
             {anios.map(a => <option key={a} value={a}>{a}</option>)}
-          </select>
+          </select>}
         </div>
       </div>
       <div className="flex gap-1 mb-4 border-b border-oag-border">

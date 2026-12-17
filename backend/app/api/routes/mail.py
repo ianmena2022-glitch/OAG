@@ -157,7 +157,8 @@ def borrar_plantilla(pid: int, db: Session = Depends(get_db), _a: User = Depends
 # ── Mensajes ──────────────────────────────────────────────────────────────────
 
 def _visibles_ids(db: Session, u: User) -> list[int]:
-    return [e.id for e in _expedientes_visibles(db, u).all()]
+    from ...core.permisos import filtrar_anio
+    return [e.id for e in filtrar_anio(_expedientes_visibles(db, u), u).all()]
 
 
 def _msg(db: Session, u: User, mid: int) -> EmailMensaje:
@@ -205,7 +206,8 @@ def mensajes(carpeta: str = "entrada", expediente_id: Optional[int] = None, q: O
         query = query.filter(EmailMensaje.expediente_id == expediente_id)
     elif carpeta == "sin_asignar":
         from ...core.permisos import es_revisor, ve_todos
-        if not (es_revisor(u) or ve_todos(u)):
+        from ...core.permisos import anio_sel
+        if not (es_revisor(u) or ve_todos(u)) or anio_sel(u):   # sin distribuidor: solo con "Todos los años"
             return []
         query = query.filter(EmailMensaje.expediente_id.is_(None))
     else:
@@ -402,7 +404,8 @@ def previsualizar(plantilla_id: int, expediente_id: int, db: Session = Depends(g
 def _mensajes_visibles(db: Session, u: User):
     from ...core.permisos import ve_todos
     q = db.query(EmailMensaje).filter(EmailMensaje.estado != "descartado")
-    if ve_todos(u):
+    from ...core.permisos import anio_sel
+    if ve_todos(u) and not anio_sel(u):
         return q
     return q.filter(EmailMensaje.expediente_id.in_(_visibles_ids(db, u) or [-1]))
 

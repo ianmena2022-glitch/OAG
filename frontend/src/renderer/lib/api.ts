@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { useAnioStore } from '../store'
 
 // URL del backend
 // Prioridad: URL guardada en la app > VITE_BACKEND_URL (entorno local) > producción
@@ -21,6 +22,9 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  // Año elegido en el selector (vacío = todos): el servidor filtra los listados
+  const anio = useAnioStore.getState().anio
+  if (anio) config.headers['X-Anio'] = anio
   return config
 })
 
@@ -56,6 +60,7 @@ export const authAPI = {
 
 export const expedientesAPI = {
   listar: () => api.get('/api/expedientes'),
+  anios: () => api.get<number[]>('/api/expedientes/anios'),
   crear: (data: { nombre_distribuidor: string; cuit_distribuidor: string; anio_analisis: number }) =>
     api.post('/api/expedientes', data),
   obtener: (id: number) => api.get(`/api/expedientes/${id}`),
@@ -218,7 +223,8 @@ export const crmAPI = {
     api.put(`/api/crm/expedientes/${expId}/etapa`, { etapa, nota }),
   historial: (expId: number) => api.get(`/api/crm/expedientes/${expId}/historial`),
   supervisores: () => api.get('/api/crm/supervisores'),
-  supervisor: (expId: number, supervisor_id: number | null) => api.put(`/api/crm/expedientes/${expId}/supervisor`, { supervisor_id }),
+  equipo: (expId: number, data: { front_office_ids: number[]; back_office_ids: number[]; supervisor_ids: number[] }) =>
+    api.put(`/api/crm/expedientes/${expId}/equipo`, data),
   comentarioEstado: (expId: number, comentario: string) => api.put(`/api/crm/expedientes/${expId}/comentario-estado`, { comentario }),
   distribuidores: () => api.get('/api/crm/distribuidores'),
   ficha: (dsId: number) => api.get(`/api/crm/distribuidores/${dsId}`),
@@ -227,6 +233,7 @@ export const crmAPI = {
   editarContacto: (id: number, data: any) => api.put(`/api/crm/contactos/${id}`, data),
   borrarContacto: (id: number) => api.delete(`/api/crm/contactos/${id}`),
   acciones: (expId: number) => api.get(`/api/crm/expedientes/${expId}/acciones`),
+  ipss: (expId: number, paso: number) => api.get(`/api/crm/expedientes/${expId}/ipss/${paso}`),
   previsualizarAccion: (expId: number, accion: string) => api.get(`/api/crm/expedientes/${expId}/acciones/${accion}`),
   ejecutarAccion: (expId: number, accion: string, data: { nota?: string; mail?: any }) =>
     api.post(`/api/crm/expedientes/${expId}/acciones/${accion}`, data),

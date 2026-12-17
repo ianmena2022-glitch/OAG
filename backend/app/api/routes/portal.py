@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ...core.config import settings
 from ...core.database import get_db
 from ...core.deps import get_current_user
-from ...models.crm import ETAPAS, ETAPA_COLOR
+from ...models.crm import ETAPAS, ETAPA_COLOR, OCULTAS_SYNGENTA
 from ...models.expediente import Expediente, ResultadoPaso
 from ...models.portal import PublicacionSyngenta
 from ...models.user import User
@@ -63,10 +63,12 @@ def publicar(expediente_id: int = Form(...), tipo: str = Form("actualizacion"), 
     """Publica para Syngenta una actualización o el informe final del distribuidor.
     El informe final es la liberación: pasa el DS a "Reportado"."""
     from ...models.crm import ETAPA_CODIGOS
-    from ...core.permisos import rol, es_miembro
+    from ...core.permisos import rol, es_miembro, tiene_funcion
     exp = _get_exp(expediente_id, db, u)
     if rol(u) == "AUDITOR" and not es_miembro(db, u, exp):
-        raise HTTPException(403, "Solo el auditor del distribuidor puede publicarle a Syngenta")
+        raise HTTPException(403, "Solo el equipo del distribuidor puede publicarle a Syngenta")
+    if tipo == "informe_final" and not tiene_funcion(u, exp, "front"):
+        raise HTTPException(403, "El informe final lo publica el front office del distribuidor")
     if tipo not in ("actualizacion", "informe_final"):
         raise HTTPException(400, "Tipo inválido")
     if not titulo.strip():
@@ -100,7 +102,7 @@ def publicar(expediente_id: int = Form(...), tipo: str = Form("actualizacion"), 
     p.archivos = archivos
     if tipo == "informe_final":
         from ...services.crm_service import avanzar_a
-        avanzar_a(db, exp, "REPORTADO", "Automático: se publicó y liberó el informe final en el dashboard de Syngenta",
+        avanzar_a(db, exp, "IF_REPORTADO", "Automático: se publicó y liberó el informe final en el dashboard de Syngenta",
                   u.id, armar_borrador=False)
     db.commit()
     aviso = None
@@ -162,15 +164,21 @@ def dashboard_syngenta(db: Session = Depends(get_db), u: User = Depends(get_curr
     for p in db.query(PublicacionSyngenta).order_by(PublicacionSyngenta.created_at.desc()).all():
         pubs.setdefault(p.expediente_id, []).append(_pub_json(p, us))
     distribuidores = []
-    for e in db.query(Expediente).order_by(Expediente.nombre_distribuidor, Expediente.anio_analisis.desc()).all():
+
+    def _visible(etapa):   # Syngenta no ve el muestreo: lo ve como "IF - Reportado"
+        return "IF_REPORTADO" if etapa in OCULTAS_SYNGENTA else etapa
+    from ...core.permisos import filtrar_anio
+    for e in filtrar_anio(db.query(Expediente), u).order_by(Expediente.nombre_distribuidor, Expediente.anio_analisis.desc()).all():
         distribuidores.append({
             "id": e.id, "ds": e.nombre_distribuidor, "cuit": e.cuit_distribuidor, "anio": e.anio_analisis,
-            "estado": e.etapa, "estado_nombre": ETAPA_NOMBRE.get(e.etapa, e.etapa),
+            "estado": _visible(e.etapa), "estado_nombre": ETAPA_NOMBRE.get(_visible(e.etapa), e.etapa),
             "avance": round(100 * len(set(e.pasos_completados or []) & set(PASOS_ACTIVOS)) / len(PASOS_ACTIVOS)),
             "observaciones": e.observaciones, "publicaciones": pubs.get(e.id, []),
-            "estado_desde": e.etapa_desde, "comentario_estado": e.etapa_comentario,
+            "estado_desde": e.etapa_desde if e.etapa not in OCULTAS_SYNGENTA else None,
+            "comentario_estado": e.etapa_comentario if e.etapa not in OCULTAS_SYNGENTA else None,
         })
-    return {"actualizado": datetime.utcnow(), "estados": [{"codigo": c, "nombre": n, "color": ETAPA_COLOR.get(c)} for c, n in ETAPAS],
+    return {"actualizado": datetime.utcnow(), "estados": [{"codigo": c, "nombre": n, "color": ETAPA_COLOR.get(c)} for c, n in ETAPAS
+                                                         if c not in OCULTAS_SYNGENTA],
             "distribuidores": distribuidores}
 
 

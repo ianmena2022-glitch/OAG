@@ -16,6 +16,17 @@ expediente_colaboradores = Table(
 )
 
 
+# Equipo de cada distribuidor: cualquier cantidad de front office, back office y supervisores
+FUNCIONES_EQUIPO = ("front", "back", "supervisor")
+
+
+class ExpedienteEquipo(Base):
+    __tablename__ = "expediente_equipo"
+    expediente_id = Column(Integer, ForeignKey("expedientes.id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    funcion = Column(String(20), primary_key=True)   # front | back | supervisor
+
+
 class EstadoExpediente(str, enum.Enum):
     BORRADOR = "BORRADOR"
     EN_PROCESO = "EN_PROCESO"
@@ -48,10 +59,43 @@ class Expediente(Base):
     # CRM: distribuidor (DS) y etapa del circuito de gestión (ver models/crm.ETAPAS)
     distribuidor_id = Column(Integer, ForeignKey("distribuidores.id"), nullable=True, index=True)
     etapa = Column(String(40), default="CONTACTADO")
-    revision1_aprobada = Column(Boolean, default=False)   # habilita el Cruce CRM y el Informe Ejecutivo
+    revision1_aprobada = Column(Boolean, default=False)   # supervisión aprobó el IPSS (falta publicarlo)
+    # IPSS publicado a Syngenta, congelado: {fecha, user_id, publicacion_id, pasos: {"1": resultado, "2": resultado}}
+    ipss = Column(JSON, nullable=True)
+    # Equipo del distribuidor (lo asigna el admin): sin límite por función
+    equipo = relationship("ExpedienteEquipo", cascade="all, delete-orphan", lazy="selectin")
+
+    def ids_funcion(self, funcion: str) -> list[int]:
+        return sorted(m.user_id for m in (self.equipo or []) if m.funcion == funcion)
+
+    @property
+    def front_office_ids(self) -> list[int]:
+        return self.ids_funcion("front")
+
+    @property
+    def back_office_ids(self) -> list[int]:
+        return self.ids_funcion("back")
+
+    @property
+    def supervisor_ids(self) -> list[int]:
+        return self.ids_funcion("supervisor")
+
+    def asignar_equipo(self, funcion: str, user_ids) -> None:
+        nuevos = {int(i) for i in (user_ids or []) if i}
+        self.equipo = [m for m in (self.equipo or []) if m.funcion != funcion] + [
+            ExpedienteEquipo(user_id=i, funcion=funcion) for i in sorted(nuevos)]
+
+    @property
+    def ipss_publicado(self) -> bool:
+        from ..services.crm_service import ipss_publicado
+        return ipss_publicado(self)
+
+    @property
+    def ipss_fecha(self):
+        return self.ipss.get("fecha") if isinstance(self.ipss, dict) else None
     observaciones = Column(Text, nullable=True)           # campo libre del CRM
     etapa_comentario = Column(Text, nullable=True)        # comentario del estado actual
-    supervisor_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # quien lo revisa
+    supervisor_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # (viejo: ahora en `equipo`)
     etapa_desde = Column(DateTime, default=datetime.utcnow)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

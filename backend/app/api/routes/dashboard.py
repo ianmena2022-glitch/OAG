@@ -7,7 +7,12 @@ from ...core.database import get_db
 from ...core.deps import get_current_user
 from ...models.user import User
 from ...models.expediente import Expediente, ResultadoPaso
-from ...models.crm import ETAPAS, ETAPA_COLOR, AGING_DIAS
+from ...models.crm import ETAPAS, ETAPA_COLOR, AGING_DIAS, ETAPAS_SUPERVISION
+
+# Informe final reportado (y lo que sigue: muestreo); en proceso = IPSS o IF trabajándose
+REPORTADOS = ("IF_REPORTADO", "MUESTREO_INICIADO", "MUESTREO_FINALIZADO", "PROCESO_FINALIZADO")
+EN_PROCESO = ("IPSS_EN_PROCESO", "IPSS_INFO_FALTANTE", "IPSS_EN_SUPERVISION",
+              "IF_EN_PROCESO", "IF_INFO_FALTANTE", "IF_EN_SUPERVISION")
 from .crm import _expedientes_visibles, _nombres_usuarios, atrasado
 from ...core.pasos import PASOS_ACTIVOS
 
@@ -16,7 +21,8 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 @router.get("")
 def dashboard(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
-    exps = _expedientes_visibles(db, u).all()
+    from ...core.permisos import filtrar_anio
+    exps = filtrar_anio(_expedientes_visibles(db, u), u).all()
     usuarios = _nombres_usuarios(db)
     ids = [e.id for e in exps] or [-1]
     res = {}
@@ -33,6 +39,9 @@ def dashboard(db: Session = Depends(get_db), u: User = Depends(get_current_user)
         filas.append({
             "id": e.id, "ds": e.nombre_distribuidor, "cuit": e.cuit_distribuidor, "anio": e.anio_analisis,
             "auditor": usuarios.get(e.user_id), "etapa": e.etapa,
+            "front_office": ", ".join(filter(None, (usuarios.get(i) for i in e.front_office_ids))),
+            "back_office": ", ".join(filter(None, (usuarios.get(i) for i in e.back_office_ids))),
+            "supervisor": ", ".join(filter(None, (usuarios.get(i) for i in e.supervisor_ids))),
             "avance": round(100 * len(set(e.pasos_completados or []) & set(PASOS_ACTIVOS)) / len(PASOS_ACTIVOS)),
             "dias_en_etapa": (datetime.utcnow() - e.etapa_desde).days if e.etapa_desde else None,
             "observaciones": e.observaciones, "etapa_desde": e.etapa_desde,
@@ -54,8 +63,8 @@ def dashboard(db: Session = Depends(get_db), u: User = Depends(get_current_user)
                                                          "por_estado": {}})
         a["total"] += 1
         a["avance_suma"] += f["avance"]
-        a["en_supervision"] += f["etapa"] == "EN_SUPERVISION"
-        a["reportados"] += f["etapa"] == "REPORTADO"
+        a["en_supervision"] += f["etapa"] in ETAPAS_SUPERVISION
+        a["reportados"] += f["etapa"] in REPORTADOS
         a["atrasados"] += f["atrasado"]
         a["por_estado"][f["etapa"]] = a["por_estado"].get(f["etapa"], 0) + 1
     auditores = [{**{k: v for k, v in a.items() if k != "avance_suma"},
@@ -64,8 +73,8 @@ def dashboard(db: Session = Depends(get_db), u: User = Depends(get_current_user)
     return {
         "kpis": {
             "distribuidores": len(filas),
-            "reportados": sum(1 for f in filas if f["etapa"] == "REPORTADO"),
-            "en_proceso": sum(1 for f in filas if f["etapa"] in ("EN_PROCESO", "EN_SUPERVISION")),
+            "reportados": sum(1 for f in filas if f["etapa"] in REPORTADOS),
+            "en_proceso": sum(1 for f in filas if f["etapa"] in EN_PROCESO),
             "avance_promedio": round(sum(f["avance"] for f in filas) / len(filas)) if filas else 0,
             "atrasados": sum(1 for f in filas if f["atrasado"]),
         },

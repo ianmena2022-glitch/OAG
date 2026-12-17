@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ...core.database import get_db
 from ...core.deps import get_current_user
 from ...models.user import User
+from ...models.expediente import Expediente
 from ...models.edicion import EdicionTabla, SnapshotTabla
 from ...services import tablas_service as ts
 from .expedientes import _get_exp
@@ -71,8 +72,9 @@ def revertir(exp_id: int, edicion_id: int, db: Session = Depends(get_db), u: Use
     _get_exp(exp_id, db, u)
     from ...core.permisos import rol
     e = db.get(EdicionTabla, edicion_id)
-    if e and rol(u) == "AUDITOR" and e.user_id != u.id:
-        raise HTTPException(403, "Solo podés revertir tus propias ediciones (las de otros, el revisor)")
+    exp = db.get(Expediente, exp_id)
+    if e and rol(u) == "AUDITOR" and e.user_id != u.id and not (exp and u.id in exp.supervisor_ids):
+        raise HTTPException(403, "Solo podés revertir tus propias ediciones (las de otros, el supervisor)")
     try:
         ts.revertir(db, exp_id, edicion_id, u.id)
     except ValueError as e:

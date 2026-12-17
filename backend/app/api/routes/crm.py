@@ -5,7 +5,7 @@ propios o donde es colaborador, y los DS que tienen alguno de esos expedientes.
 """
 from datetime import datetime
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -33,9 +33,8 @@ def _expedientes_visibles(db: Session, u: User):
     q = db.query(Expediente)
     if ve_todos(u):
         return q
-    colab = db.query(expediente_colaboradores.c.expediente_id).filter(
-        expediente_colaboradores.c.user_id == u.id)
-    return q.filter(or_(Expediente.user_id == u.id, Expediente.id.in_(colab)))
+    from ...core.permisos import filtro_visibles
+    return q.filter(filtro_visibles(db, u))
 
 
 def _get_ds(db: Session, u: User, ds_id: int) -> Distribuidor:
@@ -62,16 +61,24 @@ def _exp_item(e: Expediente, usuarios: dict) -> dict:
         "auditor": usuarios.get(e.user_id), "updated_at": e.updated_at,
         "avance": round(100 * len(set(e.pasos_completados or []) & set(PASOS_ACTIVOS)) / len(PASOS_ACTIVOS)),
         "revision1_aprobada": bool(e.revision1_aprobada), "observaciones": e.observaciones,
+        "ipss_publicado": _ipss_pub(e), "ipss_fecha": (e.ipss or {}).get("fecha") if isinstance(e.ipss, dict) else None,
         "etapa_desde": e.etapa_desde, "etapa_comentario": e.etapa_comentario,
-        "supervisor_id": e.supervisor_id, "supervisor": usuarios.get(e.supervisor_id),
+        "front_office_ids": e.front_office_ids, "back_office_ids": e.back_office_ids,
+        "supervisor_ids": e.supervisor_ids,
+        "supervisor": ", ".join(filter(None, (usuarios.get(i) for i in e.supervisor_ids))) or None,
         "atrasado": atrasado(e),
     }
+
+
+def _ipss_pub(e: Expediente) -> bool:
+    from ...services.crm_service import ipss_publicado
+    return ipss_publicado(e)
 
 
 def atrasado(e: Expediente) -> bool:
     from ...models.crm import AGING_DIAS
     d = _dias(e.etapa_desde)
-    return bool(d is not None and d > AGING_DIAS and e.etapa != "REPORTADO")
+    return bool(d is not None and d > AGING_DIAS and e.etapa != "PROCESO_FINALIZADO")
 
 
 def _nombres_usuarios(db: Session) -> dict:
@@ -88,7 +95,8 @@ def etapas():
 @router.get("/expedientes")
 def tablero(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     usuarios = _nombres_usuarios(db)
-    exps = _expedientes_visibles(db, u).order_by(Expediente.updated_at.desc()).all()
+    from ...core.permisos import filtrar_anio
+    exps = filtrar_anio(_expedientes_visibles(db, u), u).order_by(Expediente.updated_at.desc()).all()
     return [_exp_item(e, usuarios) for e in exps]
 
 
@@ -106,6 +114,12 @@ def mover_etapa(exp_id: int, data: CambioEtapa, db: Session = Depends(get_db),
     if rol(u) == "AUDITOR" and (data.etapa not in ETAPAS_MANUALES_AUDITOR
                                 or (exp.etapa or "NO_INICIADO") not in ETAPAS_MANUALES_AUDITOR):
         raise HTTPException(403, "Esa etapa la mueve el sistema o el revisor (con los botones del flujo)")
+    if rol(u) == "AUDITOR":
+        from ...services.crm_service import ipss_publicado
+        if data.etapa.startswith("IF_") and not ipss_publicado(exp):
+            raise HTTPException(400, "El informe final empieza cuando el IPSS se publicó para Syngenta")
+        if data.etapa.startswith("IPSS_") and ipss_publicado(exp):
+            raise HTTPException(400, "El IPSS ya se publicó: se trabaja el informe final (IF)")
     if data.etapa in COMENTARIO_OBLIGATORIO and not (data.nota or "").strip():
         raise HTTPException(400, f"Para pasar a \"{ETAPA_NOMBRE.get(data.etapa, data.etapa)}\" el comentario es obligatorio")
     try:
@@ -118,28 +132,35 @@ def mover_etapa(exp_id: int, data: CambioEtapa, db: Session = Depends(get_db),
 
 @router.get("/supervisores")
 def supervisores(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
-    """Quienes pueden supervisar (revisores y admin)."""
+    """Usuarios que se pueden asignar al equipo de un DS (front, back o supervisor): equipo O&G y admin."""
     return [{"id": x.id, "nombre": x.nombre} for x in db.query(User).filter(User.is_active == True).all()  # noqa: E712
-            if (x.role.value if hasattr(x.role, "value") else x.role) in ("REVISOR", "ADMIN")]
+            if (x.role.value if hasattr(x.role, "value") else x.role) in ("AUDITOR", "ADMIN")]
 
 
-class SupervisorDS(BaseModel):
-    supervisor_id: Optional[int] = None
+class EquipoDS(BaseModel):
+    front_office_ids: List[int] = []
+    back_office_ids: List[int] = []
+    supervisor_ids: List[int] = []
 
 
-@router.put("/expedientes/{exp_id}/supervisor")
-def cambiar_supervisor(exp_id: int, data: SupervisorDS, db: Session = Depends(get_db),
-                       u: User = Depends(get_current_user)):
-    """Cambia el supervisor del DS (revisor o admin)."""
-    from ...core.permisos import es_revisor
-    if not es_revisor(u):
-        raise HTTPException(403, "El supervisor lo cambia un revisor o el admin")
+@router.put("/expedientes/{exp_id}/equipo")
+def cambiar_equipo(exp_id: int, data: EquipoDS, db: Session = Depends(get_db),
+                   u: User = Depends(get_current_user)):
+    """El admin asigna el equipo del distribuidor: cualquier cantidad de front office, back office y supervisores."""
+    from ...core.permisos import rol
+    if rol(u) != "ADMIN":
+        raise HTTPException(403, "El equipo del distribuidor lo asigna el admin")
     exp = _get_exp(exp_id, db, u)
-    exp.supervisor_id = data.supervisor_id or None
-    if exp.supervisor_id and exp.etapa == "EN_SUPERVISION":
+    nuevos_sup = set(data.supervisor_ids) - set(exp.supervisor_ids)
+    exp.asignar_equipo("front", data.front_office_ids)
+    exp.asignar_equipo("back", data.back_office_ids)
+    exp.asignar_equipo("supervisor", data.supervisor_ids)
+    if nuevos_sup and exp.etapa in ("IPSS_EN_SUPERVISION", "IF_EN_SUPERVISION"):
         from ...services.aviso_service import avisar
-        avisar(db, [exp.supervisor_id], exp, f"Te asignaron la supervisión de {exp.nombre_distribuidor} {exp.anio_analisis}, que está esperando revisión.", u)
+        avisar(db, list(nuevos_sup), exp, f"Te asignaron la supervisión de {exp.nombre_distribuidor} "
+                                          f"{exp.anio_analisis}, que está esperando revisión.", u)
     db.commit()
+    db.refresh(exp)
     return _exp_item(exp, _nombres_usuarios(db))
 
 
@@ -175,7 +196,8 @@ def historial(exp_id: int, db: Session = Depends(get_db), u: User = Depends(get_
 @router.get("/distribuidores")
 def listar_ds(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     usuarios = _nombres_usuarios(db)
-    exps = _expedientes_visibles(db, u).all()
+    from ...core.permisos import filtrar_anio
+    exps = filtrar_anio(_expedientes_visibles(db, u), u).all()
     por_ds: dict[int, list] = {}
     for e in exps:
         if e.distribuidor_id:
@@ -303,24 +325,43 @@ class AccionIn(BaseModel):
 
 
 @router.post("/expedientes/{exp_id}/acciones/{accion}")
-def ejecutar_accion(exp_id: int, accion: str, data: AccionIn, db: Session = Depends(get_db),
+def ejecutar_accion(exp_id: int, accion: str, data: AccionIn, request: Request, db: Session = Depends(get_db),
                     u: User = Depends(get_current_user)):
     from ...services import flujo_service as fl
     try:
-        return fl.ejecutar(db, _get_exp(exp_id, db, u), accion, u, data.nota, data.mail)
+        return fl.ejecutar(db, _get_exp(exp_id, db, u), accion, u, data.nota, data.mail,
+                           link_dashboard=str(request.base_url).rstrip("/") + "/syngenta")
     except fl.FlujoError as e:
         raise HTTPException(400, str(e))
+
+
+@router.get("/expedientes/{exp_id}/ipss/{paso}")
+def ipss_congelado(exp_id: int, paso: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    """Resultado del Cruce de Base de Datos (1) o de la Tabla de Apertura (2) tal como se publicó en el IPSS."""
+    exp = _get_exp(exp_id, db, u)
+    ipss = exp.ipss if isinstance(exp.ipss, dict) else None
+    if not ipss or str(paso) not in (ipss.get("pasos") or {}):
+        raise HTTPException(404, "Este distribuidor no tiene IPSS publicado")
+    return {"fecha": ipss.get("fecha"), "user": ipss.get("user"), "publicacion_id": ipss.get("publicacion_id"),
+            "resultado": ipss["pasos"][str(paso)]}
 
 
 @router.get("/revisiones")
 def revisiones(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     """Bandeja del revisor: expedientes esperando revisión o el envío final a SYN."""
-    if u.role.value not in ("REVISOR", "ADMIN"):
-        raise HTTPException(403, "Solo revisores")
+    if u.role.value not in ("AUDITOR", "ADMIN"):
+        raise HTTPException(403, "Sin acceso")
     usuarios = _nombres_usuarios(db)
-    q = db.query(Expediente).filter(Expediente.etapa.in_(["EN_SUPERVISION", "PENDIENTE_VALIDACION"]))
-    if u.role.value == "REVISOR":   # el revisor ve los suyos y los que no tienen supervisor
-        q = q.filter((Expediente.supervisor_id == u.id) | (Expediente.supervisor_id.is_(None)))
+    from ...core.permisos import filtrar_anio
+    q = filtrar_anio(db.query(Expediente).filter(
+        Expediente.etapa.in_(["IPSS_EN_SUPERVISION", "IF_EN_SUPERVISION", "PENDIENTE_VALIDACION"])), u)
+    if u.role.value != "ADMIN":   # cada uno ve lo que le toca: supervisión (supervisor) y validación (front office)
+        from ...models.expediente import ExpedienteEquipo
+        def con(funcion):
+            return Expediente.id.in_(db.query(ExpedienteEquipo.expediente_id).filter(
+                ExpedienteEquipo.user_id == u.id, ExpedienteEquipo.funcion == funcion))
+        q = q.filter(((Expediente.etapa != "PENDIENTE_VALIDACION") & con("supervisor"))
+                     | ((Expediente.etapa == "PENDIENTE_VALIDACION") & con("front")))
     exps = q.order_by(Expediente.etapa_desde.asc()).all()
     return [_exp_item(e, usuarios) for e in exps]
 

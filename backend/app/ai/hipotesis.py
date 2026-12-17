@@ -70,11 +70,12 @@ PARAMETROS_IA = [
     "indicar que el DS vende otras marcas: tratalos como HALLAZGO a revisar (no como ruido), y "
     "si el texto menciona otra marca o empresa, señalalo.",
     # Regla del negocio (O&G): tipo de cambio homogéneo.
-    "Todos los montos en USD (ARCA y gestión) se convierten con la cotización del BCRA del día: lo "
-    "que está en pesos se divide por esa cotización, y lo que está en dólares se pasa primero a pesos "
-    "con el tipo de cambio del comprobante. Los comprobantes con estado DIF_CAMBIO estaban en dólares "
-    "sin su cotización: su diferencia es de tipo de cambio, no un error del DS; no los presentes como "
-    "venta no declarada ni como error de registración.",
+    "Montos en USD (ARCA y gestión): lo que está en pesos se divide por la cotización del día del "
+    "maestro de tipos de cambio; lo que está en dólares queda en dólares, sin convertir. Si un lado "
+    "está en dólares y el otro en pesos, la diferencia puede ser solo de cotización: los comprobantes "
+    "con estado DIF_CAMBIO cierran con la cotización de la operación (o están en dólares sin cotización "
+    "informada): su diferencia es de tipo de cambio, no un error del DS; no los presentes como venta "
+    "no declarada ni como error de registración.",
     # Regla del negocio (O&G): justificaciones estándar del Cruce CRM.
     "El Cruce CRM cruza por producto (descripción homogénea) + comprobante (tipo, punto de venta y "
     "número) + CUIT, solo lo facturado Agroquímico SI / Syngenta SI. Lo que cruza con la misma "

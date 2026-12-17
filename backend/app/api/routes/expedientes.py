@@ -38,20 +38,23 @@ def listar_expedientes(
     current_user: User = Depends(get_current_user),
 ):
     # Expedientes propios + aquellos en los que es colaborador (Admin ve todos)
+    from ...core.permisos import filtro_visibles, filtrar_anio
     if ve_todos(current_user):
         q = db.query(Expediente)
     else:
-        # Subquery para los IDs en los que es colaborador
-        colab_ids = db.query(expediente_colaboradores.c.expediente_id).filter(
-            expediente_colaboradores.c.user_id == current_user.id
-        )
-        q = db.query(Expediente).filter(
-            or_(
-                Expediente.user_id == current_user.id,
-                Expediente.id.in_(colab_ids),
-            )
-        )
+        q = db.query(Expediente).filter(filtro_visibles(db, current_user))
+    q = filtrar_anio(q, current_user)
     return q.order_by(Expediente.created_at.desc()).all()
+
+
+@router.get("/anios")
+def anios(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Años con distribuidores que el usuario puede ver (para el selector de año), sin filtrar por año."""
+    from ...core.permisos import filtro_visibles
+    q = db.query(Expediente.anio_analisis).distinct()
+    if not ve_todos(current_user):
+        q = q.filter(filtro_visibles(db, current_user))
+    return sorted({a for (a,) in q.all() if a}, reverse=True)
 
 
 @router.post("", response_model=ExpedienteResponse)
@@ -61,15 +64,18 @@ def crear_expediente(
     current_user: User = Depends(get_current_user),
 ):
     if current_user.role.value not in ("AUDITOR", "ADMIN"):
-        raise HTTPException(403, "Los distribuidores los crean los auditores")
+        raise HTTPException(403, "Los distribuidores los crea el equipo de O&G")
     exp = Expediente(
         nombre_distribuidor=data.nombre_distribuidor,
         cuit_distribuidor=data.cuit_distribuidor,
         anio_analisis=data.anio_analisis,
         user_id=current_user.id,
-        supervisor_id=current_user.supervisor_id,
         pasos_completados=[],
     )
+    # Equipo inicial (después lo asigna el admin): quien lo crea es front y back; su supervisor predeterminado
+    exp.asignar_equipo("front", [current_user.id])
+    exp.asignar_equipo("back", [current_user.id])
+    exp.asignar_equipo("supervisor", [current_user.supervisor_id])
     db.add(exp)
     db.flush()
     from ...services.crm_service import vincular_expediente
@@ -247,6 +253,9 @@ def _get_exp_acceso(exp_id: int, db: Session, user: User) -> Expediente:
     if exp.user_id == user.id:
         return exp
     if ve_todos(user):
+        return exp
+    from ...core.permisos import funciones
+    if funciones(user, exp):
         return exp
     # Verificar si es colaborador
     es_colab = db.query(expediente_colaboradores).filter(

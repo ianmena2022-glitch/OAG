@@ -48,10 +48,14 @@ class ExpedienteResponse(BaseModel):
     updated_at: Optional[datetime]
     archivos: List[ArchivoResponse] = []
     revision1_aprobada: Optional[bool] = False
+    ipss_publicado: Optional[bool] = False
+    ipss_fecha: Optional[str] = None
     observaciones: Optional[str] = None
     etapa_desde: Optional[datetime] = None
     etapa_comentario: Optional[str] = None
-    supervisor_id: Optional[int] = None
+    front_office_ids: List[int] = []
+    back_office_ids: List[int] = []
+    supervisor_ids: List[int] = []
     puede_editar: bool = True
     motivo_solo_lectura: Optional[str] = None
     soy_miembro: bool = True

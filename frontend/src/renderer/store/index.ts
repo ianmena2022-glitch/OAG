@@ -3,16 +3,19 @@ import { persist } from 'zustand/middleware'
 
 export type UserRole = 'ADMIN' | 'AUDITOR' | 'TECNICO' | 'REVISOR' | 'LECTOR' | 'SYNGENTA'
 /** Roles que no modifican nada (ver backend/app/core/permisos.py) */
-export const esSoloLectura = (role?: UserRole) => role === 'TECNICO' || role === 'LECTOR' || role === 'SYNGENTA'
+export const esSoloLectura = (role?: UserRole) => role === 'SYNGENTA'
 /** Syngenta (el cliente): solo ve el CRM y el dashboard */
 export const esSyngenta = (role?: UserRole) => role === 'SYNGENTA'
 export const puedeCrearExpedientes = (role?: UserRole) => role === 'AUDITOR' || role === 'ADMIN'
-/** Etapas del CRM que el auditor marca a mano (el resto las mueve el sistema o el revisor) */
-export const ETAPAS_MANUALES_AUDITOR = ['NO_INICIADO', 'CONTACTADO', 'BAJADA_PENDIENTE', 'BAJADA_PROGRAMADA', 'EN_PROCESO', 'INFO_FALTANTE']
+/** Etapas del CRM que el equipo marca a mano (el resto las mueven los botones del flujo) */
+export const ETAPAS_MANUALES_AUDITOR = ['NO_INICIADO', 'CONTACTADO', 'BAJADA_PENDIENTE', 'BAJADA_PROGRAMADA', 'IPSS_EN_PROCESO', 'IPSS_INFO_FALTANTE', 'IF_EN_PROCESO', 'IF_INFO_FALTANTE']
 export const NOMBRE_ROL: Record<string, string> = {
-  ADMIN: 'Administrador', AUDITOR: 'Auditor', TECNICO: 'Técnico', REVISOR: 'Revisor', LECTOR: 'Solo lectura', SYNGENTA: 'Syngenta',
+  ADMIN: 'Administrador', AUDITOR: 'Equipo O&G', TECNICO: 'Equipo O&G', REVISOR: 'Equipo O&G', LECTOR: 'Equipo O&G', SYNGENTA: 'Syngenta',
 }
-export const esRevisor = (role?: UserRole) => role === 'REVISOR' || role === 'ADMIN'
+/** Funciones de administración (antes, también del revisor) */
+export const esRevisor = (role?: UserRole) => role === 'ADMIN'
+/** Equipo O&G o admin: ve la bandeja de supervisiones (la propia) */
+export const esEquipo = (role?: UserRole) => role === 'AUDITOR' || role === 'ADMIN'
 
 interface User {
   id: number
@@ -32,6 +35,12 @@ interface AuthState {
   login: (user: User, token: string) => void
   logout: () => void
 }
+
+/** Año elegido arriba a la izquierda: filtra toda la app. '' = todos los años. Arranca siempre en el año actual. */
+export const useAnioStore = create<{ anio: string; setAnio: (a: string) => void }>()((set) => ({
+  anio: String(new Date().getFullYear()),
+  setAnio: (anio) => set({ anio }),
+}))
 
 export const useAuthStore = create<AuthState>()(
   persist(

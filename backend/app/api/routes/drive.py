@@ -58,7 +58,8 @@ def estado(u: User = Depends(get_current_user)):
 @router.get("/arbol")
 def arbol(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     """Años → DS/expediente → carpetas, con cantidad de archivos en cada una."""
-    exps = _expedientes_visibles(db, u).order_by(
+    from ...core.permisos import filtrar_anio
+    exps = filtrar_anio(_expedientes_visibles(db, u), u).order_by(
         Expediente.anio_analisis.desc(), Expediente.nombre_distribuidor).all()
     ids = [e.id for e in exps] or [-1]
     conteo = {(eid, c): n for eid, c, n in db.query(
@@ -92,7 +93,8 @@ def listar(expediente_id: Optional[int] = None, carpeta: Optional[str] = None,
         _get_exp(expediente_id, db, u)
         query = query.filter(DriveArchivo.expediente_id == expediente_id)
     else:
-        visibles = [e.id for e in _expedientes_visibles(db, u).all()] or [-1]
+        from ...core.permisos import filtrar_anio
+        visibles = [e.id for e in filtrar_anio(_expedientes_visibles(db, u), u).all()] or [-1]
         query = query.filter(DriveArchivo.expediente_id.in_(visibles))
     if carpeta:
         query = query.filter(DriveArchivo.carpeta == carpeta)

@@ -367,7 +367,7 @@ function Redactar({ inicial, cerrar, creado }: { inicial: { expediente_id?: numb
 }
 
 const MAILS_FLUJO: [string, string][] = [
-  ['MAIL_APERTURA_SYN', 'Botón: tabla de apertura a SYN (al aprobar la 1ª revisión)'],
+  ['MAIL_APERTURA_SYN', 'Botón: tabla de apertura a SYN (al aprobar la supervisión del IPSS)'],
   ['MAIL_CIERRE', 'Botón: pedido de reunión de cierre al DS'],
   ['MAIL_INFORME_DS', 'Botón: informe final y certificación al DS'],
   ['MAIL_INFORME_SYN', 'Aviso a Syngenta al publicar en su dashboard'],

@@ -99,12 +99,14 @@ def stock_del_ds(db, exp_id: int) -> list:
 
 
 def _exigir_primera_revision(exp):
-    """Con el Cruce de Base de Datos, la Tabla de Apertura y el Análisis Producto Ventas hechos, no se sigue hasta que el revisor apruebe la
-    primera etapa (etapa 7 del CRM en adelante)."""
-    if not exp.revision1_aprobada:
+    """El Análisis Producto Ventas, el Cruce CRM y el Informe Ejecutivo son del informe final:
+    se hacen después de que el IPSS (Cruce de Base de Datos + Tabla de Apertura) se aprobó
+    y se publicó a Syngenta."""
+    from ...services.crm_service import ipss_publicado
+    if not ipss_publicado(exp):
         raise HTTPException(
-            400, "La primera etapa (Cruce de Base de Datos, Tabla de Apertura y Análisis Producto Ventas) tiene que estar revisada y aprobada por el revisor "
-                 "antes de seguir con los pasos siguientes. Mandala a revisión desde el expediente.")
+            400, "Primero va el IPSS: con el Cruce de Base de Datos y la Tabla de Apertura hechos, mandalo a "
+                 "supervisión y, cuando se apruebe, publicalo para Syngenta. Después se sigue con el informe final.")
 
 
 def _marcar_paso_completado(exp, paso, db):
@@ -725,6 +727,7 @@ def ejecutar_paso2(
     current_user: User = Depends(get_current_user),
 ):
     exp = _get_exp(exp_id, db, current_user)
+    _exigir_primera_revision(exp)
 
     # Va después de la Tabla de Apertura: usa los conceptos que marcó la IA ahí
     if PASO_APERTURA not in (exp.pasos_completados or []):

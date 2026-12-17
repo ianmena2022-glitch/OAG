@@ -5,26 +5,25 @@ import { pasosAPI } from '../lib/api'
 import { useNotificationStore } from '../store'
 import { cn, downloadBlob } from '../lib/utils'
 
-/** El Cruce CRM y el Informe Ejecutivo no se ejecutan hasta que el revisor aprueba la primera etapa (Cruce de Base de Datos, Tabla de Apertura y Análisis Producto Ventas). */
-export const bloqueadoPorRevision = (exp: { revision1_aprobada?: boolean }) => !exp?.revision1_aprobada
+/** El Análisis Producto Ventas, el Cruce CRM y el Informe Ejecutivo son del informe final:
+ *  se hacen después de publicar el IPSS (Cruce de Base de Datos + Tabla de Apertura). */
+export const bloqueadoPorRevision = (exp: { ipss_publicado?: boolean }) => !exp?.ipss_publicado
 
-export function AvisoRevision({ expediente }: { expediente: { revision1_aprobada?: boolean; etapa?: string } }) {
+export function AvisoRevision({ expediente }: { expediente: { ipss_publicado?: boolean; revision1_aprobada?: boolean; etapa?: string } }) {
   if (!bloqueadoPorRevision(expediente)) return null
-  const enRevision = expediente.etapa === 'EN_SUPERVISION'
+  const texto = expediente.etapa === 'IPSS_EN_SUPERVISION'
+    ? <>El IPSS (Cruce de Base de Datos y Tabla de Apertura) <b>está en supervisión</b>. Cuando el supervisor lo apruebe (y con eso lo publique para Syngenta) vas a poder seguir con este paso.</>
+    : <>Este paso es del informe final. Primero va el IPSS: con el Cruce de Base de Datos y la Tabla de Apertura hechos, el back office lo manda
+      a supervisión con "Enviar IPSS a supervisión" y, al aprobarlo, el supervisor lo publica para Syngenta.</>
   return (
     <div className="card p-3 border-amber-300 bg-amber-50 flex items-start gap-2">
       <Lock size={14} className="text-amber-700 flex-shrink-0 mt-0.5" />
-      <p className="text-xs text-amber-900">
-        {enRevision
-          ? <>La primera etapa (Cruce de Base de Datos, Tabla de Apertura y Análisis Producto Ventas) <b>está en supervisión</b>. Cuando el revisor la apruebe vas a poder seguir con este paso.</>
-          : <>Para seguir, la primera etapa (Cruce de Base de Datos, Tabla de Apertura y Análisis Producto Ventas) tiene que estar <b>revisada y aprobada</b>. Mandala a revisión con el botón
-            "Enviar a revisión" del panel del distribuidor.</>}
-      </p>
+      <p className="text-xs text-amber-900">{texto}</p>
     </div>
   )
 }
 
-/** Botón + visor del informe final tal como saldría ahora (para el revisor). */
+/** Botón + visor del informe final tal como saldría ahora (para el supervisor). */
 export function BotonVistaPrevia({ expId, className }: { expId: number; className?: string }) {
   const [abierto, setAbierto] = useState(false)
   return (

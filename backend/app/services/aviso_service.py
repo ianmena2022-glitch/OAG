@@ -7,11 +7,11 @@ from ..models.expediente import Expediente
 
 
 def destinatarios_revision(db: Session, exp: Expediente) -> list[int]:
-    """El supervisor asignado; si no hay, todos los revisores activos."""
-    if exp.supervisor_id:
-        return [exp.supervisor_id]
+    """El supervisor asignado; si no hay, los admins (para que lo asignen)."""
+    if exp.supervisor_ids:
+        return list(exp.supervisor_ids)
     return [u.id for u in db.query(User).filter(User.is_active == True).all()  # noqa: E712
-            if (u.role.value if hasattr(u.role, "value") else u.role) == "REVISOR"]
+            if (u.role.value if hasattr(u.role, "value") else u.role) == "ADMIN"]
 
 
 def avisar(db: Session, user_ids: list[int], exp: Expediente, texto: str, actor: User | None = None) -> None:

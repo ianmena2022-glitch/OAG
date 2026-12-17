@@ -14,22 +14,42 @@ ETAPAS = [
     ("CONTACTADO", "2. Distribuidor contactado"),
     ("BAJADA_PENDIENTE", "3. Pendiente reunión de bajada de datos"),
     ("BAJADA_PROGRAMADA", "4. Programada reunión de bajada de datos"),
-    ("EN_PROCESO", "5. En proceso"),
-    ("INFO_FALTANTE", "6. Información faltante"),
-    ("EN_SUPERVISION", "7. En supervisión"),
-    ("PENDIENTE_CIERRE", "8. Pendiente reunión de cierre"),
-    ("CIERRE_PROGRAMADO", "9. Reunión de cierre programada"),
-    ("PENDIENTE_VALIDACION", "10. Pendiente de validación"),
-    ("REPORTADO", "11. Reportado"),
+    # IPSS = Informe Preliminar de Shelf Share (Cruce de Base de Datos + Tabla de Apertura)
+    ("IPSS_EN_PROCESO", "5. IPSS - En proceso"),
+    ("IPSS_INFO_FALTANTE", "6. IPSS - Información faltante"),
+    ("IPSS_EN_SUPERVISION", "7. IPSS - En supervisión"),
+    ("IPSS_REPORTADO", "8. IPSS - Reportado"),
+    # IF = Informe Final (se rehacen todos los pasos, con la información que falte)
+    ("IF_EN_PROCESO", "9. IF - En proceso"),
+    ("IF_INFO_FALTANTE", "10. IF - Información faltante"),
+    ("IF_EN_SUPERVISION", "11. IF - En supervisión"),
+    ("PENDIENTE_CIERRE", "12. Pendiente reunión de cierre"),
+    ("CIERRE_PROGRAMADO", "13. Reunión de cierre programada"),
+    ("PENDIENTE_VALIDACION", "14. Pendiente de validación"),
+    ("IF_REPORTADO", "15. IF - Reportado"),
+    ("MUESTREO_INICIADO", "16. Muestreo iniciado"),
+    ("MUESTREO_FINALIZADO", "17. Muestreo finalizado"),
+    ("PROCESO_FINALIZADO", "18. Proceso finalizado"),
 ]
 ETAPA_CODIGOS = [c for c, _ in ETAPAS]
 ETAPA_COLOR = {
     "NO_INICIADO": "#e2e8f0", "CONTACTADO": "#94a3b8", "BAJADA_PENDIENTE": "#7dd3fc", "BAJADA_PROGRAMADA": "#0ea5e9",
-    "EN_PROCESO": "#17E8C4", "INFO_FALTANTE": "#f87171", "EN_SUPERVISION": "#fbbf24", "PENDIENTE_CIERRE": "#fb923c",
-    "CIERRE_PROGRAMADO": "#f472b6", "PENDIENTE_VALIDACION": "#a78bfa", "REPORTADO": "#16a34a",
+    "IPSS_EN_PROCESO": "#5eead4", "IPSS_INFO_FALTANTE": "#fca5a5", "IPSS_EN_SUPERVISION": "#fde68a", "IPSS_REPORTADO": "#86efac",
+    "IF_EN_PROCESO": "#17E8C4", "IF_INFO_FALTANTE": "#f87171", "IF_EN_SUPERVISION": "#fbbf24", "PENDIENTE_CIERRE": "#fb923c",
+    "CIERRE_PROGRAMADO": "#f472b6", "PENDIENTE_VALIDACION": "#a78bfa", "IF_REPORTADO": "#16a34a",
+    "MUESTREO_INICIADO": "#60a5fa", "MUESTREO_FINALIZADO": "#3b82f6", "PROCESO_FINALIZADO": "#1e3a8a",
 }
-# Al pasar a estos estados el comentario es obligatorio (en el resto, opcional)
-COMENTARIO_OBLIGATORIO = ("BAJADA_PENDIENTE", "INFO_FALTANTE")
+# El comentario es obligatorio al pasar a estos estados (en el resto es opcional)
+COMENTARIO_OBLIGATORIO = ("BAJADA_PENDIENTE", "IPSS_INFO_FALTANTE", "IF_INFO_FALTANTE")
+# Syngenta no ve el muestreo: para ella esos estados se muestran como "IF - Reportado"
+OCULTAS_SYNGENTA = ("MUESTREO_INICIADO", "MUESTREO_FINALIZADO", "PROCESO_FINALIZADO")
+ETAPAS_IPSS = ("IPSS_EN_PROCESO", "IPSS_INFO_FALTANTE", "IPSS_EN_SUPERVISION")
+ETAPAS_SUPERVISION = ("IPSS_EN_SUPERVISION", "IF_EN_SUPERVISION")
+# Estados del circuito anterior que se parten en IPSS o IF según si la
+# primera revisión ya estaba aprobada
+ETAPAS_PARTIDAS = {"EN_PROCESO": ("IPSS_EN_PROCESO", "IF_EN_PROCESO"),
+                   "INFO_FALTANTE": ("IPSS_INFO_FALTANTE", "IF_INFO_FALTANTE"),
+                   "EN_SUPERVISION": ("IPSS_EN_SUPERVISION", "IF_EN_SUPERVISION")}
 # Las plantillas de estos estados son el mail estándar que LLEVA al estado: al
 # enviarse, el DS pasa a ese estado. El borrador se arma al crear el DS
 # (contacto) o al entrar al estado previo (programación de bajada).
@@ -42,23 +62,23 @@ ETAPA_INICIAL = ETAPA_CODIGOS[0]
 # Etapas del circuito anterior (17) → estado nuevo, y si ya tenía aprobada la primera revisión
 ETAPAS_VIEJAS = {
     "CREACION": ("CONTACTADO", False), "CONTACTO_INICIAL": ("CONTACTADO", False),
-    "BAJADA_AGENDADA": ("BAJADA_PROGRAMADA", False), "BAJADA_REALIZADA": ("EN_PROCESO", False),
-    "INICIO_AUDITORIA": ("EN_PROCESO", False), "AUDITORIA": ("EN_PROCESO", False),
-    "EJECUCION_P1": ("EN_PROCESO", False), "REVISION_P1": ("EN_SUPERVISION", False),
-    "APERTURA_A_SYN": ("EN_PROCESO", True), "EJECUCION_RESTO": ("EN_PROCESO", True),
-    "ENVIADO_REVISION": ("EN_SUPERVISION", True), "REVISION_EJECUTADA": ("PENDIENTE_CIERRE", True),
+    "BAJADA_AGENDADA": ("BAJADA_PROGRAMADA", False), "BAJADA_REALIZADA": ("IPSS_EN_PROCESO", False),
+    "INICIO_AUDITORIA": ("IPSS_EN_PROCESO", False), "AUDITORIA": ("IPSS_EN_PROCESO", False),
+    "EJECUCION_P1": ("IPSS_EN_PROCESO", False), "REVISION_P1": ("IPSS_EN_SUPERVISION", False),
+    "APERTURA_A_SYN": ("IF_EN_PROCESO", True), "EJECUCION_RESTO": ("IF_EN_PROCESO", True),
+    "ENVIADO_REVISION": ("IF_EN_SUPERVISION", True), "REVISION_EJECUTADA": ("PENDIENTE_CIERRE", True),
     "CIERRE_SOLICITADO": ("PENDIENTE_CIERRE", True), "CIERRE_AGENDADO": ("PENDIENTE_CIERRE", True),
     "CIERRE_REALIZADO": ("PENDIENTE_CIERRE", True), "INFORME_A_DS": ("PENDIENTE_VALIDACION", True),
     "DS_APROBO": ("PENDIENTE_VALIDACION", True), "INFORME_ENVIADO": ("PENDIENTE_VALIDACION", True),
-    "INFORME_A_SYN": ("REPORTADO", True), "CERRADO": ("REPORTADO", True), "FIN": ("REPORTADO", True),
+    "INFORME_A_SYN": ("IF_REPORTADO", True), "CERRADO": ("IF_REPORTADO", True), "FIN": ("IF_REPORTADO", True), "REPORTADO": ("IF_REPORTADO", True),
 }
 
 # Mails de los botones del flujo (Mails → Plantillas): código → nombre
 MAILS_FLUJO = [
-    ("MAIL_APERTURA_SYN", "Botón: tabla de apertura a SYN (al aprobar la primera revisión)"),
     ("MAIL_CIERRE", "Botón: pedido de reunión de cierre al DS"),
     ("MAIL_INFORME_DS", "Botón: informe final y certificación al DS"),
-    ("MAIL_INFORME_SYN", "Aviso a Syngenta al publicar en su dashboard (actualización o informe final)"),
+    ("MAIL_INFORME_SYN", "Aviso a Syngenta al publicar en su dashboard (IPSS, actualización o informe final)"),
+    ("MAIL_MUESTREO", "Botón: mail estándar de muestreo al DS (pasa a \"Muestreo iniciado\")"),
 ]
 PLANTILLAS_VIEJAS = {"APERTURA_A_SYN": "MAIL_APERTURA_SYN", "CIERRE_SOLICITADO": "MAIL_CIERRE",
                      "INFORME_A_DS": "MAIL_INFORME_DS", "INFORME_A_SYN": "MAIL_INFORME_SYN",

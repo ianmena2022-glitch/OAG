@@ -30,6 +30,9 @@ def get_current_user(
     # Permisos generales por rol (ver core/permisos.py)
     from .permisos import controlar_solo_lectura
     user._pedido = (request.method, request.url.path)
+    # Año elegido arriba a la izquierda (encabezado X-Anio; vacío = todos los años)
+    a = (request.headers.get("x-anio") or "").strip()
+    user._anio = int(a) if a.isdigit() else None
     controlar_solo_lectura(user, request.method, request.url.path)
     return user
 

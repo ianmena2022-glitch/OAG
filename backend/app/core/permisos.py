@@ -1,35 +1,40 @@
-"""Permisos por rol, en un solo lugar.
+"""Permisos, en un solo lugar.
 
-| Rol      | Ve                         | Modifica                                                        |
-|----------|----------------------------|-----------------------------------------------------------------|
-| ADMIN    | todo                       | todo (también aprueba revisiones y envía a SYN)                 |
-| REVISOR  | todo                       | cualquier expediente (corrige él mismo o devuelve); aprueba,    |
-|          |                            | pide cierre, envía informe al DS y a SYN. No crea expedientes   |
-|          |                            | ni aprueba los suyos (dueño o colaborador)                       |
-| AUDITOR  | sus expedientes y donde    | sus expedientes, salvo mientras están EN REVISIÓN (los toca el  |
-|          | colabora                   | revisor); etapas del CRM: solo las manuales                      |
-| TECNICO  | todo + logs                | nada (solo herramientas de soporte: revisar con IA/aprendizajes) |
-| LECTOR   | todo (CRM, informes, mails)| nada                                                             |
+Roles generales (los da el admin en Administración → Usuarios):
+| Rol        | Ve                                   | Modifica                                       |
+|------------|--------------------------------------|------------------------------------------------|
+| ADMIN      | todo                                 | todo; asigna el equipo de cada distribuidor    |
+| AUDITOR    | (se muestra como "Equipo O&G") los   | lo que le toca según su función en cada DS     |
+|            | distribuidores donde tiene una       |                                                |
+|            | función o colabora                   |                                                |
+| SYNGENTA   | solo su dashboard                    | nada                                           |
+
+Funciones por distribuidor (las asigna el admin en el panel del DS):
+- front office: contacta al DS, le manda los mails (bajada, cierre, informe,
+  muestreo) y publica el informe final para Syngenta;
+- back office: ejecuta los pasos y manda a supervisión;
+- supervisor: aprueba o devuelve, y al aprobar el IPSS lo publica para Syngenta.
+Con el distribuidor en supervisión, solo el supervisor (o el admin) lo modifica.
 
 Las reglas de escritura generales se aplican en `get_current_user` (todo lo
-que no sea GET) y `_get_exp` (expediente en revisión), así ningún endpoint
+que no sea GET) y `_get_exp` (expediente en supervisión), así ningún endpoint
 nuevo se las saltea.
 """
 from typing import Optional
 
 from fastapi import HTTPException
 
-VEN_TODO = ("ADMIN", "REVISOR", "TECNICO", "LECTOR", "SYNGENTA")
-SOLO_LECTURA = ("TECNICO", "LECTOR", "SYNGENTA")
+VEN_TODO = ("ADMIN", "SYNGENTA")
+SOLO_LECTURA = ("SYNGENTA",)
 # Syngenta (el cliente, con su cuenta) solo accede a su dashboard: estado de cada DS y lo publicado
 PERMITIDO_SYNGENTA = ("/api/auth", "/api/portal/syngenta", "/api/portal/archivo")
-REVISORES = ("REVISOR", "ADMIN")
-ETAPAS_EN_REVISION = ("EN_SUPERVISION",)
+REVISORES = ("ADMIN",)
+ETAPAS_EN_REVISION = ("IPSS_EN_SUPERVISION", "IF_EN_SUPERVISION")
 # Etapas que el auditor puede marcar a mano, y solo estando en una de ellas (el
 # resto las mueve el sistema o el revisor). Información faltante va y vuelve de
 # En proceso a mano.
 ETAPAS_MANUALES_AUDITOR = ("NO_INICIADO", "CONTACTADO", "BAJADA_PENDIENTE", "BAJADA_PROGRAMADA",
-                           "EN_PROCESO", "INFO_FALTANTE")
+                           "IPSS_EN_PROCESO", "IPSS_INFO_FALTANTE", "IF_EN_PROCESO", "IF_INFO_FALTANTE")
 
 
 def pedido(u) -> tuple[str, str]:
@@ -75,13 +80,15 @@ def controlar_solo_lectura(u, metodo: str, ruta: str) -> None:
 
 
 def controlar_edicion_expediente(u, exp) -> None:
-    """Auditor + expediente en revisión → no se modifica (salvo mails y chat)."""
+    """Distribuidor en supervisión → solo lo modifica su supervisor (o el admin), salvo mails y chat."""
     metodo, ruta = pedido(u)
     if not es_escritura(metodo) or rol(u) != "AUDITOR" or exp.etapa not in ETAPAS_EN_REVISION:
         return
+    if u.id in exp.supervisor_ids:
+        return
     if any(p in ruta for p in _PERMITIDO_EN_REVISION):
         return
-    raise HTTPException(403, "El distribuidor está en revisión: lo puede corregir el revisor o devolvértelo")
+    raise HTTPException(403, "El distribuidor está en supervisión: lo puede corregir el supervisor o devolverlo")
 
 
 def puede_editar(u, exp) -> tuple[bool, Optional[str]]:
@@ -89,14 +96,45 @@ def puede_editar(u, exp) -> tuple[bool, Optional[str]]:
     r = rol(u)
     if r in SOLO_LECTURA:
         return False, "Tu usuario es de solo lectura"
-    if r == "AUDITOR" and exp.etapa in ETAPAS_EN_REVISION:
-        return False, "El distribuidor está en supervisión: lo puede corregir el revisor o devolvértelo"
+    if r == "AUDITOR" and exp.etapa in ETAPAS_EN_REVISION and u.id not in exp.supervisor_ids:
+        return False, "El distribuidor está en supervisión: lo puede corregir el supervisor o devolverlo"
     return True, None
+
+
+def funciones(u, exp) -> set:
+    """Funciones del usuario en el distribuidor: front, back, supervisor."""
+    return {m.funcion for m in (getattr(exp, "equipo", None) or []) if m.user_id == u.id}
+
+
+def tiene_funcion(u, exp, *nombres) -> bool:
+    """El admin siempre; el resto, si tiene alguna de esas funciones en el DS."""
+    return rol(u) == "ADMIN" or bool(funciones(u, exp) & set(nombres))
+
+
+def anio_sel(u):
+    """Año elegido en el selector de la app (None = todos)."""
+    return getattr(u, "_anio", None)
+
+
+def filtrar_anio(q, u):
+    """Listados: solo los distribuidores del año elegido. Las fichas y los accesos directos no se filtran."""
+    from ..models.expediente import Expediente
+    a = anio_sel(u)
+    return q.filter(Expediente.anio_analisis == a) if a else q
+
+
+def filtro_visibles(db, u):
+    """Condición SQL de los distribuidores que ve un usuario del equipo."""
+    from sqlalchemy import or_
+    from ..models.expediente import Expediente, ExpedienteEquipo, expediente_colaboradores
+    colab = db.query(expediente_colaboradores.c.expediente_id).filter(expediente_colaboradores.c.user_id == u.id)
+    equipo = db.query(ExpedienteEquipo.expediente_id).filter(ExpedienteEquipo.user_id == u.id)
+    return or_(Expediente.user_id == u.id, Expediente.id.in_(colab), Expediente.id.in_(equipo))
 
 
 def es_miembro(db, u, exp) -> bool:
     from ..models.expediente import expediente_colaboradores
-    if exp.user_id == u.id:
+    if exp.user_id == u.id or funciones(u, exp):
         return True
     return db.query(expediente_colaboradores).filter(
         expediente_colaboradores.c.expediente_id == exp.id,

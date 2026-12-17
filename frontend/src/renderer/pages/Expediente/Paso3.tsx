@@ -8,6 +8,7 @@ import DataTable, { Column } from '../../components/DataTable'
 import { Play, Loader, Info, AlertTriangle, CheckCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback from '../../components/PasoFeedback'
+import { AvisoRevision, bloqueadoPorRevision } from '../../components/VistaPreviaInforme'
 
 interface Props { expediente: any }
 
@@ -112,6 +113,7 @@ export default function Paso3({ expediente }: Props) {
 
   return (
     <div className="space-y-5">
+      <AvisoRevision expediente={expediente} />
       <div>
         <h2 className="text-base font-semibold text-oag-text">Análisis Producto Ventas</h2>
         <p className="text-xs text-oag-muted mt-0.5">
@@ -146,7 +148,7 @@ export default function Paso3({ expediente }: Props) {
         <button
           className="btn-primary flex items-center gap-2 flex-shrink-0"
           onClick={() => ejecutarMutation.mutate()}
-          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending}
+          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente)}
         >
           {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
           {ejecutarMutation.isPending ? 'Procesando...' : 'Ejecutar Análisis'}

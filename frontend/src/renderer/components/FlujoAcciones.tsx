@@ -1,16 +1,19 @@
 import React, { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Send, Undo2, CheckCircle, Loader, X, Paperclip, Lock } from 'lucide-react'
+import { Send, Undo2, CheckCircle, Loader, X, Paperclip, Lock, CheckSquare } from 'lucide-react'
 import { crmAPI } from '../lib/api'
 import { useNotificationStore } from '../store'
 import { cn } from '../lib/utils'
 
 const TEXTO: Record<string, { label: string; icon: any; clase: string }> = {
-  enviar_revision: { label: 'Enviar a revisión', icon: Send, clase: 'btn-primary' },
+  enviar_revision: { label: 'Enviar a supervisión', icon: Send, clase: 'btn-primary' },
   devolver: { label: 'Devolver al auditor', icon: Undo2, clase: 'btn-secondary' },
   aprobar: { label: 'Aprobar revisión', icon: CheckCircle, clase: 'btn-primary' },
   pedir_cierre: { label: 'Pedir reunión de cierre al DS', icon: Send, clase: 'btn-primary' },
   enviar_informe_ds: { label: 'Enviar informe y certificación al DS', icon: Send, clase: 'btn-primary' },
+  iniciar_muestreo: { label: 'Enviar mail de muestreo al DS', icon: Send, clase: 'btn-primary' },
+  finalizar_muestreo: { label: 'Muestreo finalizado (se recibieron los documentos)', icon: CheckSquare, clase: 'btn-secondary' },
+  validar_muestreo: { label: 'Validar muestreo y finalizar el proceso', icon: CheckCircle, clase: 'btn-primary' },
 }
 
 /** Botones del flujo que mueven la etapa del CRM (y mandan su mail si corresponde). */
@@ -28,9 +31,9 @@ export default function FlujoAcciones({ expId, solo, className }: { expId: numbe
         const base = TEXTO[a.accion]
         if (!base) return null
         const t = a.accion === 'aprobar'
-          ? { ...base, label: a.primera_revision ? 'Aprobar 1ª etapa y enviar apertura a SYN' : 'Aprobar revisión final' }
+          ? { ...base, label: a.primera_revision ? 'Aprobar y publicar IPSS para Syngenta' : 'Aprobar informe final' }
           : a.accion === 'enviar_revision'
-            ? { ...base, label: a.primera_revision ? 'Enviar 1ª etapa a revisión' : 'Enviar a revisión final' }
+            ? { ...base, label: a.primera_revision ? 'Enviar IPSS a supervisión' : 'Enviar informe final a supervisión' }
             : base
         const Icon = t.icon
         if (a.bloqueada) {
@@ -70,7 +73,8 @@ function Confirmar({ expId, accion, cerrar }: { expId: number; accion: string; c
     setEnviando(true)
     try {
       const r = await crmAPI.ejecutarAccion(expId, accion, { nota: nota || undefined, mail: m || undefined })
-      push('success', r.data.mail_enviado_a ? `Mail enviado a ${r.data.mail_enviado_a}. Etapa: ${r.data.etapa_nombre}` : `Etapa: ${r.data.etapa_nombre}`)
+      push('success', (r.data.mail_enviado_a ? `Mail enviado a ${r.data.mail_enviado_a}. Etapa: ${r.data.etapa_nombre}` : `Etapa: ${r.data.etapa_nombre}`)
+        + (r.data.aviso_mail ? `. ${r.data.aviso_mail}` : ''))
       qc.invalidateQueries()
       cerrar()
     } catch (e: any) {
@@ -90,6 +94,14 @@ function Confirmar({ expId, accion, cerrar }: { expId: number; accion: string; c
         {pv && (
           <>
             <p className="text-xs text-oag-muted">El distribuidor va a pasar a <b className="text-oag-text">{pv.destino_nombre}</b>.</p>
+            {accion === 'aprobar' && pv.primera_revision && (
+              <p className="text-xs text-oag-text bg-amber-50 border border-amber-200 rounded px-3 py-2">
+                Al aprobarlo se arma el Excel del IPSS (resumen del Cruce de Base de Datos, tabla de apertura y stock de competencia), se publica en el
+                dashboard de Syngenta y se avisa por mail a Syngenta (plantilla "Aviso a Syngenta"). El Cruce de Base de Datos y la Tabla de
+                Apertura quedan <b>congelados</b> como IPSS y se sigue trabajando el informe final desde el primer paso.
+              </p>
+            )}
+
             {accion === 'devolver' && (
               <div>
                 <label className="label">Observaciones para el auditor (obligatorio)</label>

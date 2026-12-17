@@ -1,3 +1,4 @@
+import IpssCongelado from '../../components/IpssCongelado'
 import React, { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { pasosAPI } from '../../lib/api'
@@ -85,6 +86,7 @@ export default function Paso2({ expediente }: Props) {
 
   return (
     <div className="space-y-5">
+      <IpssCongelado expediente={expediente} paso={2} />
       <div>
         <h2 className="text-base font-semibold text-oag-text">Tabla de Apertura</h2>
         <p className="text-xs text-oag-muted mt-0.5">

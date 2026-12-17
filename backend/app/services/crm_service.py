@@ -6,8 +6,17 @@ from ..core.database import SessionLocal
 from ..models.expediente import Expediente
 from ..core.pasos import nombre_paso
 from ..models.crm import (
-    Distribuidor, HistorialEtapa, ETAPA_CODIGOS, ETAPA_INICIAL, ETAPAS_VIEJAS, normalizar_cuit,
+    Distribuidor, HistorialEtapa, ETAPA_CODIGOS, ETAPA_INICIAL, ETAPAS_VIEJAS, ETAPAS_PARTIDAS, ETAPAS_IPSS,
+    normalizar_cuit,
 )
+
+
+def ipss_publicado(exp: Expediente) -> bool:
+    """El IPSS ya se publicó a Syngenta: de acá en más se trabaja el informe final.
+    (Los DS del circuito anterior que ya tenían aprobada la primera revisión cuentan como publicados.)"""
+    if getattr(exp, "ipss", None):
+        return True
+    return bool(exp.revision1_aprobada) and exp.etapa not in ETAPAS_IPSS
 
 
 def obtener_o_crear_distribuidor(db: Session, nombre: str, cuit: str) -> Distribuidor | None:
@@ -27,7 +36,9 @@ def vincular_expediente(db: Session, exp: Expediente) -> None:
     ds = obtener_o_crear_distribuidor(db, exp.nombre_distribuidor, exp.cuit_distribuidor)
     if ds:
         exp.distribuidor_id = ds.id
-    if exp.etapa in ETAPAS_VIEJAS:      # estados del circuito anterior → los 8 nuevos
+    if exp.etapa in ETAPAS_PARTIDAS:    # en proceso / info faltante / supervisión → IPSS o IF
+        exp.etapa = ETAPAS_PARTIDAS[exp.etapa][1 if exp.revision1_aprobada else 0]
+    if exp.etapa in ETAPAS_VIEJAS:      # estados del circuito anterior → los nuevos
         nueva, r1 = ETAPAS_VIEJAS[exp.etapa]
         exp.etapa = nueva
         exp.revision1_aprobada = bool(exp.revision1_aprobada or r1)
@@ -37,7 +48,9 @@ def vincular_expediente(db: Session, exp: Expediente) -> None:
 
 
 def _etapa_segun_pasos(exp: Expediente) -> str:
-    return "EN_PROCESO" if exp.pasos_completados else ETAPA_INICIAL
+    if not exp.pasos_completados:
+        return ETAPA_INICIAL
+    return "IF_EN_PROCESO" if ipss_publicado(exp) else "IPSS_EN_PROCESO"
 
 
 def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None, nota: str | None = None,
@@ -83,8 +96,14 @@ def avanzar_a(db: Session, exp: Expediente, etapa: str, nota: str, user_id: int 
 ETAPA_AL_EJECUTAR = {p: "EN_PROCESO" for p in (1, 2, 3, 4, 5)}
 
 
+def _etapa_al_ejecutar(exp: Expediente) -> str:
+    """Ejecutar un paso pone el DS en proceso: del IPSS mientras no se publicó,
+    del informe final después (el IPSS reportado pasa solo a "IF - En proceso")."""
+    return "IF_EN_PROCESO" if ipss_publicado(exp) else "IPSS_EN_PROCESO"
+
+
 def avance_al_ejecutar(db: Session, exp: Expediente, paso: int, user_id: int | None) -> None:
-    etapa = ETAPA_AL_EJECUTAR.get(paso)
+    etapa = _etapa_al_ejecutar(exp) if paso in ETAPA_AL_EJECUTAR else None
     if etapa:
         avanzar_a(db, exp, etapa, f"Automático: se ejecutó el {nombre_paso(paso)}", user_id)
         db.commit()
@@ -96,7 +115,7 @@ def avance_automatico_por_paso(db: Session, exp: Expediente) -> None:
     p = exp.pasos_completados or []
     for paso in sorted(p, reverse=True):
         if paso in ETAPA_AL_EJECUTAR:
-            avanzar_a(db, exp, ETAPA_AL_EJECUTAR[paso], "Automático: se completó un paso de la auditoría")
+            avanzar_a(db, exp, _etapa_al_ejecutar(exp), "Automático: se completó un paso de la auditoría")
             break
 
 

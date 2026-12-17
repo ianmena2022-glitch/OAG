@@ -1,3 +1,4 @@
+import IpssCongelado from '../../components/IpssCongelado'
 import React, { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
@@ -228,6 +229,7 @@ export default function Paso1({ expediente }: Props) {
 
   return (
     <div className="space-y-5">
+      <IpssCongelado expediente={expediente} paso={1} />
       {editingRow && (
         <EditAnotacionModal
           expedienteId={expediente.id}

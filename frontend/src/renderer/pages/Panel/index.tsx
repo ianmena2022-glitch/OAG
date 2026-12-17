@@ -3,10 +3,16 @@ import { useQuery } from '@tanstack/react-query'
 import { Loader, BarChart3 } from 'lucide-react'
 import { dashboardAPI } from '../../lib/api'
 import DataTable, { Column } from '../../components/DataTable'
-import { cn, formatDate } from '../../lib/utils'
+import { cn, formatDate, nombreEstado } from '../../lib/utils'
+import CRMPage from '../CRM'
 
-/** Dashboard interno: un cuadro por estado, resumen por auditor y detalle por distribuidor. */
+/** Dashboard: cuadros por estado, asignaciones, por auditor, por distribuidor y, al final, el CRM. */
 export default function PanelPage() {
+  return <ResumenDashboard />
+}
+
+/** Resumen: un cuadro por estado, asignaciones, resumen por auditor y detalle por distribuidor. */
+function ResumenDashboard() {
   const { data, isLoading } = useQuery<any>({ queryKey: ['dashboard'], queryFn: () => dashboardAPI.get().then((r) => r.data), refetchInterval: 120_000 })
   const [estado, setEstado] = useState('')
   const [soloAtrasados, setSoloAtrasados] = useState(false)
@@ -16,11 +22,34 @@ export default function PanelPage() {
   const aging = data.aging_dias
   const filas = data.por_ds.filter((f: any) => (!estado || f.etapa === estado) && (!soloAtrasados || f.atrasado))
 
+  const persona = (v: any) => (v ? <span className="font-medium">{v}</span> : <span className="text-amber-700 text-xs">Sin asignar</span>)
+  const colsEquipo: Column<any>[] = [
+    { key: 'ds', label: 'Distribuidor', width: '220px' },
+    { key: 'front_office', label: 'Front office', width: '150px', render: persona },
+    { key: 'back_office', label: 'Back office', width: '150px', render: persona },
+    { key: 'supervisor', label: 'Supervisión', width: '150px', render: persona },
+    { key: 'etapa', label: 'Estado', width: '220px', render: (v) => (
+      <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: est(v)?.color }} />{est(v) ? nombreEstado(est(v).nombre) : v}</span>) },
+  ]
+  const sinEquipo = data.por_ds.filter((f: any) => !f.front_office || !f.back_office || !f.supervisor).length
+
+  const colsAuditor: Column<any>[] = [
+    { key: 'auditor', label: 'Auditor', width: '160px' },
+    { key: 'total', label: 'Total', type: 'number', align: 'right', width: '60px' },
+    ...estados.map((e) => ({ key: `e_${e.codigo}`, label: nombreEstado(e.nombre), type: 'number' as const, align: 'right' as const })),
+    { key: 'avance_promedio', label: 'Avance %', type: 'number', align: 'right', width: '80px' },
+    { key: 'atrasados', label: `+${aging} días`, type: 'number', align: 'right', width: '80px',
+      render: (v) => <span className={cn(v && 'text-red-600 font-semibold')}>{v}</span> },
+  ]
+  const filasAuditor = data.por_auditor.map((a: any) => ({
+    ...a, ...Object.fromEntries(estados.map((e) => [`e_${e.codigo}`, a.por_estado?.[e.codigo] || 0])),
+  }))
+
   const colsDS: Column<any>[] = [
     { key: 'ds', label: 'Distribuidor', width: '200px' },
     { key: 'anio', label: 'Año', width: '60px' },
     { key: 'etapa', label: 'Estado', width: '230px', render: (v) => (
-      <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: est(v)?.color }} />{est(v)?.nombre ?? v}</span>) },
+      <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: est(v)?.color }} />{est(v) ? nombreEstado(est(v).nombre) : v}</span>) },
     { key: 'etapa_desde', label: 'Fecha del estado', width: '110px', render: (v) => (v ? formatDate(v) : '—') },
     { key: 'dias_en_etapa', label: 'Días en estado', type: 'number', align: 'right', width: '110px',
       render: (v, r) => <span className={cn('font-mono', r.atrasado && 'text-red-600 font-semibold')}>{v ?? '—'}</span> },
@@ -51,45 +80,35 @@ export default function PanelPage() {
       <div className="grid grid-cols-4 xl:grid-cols-6 gap-2">
         {estados.map((e) => (
           <button key={e.codigo} onClick={() => setEstado(estado === e.codigo ? '' : e.codigo)}
-            className={cn('card p-2.5 text-left border-l-4 hover:bg-oag-zebra', estado === e.codigo && 'ring-2 ring-oag-blue')}
-            style={{ borderLeftColor: e.color }}>
-            <p className="text-xl font-bold text-oag-text">{e.cantidad}</p>
-            <p className="text-[11px] text-oag-muted leading-tight">{e.nombre}</p>
+            className={cn('card p-2.5 text-center border-t-4 hover:bg-oag-zebra flex flex-col justify-between', estado === e.codigo && 'ring-2 ring-oag-blue')}
+            style={{ borderTopColor: e.color }}>
+            <p className="text-[10px] font-semibold text-oag-muted leading-tight uppercase">{nombreEstado(e.nombre)}</p>
+            <p className="text-xl font-bold text-oag-text mt-1">{e.cantidad}</p>
           </button>
         ))}
       </div>
 
       <div className="card p-4">
-        <p className="text-xs font-semibold text-oag-text mb-2">Status por auditor</p>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="text-oag-muted"><tr>
-              <th className="py-1 text-left">Auditor</th><th className="py-1 text-right">Total</th>
-              {estados.map((e) => <th key={e.codigo} className="py-1 px-1 text-right font-normal max-w-[70px]" title={e.nombre}>{e.nombre.replace(/^\d+\.\s*/, '')}</th>)}
-              <th className="py-1 text-right">Avance</th><th className="py-1 text-right">+{aging} días</th>
-            </tr></thead>
-            <tbody>
-              {data.por_auditor.map((a: any) => (
-                <tr key={a.auditor} className="border-t border-oag-border">
-                  <td className="py-1.5">{a.auditor}</td><td className="py-1.5 text-right font-semibold">{a.total}</td>
-                  {estados.map((e) => <td key={e.codigo} className="py-1.5 px-1 text-right">{a.por_estado?.[e.codigo] || <span className="text-oag-muted">·</span>}</td>)}
-                  <td className="py-1.5 text-right">{a.avance_promedio}%</td>
-                  <td className={cn('py-1.5 text-right', a.atrasados && 'text-red-600 font-semibold')}>{a.atrasados}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <p className="text-xs font-semibold text-oag-text mb-2 uppercase text-center">Asignaciones por distribuidor
+          {sinEquipo > 0 && <span className="ml-2 font-normal text-amber-700">· {sinEquipo} con funciones sin asignar</span>}</p>
+        <DataTable columns={colsEquipo} data={data.por_ds} searchable searchKeys={['ds', 'front_office', 'back_office', 'supervisor']} maxHeight="320px" />
       </div>
 
       <div className="card p-4">
-        <p className="text-xs font-semibold text-oag-text mb-2">
-          Por distribuidor{estado ? ` · ${est(estado)?.nombre}` : ''}{soloAtrasados ? ` · más de ${aging} días` : ''}
+        <p className="text-xs font-semibold text-oag-text mb-2 uppercase text-center">Status por auditor</p>
+        <DataTable columns={colsAuditor} data={filasAuditor} maxHeight="320px" />
+      </div>
+
+      <div className="card p-4">
+        <p className="text-xs font-semibold text-oag-text mb-2 uppercase text-center">
+          Por distribuidor{estado ? ` · ${nombreEstado(est(estado)?.nombre)}` : ''}{soloAtrasados ? ` · más de ${aging} días` : ''}
           {(estado || soloAtrasados) && <button className="ml-2 text-oag-blue font-normal hover:underline" onClick={() => { setEstado(''); setSoloAtrasados(false) }}>ver todos</button>}
         </p>
         <DataTable columns={colsDS} data={filas} searchable searchKeys={['ds', 'auditor', 'observaciones', 'etapa_comentario']} maxHeight="480px" />
         <p className="text-[11px] text-oag-muted mt-1">Para abrir un distribuidor, buscalo en Distribuidores o en el CRM.</p>
       </div>
+
+      <CRMPage embebido />
     </div>
   )
 }

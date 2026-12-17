@@ -57,6 +57,7 @@ def _ensure_columnas_crm():
         ("observaciones", "TEXT"),
         ("etapa_comentario", "TEXT"),
         ("supervisor_id", "INTEGER"),
+        ("ipss", "JSON" if pg else "TEXT"),
     ]
     cols = [("expedientes", c, t) for c, t in cols] + [
         ("archivos", "config_lectura", "JSON" if pg else "TEXT"),
@@ -78,6 +79,37 @@ def _ensure_columnas_crm():
 
 
 _ensure_columnas_crm()
+
+
+def _equipo_por_ds():
+    from datetime import datetime
+    """Roles: queda Admin, "Equipo O&G" (AUDITOR) y Syngenta: revisor, técnico y
+    lector pasan a equipo (siempre). Una sola vez: el front y el back office de
+    cada distribuidor arrancan siendo quien lo creó, y el supervisor el que tenía
+    (después el admin asigna el equipo, sin límite por función)."""
+    from sqlalchemy import text
+    from .core.database import SessionLocal
+    db = SessionLocal()
+    try:
+        db.execute(text("UPDATE users SET role = 'AUDITOR' WHERE role IN ('REVISOR', 'TECNICO', 'LECTOR')"))
+        db.execute(text("CREATE TABLE IF NOT EXISTS migraciones_app (nombre VARCHAR(100) PRIMARY KEY, fecha VARCHAR(40))"))
+        if not db.execute(text("SELECT 1 FROM migraciones_app WHERE nombre = 'equipo_ds_v2'")).first():
+            for f in ("front", "back"):
+                db.execute(text("INSERT INTO expediente_equipo (expediente_id, user_id, funcion) "
+                                f"SELECT id, user_id, '{f}' FROM expedientes WHERE user_id IS NOT NULL"))
+            db.execute(text("INSERT INTO expediente_equipo (expediente_id, user_id, funcion) "
+                            "SELECT id, supervisor_id, 'supervisor' FROM expedientes WHERE supervisor_id IS NOT NULL"))
+            db.execute(text("INSERT INTO migraciones_app (nombre, fecha) VALUES ('equipo_ds_v2', :f)"),
+                       {"f": datetime.utcnow().isoformat()})
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        print(f"[migration] equipo por DS: {e}")
+    finally:
+        db.close()
+
+
+_equipo_por_ds()
 
 
 def _renumerar_pasos():

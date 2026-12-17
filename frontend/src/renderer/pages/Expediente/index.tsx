@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { useAuthStore, isAdminRole, canSeeLogs, useNotificationStore } from '../../store'
-import { cn, PASO_LABELS, PASOS_ACTIVOS, downloadBlob } from '../../lib/utils'
+import { cn, PASO_LABELS, PASOS_ACTIVOS, downloadBlob, formatCUIT } from '../../lib/utils'
 import { Loader, CheckCircle, Circle, ArrowRight, Users, Terminal, Download, History, AlertTriangle, Mail, Lock } from 'lucide-react'
 import Paso1 from './Paso1'
 import Paso2 from './Paso2'
@@ -12,7 +12,7 @@ import Paso5 from './Paso5'
 import Paso4 from './Paso4'
 import ColaboradoresPanel from '../../components/ColaboradoresPanel'
 import LogsPanel from '../../components/LogsPanel'
-import { EtapaSelect, ComunicacionMail, Observaciones, ComentarioEstado, SupervisorSelect } from '../CRM'
+import { EtapaSelect, ComunicacionMail, Observaciones, ComentarioEstado, EquipoDS } from '../CRM'
 import { useNavigate } from 'react-router-dom'
 import HistorialEdiciones from '../../components/HistorialEdiciones'
 import FlujoAcciones from '../../components/FlujoAcciones'
@@ -76,6 +76,7 @@ export default function ExpedientePage() {
   // Colaborador = invitado al expediente (no el dueño). Admin, revisor y lector lo ven por su rol.
   const esColaborador =
     expediente && currentUser && expediente.user_id !== currentUser.id && currentUser.role === 'AUDITOR'
+    && ![...((expediente as any).front_office_ids || []), ...((expediente as any).back_office_ids || []), ...((expediente as any).supervisor_ids || [])].includes(currentUser.id)
 
   if (isLoading) {
     return (
@@ -95,7 +96,7 @@ export default function ExpedientePage() {
       <div className="w-52 flex-shrink-0">
         <div className="card p-4 mb-4">
           <h2 className="font-semibold text-sm text-oag-text truncate">{expediente.nombre_distribuidor}</h2>
-          <p className="text-xs text-oag-muted mt-0.5">CUIT: {expediente.cuit_distribuidor}</p>
+          <p className="text-xs text-oag-muted mt-0.5">CUIT: {formatCUIT(expediente.cuit_distribuidor)}</p>
           <p className="text-xs text-oag-muted">Período: {expediente.anio_analisis}</p>
           <div className="flex items-center gap-1.5 mt-2 flex-wrap">
             <span className={cn('text-xs px-2 py-0.5 rounded font-medium', ESTADO_COLORS[expediente.estado])}>
@@ -110,8 +111,8 @@ export default function ExpedientePage() {
           <label className="block text-xs text-oag-muted mt-3 mb-1">Estado (CRM)</label>
           <EtapaSelect expId={expediente.id} etapa={expediente.etapa ?? null} className="w-full" />
           <div className="mt-1"><ComentarioEstado exp={expediente as any} /></div>
-          <label className="block text-xs text-oag-muted mt-2 mb-1">Supervisor</label>
-          <SupervisorSelect expId={expediente.id} valor={(expediente as any).supervisor_id ?? null} />
+          <label className="block text-xs text-oag-muted mt-2 mb-1">Equipo</label>
+          <EquipoDS exp={expediente as any} />
           <label className="block text-xs text-oag-muted mt-2 mb-1">Observaciones</label>
           <Observaciones expId={expediente.id} valor={expediente.observaciones} />
           <FlujoAcciones expId={expediente.id} className="mt-2" />

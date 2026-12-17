@@ -1081,13 +1081,9 @@ def ejecutar_paso1(
     # 4. Cruce / Conciliación
     conciliacion = _cruzar_comprobantes(registros_gestion, registros_arca)
 
-    # Diferencias que vienen de un comprobante en dólares sin su tipo de cambio
-    # (no se pudo pasar por pesos/BCRA): son de tipo de cambio, no un error del DS
-    keys_sin_tc = ({r["key"] for r in all_registros_gestion if r.get("_usd_sin_tc")}
-                   | {r["key"] for r in registros_arca if r.get("_usd_sin_tc")})
-    for r in conciliacion:
-        if r.get("estado") == "DIFERENCIA" and r.get("key") in keys_sin_tc:
-            r["estado"] = "DIF_CAMBIO"
+    # Comprobantes en dólares contra pesos: si la diferencia es solo de cotización
+    # (la del DS contra la del maestro), es de tipo de cambio, no un error del DS
+    _clasificar_dif_cambio(conciliacion, all_registros_gestion, registros_arca)
 
     # 5. Guardar bajada normalizada consolidada (para Análisis Producto Ventas)
     #
@@ -1251,6 +1247,46 @@ def _clasificar_tipos_con_arca(registros: list, registros_arca: list, diag: dict
     return resultado
 
 
+def _clasificar_dif_cambio(conciliacion: list, gestion: list, arca: list) -> None:
+    """Un comprobante en dólares queda en dólares; si el otro lado está en pesos,
+    la diferencia puede ser solo de cotización (la del DS contra la del maestro).
+    Es DIF_CAMBIO si:
+      - con la cotización de la operación (pasando los dólares por pesos) la
+        diferencia desaparece (USD 1 o menos), o
+      - el comprobante está en dólares sin cotización informada (no se puede
+        verificar: se asume tipo de cambio, no error del DS).
+    Si la diferencia sigue con la cotización de la operación, queda DIFERENCIA."""
+    from collections import defaultdict
+    def _norm(k):
+        # La letra puede faltar de un lado (FC-… vs FCA-…): se compara tipo + PV + número
+        partes = str(k or "").split("-")
+        return "-".join([partes[0][:2]] + partes[1:]) if len(partes) > 1 else str(k or "")
+    def _por_clave(regs, campo):
+        suma, alt, en_usd, verificable = defaultdict(float), defaultdict(float), set(), set()
+        for r in regs:
+            k = _norm(r.get("key"))
+            v = r.get(campo) or 0
+            suma[k] += v
+            via = r.get("_usd_via_tc")
+            alt[k] += via if via is not None else v
+            if r.get("_usd_sin_tc"):
+                en_usd.add(k)
+                if via is not None:
+                    verificable.add(k)
+        return suma, alt, en_usd, verificable
+    _, g_alt, g_usd, g_ver = _por_clave(gestion, "monto_usd")
+    _, a_alt, a_usd, a_ver = _por_clave(arca, "monto_usd_arca")
+    for r in conciliacion:
+        k = _norm(r.get("key"))
+        if r.get("estado") != "DIFERENCIA" or k not in (g_usd | a_usd):
+            continue
+        if k in (g_ver | a_ver):
+            if abs(g_alt.get(k, 0) - a_alt.get(k, 0)) <= 1.0:
+                r["estado"] = "DIF_CAMBIO"
+        else:
+            r["estado"] = "DIF_CAMBIO"
+
+
 def _calibrar_moneda_con_arca(registros: list, registros_arca: list, diag: dict) -> list:
     """
     Filas con moneda "Dólar/U$S" y cotización > 1 son ambiguas:
@@ -1322,6 +1358,8 @@ def _normalizar_signos(registros: list) -> list:
         invertir = (r["tipo"] == "NC" and total > 0) or (r["tipo"] != "NC" and total < 0)
         if invertir:
             r["monto_usd"] = -r["monto_usd"]
+            if r.get("_usd_via_tc") is not None:
+                r["_usd_via_tc"] = -r["_usd_via_tc"]
     return registros
 
 
@@ -1737,6 +1775,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
     registros = []
     for _, row in df.iterrows():
         usd_sin_tc = False
+        usd_alt_tc = None
         try:
             # Fecha — columna crítica
             fecha_raw = row.get(col_fecha) if col_fecha else None
@@ -1812,6 +1851,8 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                     from .lectura_service import numero_cotizacion
                     tc_op = numero_cotizacion(row.get(col_moneda)) or 0
                 monto_usd, usd_sin_tc = a_usd_bcra(monto_original, moneda, tc_op, fecha, tc_map)
+                if usd_sin_tc:
+                    usd_alt_tc = usd_via_tc(monto_usd, tc_op, fecha, tc_map)
             elif col_monto_base:
                 # Caso A — fuente ARS disponible: usa SIEMPRE TC del usuario
                 monto_original = normalizar_monto(row.get(col_monto_base))
@@ -1852,15 +1893,14 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 monto_usd_erp = normalizar_monto(row.get(col_total_usd))
                 tc_erp = normalizar_monto(row.get(col_tc)) if col_tc else 0
                 if tc_erp > 1:
-                    # Caso B — reconstruir ARS con TC del ERP, convertir con TC usuario
-                    monto_original = round(monto_usd_erp * tc_erp, 2)
-                    tc_usuario = obtener_tipo_cambio_fecha(
-                        tc_map,
-                        fecha.date() if hasattr(fecha, "date") else fecha,
-                        "ARS",
-                    )
-                    monto_usd = round(monto_original / tc_usuario, 2) if tc_usuario > 1 else monto_usd_erp
-                    moneda = "ARS"
+                    # Caso B — importe en USD con su cotización: queda en USD
+                    # (criterio O&G); la cotización solo sirve para clasificar
+                    # una diferencia como de tipo de cambio.
+                    monto_original = monto_usd_erp
+                    monto_usd = monto_usd_erp
+                    moneda = "USD"
+                    usd_sin_tc = True
+                    usd_alt_tc = usd_via_tc(monto_usd_erp, tc_erp, fecha, tc_map)
                 else:
                     # Caso C — USD real sin TC del ERP: usar directo
                     monto_original = monto_usd_erp
@@ -1931,7 +1971,8 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 "letra": letra_gestion(row.get(col_tipo) if col_tipo else None, numero_raw),
                 "key": clave_comprobante(
                     tipo, letra_gestion(row.get(col_tipo) if col_tipo else None, numero_raw), numero),
-                "_usd_sin_tc": bool(conf_lectura and usd_sin_tc),
+                "_usd_sin_tc": bool(usd_sin_tc),
+                "_usd_via_tc": usd_alt_tc,
             })
         except Exception:
             continue
@@ -1986,6 +2027,7 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
                     monto_base = total
 
             monto_usd, usd_sin_tc = a_usd_bcra(monto_base, moneda, tc, fecha, tc_map)
+            usd_alt_tc = usd_via_tc(monto_usd, tc, fecha, tc_map) if usd_sin_tc else None
 
             # ARCA: NC siempre positivo → negativizar
             if tipo == "NC":
@@ -2004,6 +2046,7 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
                 "cuit_cliente": re.sub(r"\D", "", str(row.get(mapping.get("cuit_cliente")) or ""))
                                 if mapping.get("cuit_cliente") else "",
                 "_usd_sin_tc": usd_sin_tc,
+                "_usd_via_tc": (-abs(usd_alt_tc) if tipo == "NC" else abs(usd_alt_tc)) if usd_alt_tc else None,
                 "key": clave_comprobante(tipo, letra_arca(row.get(col_tipo)), numero),
             })
         except Exception as e:
@@ -2016,28 +2059,35 @@ MONEDAS_USD = ("USD", "U$S", "DOLAR", "DÓLAR", "DOL", "$U", "USD$")
 
 
 def a_usd_bcra(monto: float, moneda: str, tc_comprobante: float, fecha, tc_map: dict) -> tuple:
-    """Criterio OGSA: TODO se lleva a pesos y se convierte con la cotización del
-    BCRA del día (maestro de tipos de cambio), para ARCA y para gestión. Así la
-    información es homogénea entre DS y un mismo comprobante da igual de los dos
-    lados aunque uno esté en pesos y el otro en dólares.
+    """Criterio O&G para pasar a USD (ARCA y gestión):
 
-    - En pesos: pesos / BCRA.
-    - En dólares con su tipo de cambio: (USD x TC del comprobante) / BCRA.
-    - En dólares SIN tipo de cambio: no se puede pasar a pesos -> queda en USD y
-      se marca (True): si da diferencia, es de tipo de cambio, no un error del DS.
+    - En pesos: pesos / cotización del día del maestro de tipos de cambio
+      (Administración).
+    - En dólares: quedan en dólares, tal cual. Se marca (True) para que, si el
+      comprobante da diferencia contra el otro lado en pesos, se evalúe si es de
+      tipo de cambio (ver _usd_via_tc / _clasificar_dif_cambio).
     """
     if not monto:
         return 0.0, False
     fecha_d = fecha.date() if hasattr(fecha, "date") else fecha
-    bcra = obtener_tipo_cambio_fecha(tc_map, fecha_d, "ARS")
     if str(moneda or "").upper().strip() in MONEDAS_USD:
-        if tc_comprobante and tc_comprobante > 1 and bcra and bcra > 1:
-            return monto * tc_comprobante / bcra, False
         return monto, True
+    bcra = obtener_tipo_cambio_fecha(tc_map, fecha_d, "ARS")
     if bcra and bcra > 1:
         return monto / bcra, False
     print(f"[WARN] Sin cotización BCRA para {fecha_d} -> monto={monto} se ignora en total USD")
     return 0.0, False
+
+
+def usd_via_tc(monto_usd: float, tc_comprobante: float, fecha, tc_map: dict):
+    """Lectura alternativa de un importe en dólares: pasado a pesos con la
+    cotización de la operación y de vuelta a USD con la del maestro. Solo sirve
+    para decidir si una diferencia es de tipo de cambio; no es el monto del cruce."""
+    if not monto_usd or not tc_comprobante or tc_comprobante <= 1:
+        return None
+    fecha_d = fecha.date() if hasattr(fecha, "date") else fecha
+    bcra = obtener_tipo_cambio_fecha(tc_map, fecha_d, "ARS")
+    return monto_usd * tc_comprobante / bcra if bcra and bcra > 1 else None
 
 
 def _convertir_a_usd(monto_ars: float, moneda: str, tc_row: float, fecha, tc_map: dict) -> float:

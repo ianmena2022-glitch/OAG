@@ -1,10 +1,10 @@
 import logo from '../../assets/logo.png'
 ﻿import React from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, Contact, HardDrive, Mail, ClipboardCheck, BarChart3, Send } from 'lucide-react'
-import { useAuthStore, isAdminRole, esRevisor, esSyngenta } from '../../store'
-import { useQuery } from '@tanstack/react-query'
-import { mailAPI, crmAPI } from '../../lib/api'
+import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, HardDrive, Mail, ClipboardCheck, BarChart3, Send } from 'lucide-react'
+import { useAuthStore, isAdminRole, esEquipo, esSyngenta, useAnioStore } from '../../store'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { mailAPI, crmAPI, expedientesAPI } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import Avisos from '../Avisos'
 
@@ -16,7 +16,7 @@ export default function Sidebar() {
   })
   const { data: revisiones } = useQuery<any[]>({
     queryKey: ['revisiones'], queryFn: () => crmAPI.revisiones().then((r) => r.data),
-    enabled: esRevisor(user?.role), refetchInterval: 60_000,
+    enabled: esEquipo(user?.role), refetchInterval: 60_000,
   })
   const navigate = useNavigate()
 
@@ -33,9 +33,10 @@ export default function Sidebar() {
           <img src={logo} alt="O&G" className="w-9 h-9 bg-white rounded-full" />
           <div>
             <div className="text-white font-bold text-lg tracking-tight leading-none">O&amp;G</div>
-            <div className="text-oag-teal text-xs mt-1 font-light">Sistema de Auditorías</div>
+            <div className="text-oag-teal text-[10px] mt-1 font-semibold leading-tight uppercase">Auditoría de facturación Syngenta</div>
           </div>
         </div>
+        <SelectorAnio />
       </div>
 
       {/* Nav */}
@@ -75,20 +76,6 @@ export default function Sidebar() {
 
         {!esSyngenta(user?.role) && (<>
         <NavLink
-          to="/crm"
-          className={({ isActive }) =>
-            cn(
-              'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
-              isActive
-                ? 'bg-white/15 text-white font-medium'
-                : 'text-white/70 hover:bg-white/10 hover:text-white'
-            )
-          }
-        >
-          <Contact size={15} />
-          CRM
-        </NavLink>
-        <NavLink
           to="/syngenta"
           className={({ isActive }) =>
             cn(
@@ -100,7 +87,7 @@ export default function Sidebar() {
           }
         >
           <Send size={15} />
-          Vista Syngenta
+          Portal Syngenta
         </NavLink>
         </>)}
 
@@ -141,7 +128,7 @@ export default function Sidebar() {
           </NavLink>
         )}
 
-        {esRevisor(user?.role) && (
+        {esEquipo(user?.role) && (
           <NavLink
             to="/revisiones"
             className={({ isActive }) =>
@@ -154,7 +141,7 @@ export default function Sidebar() {
             }
           >
             <ClipboardCheck size={15} />
-            Revisiones
+            Supervisiones
             {(revisiones?.length ?? 0) > 0 && (
               <span className="ml-auto text-[10px] bg-oag-accent text-oag-dark font-bold rounded-full px-1.5">{revisiones.length}</span>
             )}
@@ -201,12 +188,7 @@ export default function Sidebar() {
           <div className="text-white text-xs font-medium truncate">{user?.nombre}</div>
           <div className="text-oag-teal/80 text-xs truncate">{user?.email}</div>
           <span className="inline-block mt-1 text-xs bg-white/10 text-white/70 px-2 py-0.5 rounded">
-            {user?.role === 'ADMIN' ? 'Administrador'
-              : user?.role === 'TECNICO' ? 'Técnico'
-              : user?.role === 'REVISOR' ? 'Revisor'
-              : user?.role === 'LECTOR' ? 'Solo lectura'
-              : user?.role === 'SYNGENTA' ? 'Syngenta'
-              : 'Auditor'}
+            {user?.role === 'ADMIN' ? 'Administrador' : user?.role === 'SYNGENTA' ? 'Syngenta' : 'Equipo O&G'}
           </span>
         </div>
         <button
@@ -218,5 +200,25 @@ export default function Sidebar() {
         </button>
       </div>
     </div>
+  )
+}
+
+/** Año de trabajo: toda la app muestra solo los distribuidores de ese año ("Todos" = sin filtro). */
+function SelectorAnio() {
+  const { anio, setAnio } = useAnioStore()
+  const qc = useQueryClient()
+  const { data: anios = [] } = useQuery<number[]>({ queryKey: ['anios-disponibles'], queryFn: () => expedientesAPI.anios().then((r) => r.data), staleTime: 300_000 })
+  const actual = new Date().getFullYear()
+  const opciones = [...new Set([actual, ...anios, ...(anio ? [Number(anio)] : [])])].sort((a, b) => b - a)
+  return (
+    <>
+    <label className="block mt-3 mb-1 text-[10px] font-semibold uppercase tracking-wide text-white/60">Período</label>
+    <select className="w-full bg-white/10 text-white text-sm rounded px-2 py-1.5 border border-white/20 focus:outline-none"
+      value={anio} title="Año: la app muestra solo los distribuidores de este año"
+      onChange={(e) => { setAnio(e.target.value); qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'anios-disponibles' }) }}>
+      {opciones.map((a) => <option key={a} value={a} className="text-black">{a}</option>)}
+      <option value="" className="text-black">Todos los años</option>
+    </select>
+    </>
   )
 }
