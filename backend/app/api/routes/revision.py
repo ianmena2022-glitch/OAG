@@ -256,7 +256,7 @@ def revisar_con_ia(
 
         try:
             resp = chat_opus(SYSTEM_OPUS_REVISION, user_msg,
-                              max_tokens=16384)
+                              max_tokens=64000)
         except Exception as e:
             raise HTTPException(500, f"Error llamando a Opus: {type(e).__name__}: {e}")
 

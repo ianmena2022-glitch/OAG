@@ -132,7 +132,13 @@ def _create(model: str, system: str, user_message, max_tokens: int, effort: str)
     if _usar_claude_cli():
         return _create_via_cli(model, system, _transcripcion(mensajes), effort)
     client = get_client()
-    response = client.messages.create(
+    # Piso de tokens: el razonamiento (thinking) también consume max_tokens y solo
+    # se cobra lo que se usa; un tope chico deja respuestas vacías o cortadas.
+    max_tokens = max(max_tokens, 16000)
+    # Streaming siempre: permite max_tokens altos sin timeouts HTTP. Con effort
+    # alto el modelo puede gastar miles de tokens pensando antes de responder;
+    # con un tope bajo se queda sin lugar para el texto (respuesta vacía).
+    with client.messages.stream(
         model=model,
         max_tokens=max_tokens,
         system=system,
@@ -140,10 +146,16 @@ def _create(model: str, system: str, user_message, max_tokens: int, effort: str)
         output_config={"effort": effort},
         extra_headers={"anthropic-beta": _FALLBACK_BETA},
         extra_body={"fallbacks": "default"},
-    )
+    ) as stream:
+        response = stream.get_final_message()
     if response.stop_reason == "refusal":
         raise RuntimeError(
             f"El modelo declinó la solicitud (stop_reason=refusal, model={response.model})"
+        )
+    if response.stop_reason == "max_tokens" and not _texto(response).strip():
+        raise RuntimeError(
+            f"La IA usó todo el límite de {max_tokens} tokens razonando y no llegó a responder "
+            f"(model={response.model}). Volvé a intentarlo."
         )
     return response
 
@@ -190,7 +202,7 @@ def chat_with_thinking(
 def chat_opus(
     system: str,
     user_message: str,
-    max_tokens: int = 16384,
+    max_tokens: int = 64000,
     **_ignored,
 ) -> dict:
     """

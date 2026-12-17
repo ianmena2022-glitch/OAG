@@ -399,7 +399,7 @@ def generar_analisis_paso1(evidencia: dict, contexto: dict) -> dict:
         f"EVIDENCIA DEL CRUCE:\n"
         f"{json.dumps(evidencia, ensure_ascii=False, indent=1, default=str)[:90000]}"
     )
-    resp = chat_opus(_system_analisis(), user_msg, max_tokens=16000)
+    resp = chat_opus(_system_analisis(), user_msg, max_tokens=64000)
     data = _extraer_json(resp["text"])
     hip = [h for h in (data.get("hipotesis") or []) if isinstance(h, dict) and h.get("titulo")]
     alertas = [a for a in (data.get("alertas") or []) if isinstance(a, dict) and a.get("titulo")]
@@ -503,4 +503,4 @@ def responder_chat(contexto: str, historial: list, pregunta: str, adjuntos: dict
         mensajes.pop(0)
     system = SYSTEM_CHAT.replace("{contexto}", contexto) + "\n\n" + bloque_parametros()
     return chat_conversacion(system, mensajes,
-                             max_tokens=8000, effort="medium")
+                             max_tokens=32000, effort="medium")
