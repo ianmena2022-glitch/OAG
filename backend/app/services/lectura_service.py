@@ -38,6 +38,29 @@ MODOS_MONEDA = ("ARS", "USD", "COLUMNA")
 # cambio). La cotización del archivo solo sirve para pasar a pesos las filas en USD.
 
 
+# Datos del comprobante que pueden venir combinados en una sola columna
+CAMPOS_COMPROBANTE = ("tipo_comprobante", "numero_comprobante", "punto_venta")
+
+
+def numero_cotizacion(valor) -> Optional[float]:
+    """Valor de una columna de moneda que en realidad es una cotización (ej. 1361 o 1),
+    o None si es un código de moneda ("$", "USD", "Dólar")."""
+    t = str(valor if valor is not None else "").strip().replace(",", ".")
+    try:
+        return float(t) if t and t.lower() != "nan" else None
+    except ValueError:
+        return None
+
+
+def es_columna_cotizacion(serie) -> bool:
+    """La columna "de moneda" trae cotizaciones (números) y no códigos de moneda.
+    Pasa en ERP que exportan el importe en la moneda de la operación y la
+    cotización del día: 1 = pesos, mayor a 1 = dólares a esa cotización."""
+    vals = [v for v in serie.dropna() if str(v).strip()]
+    nums = [numero_cotizacion(v) for v in vals]
+    return bool(vals) and all(n is not None for n in nums) and max(nums) > 1
+
+
 def _leer(path: str, header_row: int) -> pd.DataFrame:
     df = leer_tabla(path, header=header_row, dtype=str)
     df = df.dropna(how="all").dropna(axis=1, how="all")
@@ -87,8 +110,10 @@ def vista_previa(path: str, config: Optional[dict], perfil: Optional[dict],
 
     muestra = df.head(filas).fillna("")
     valores_moneda = []
+    moneda_es_cotizacion = False
     col_mon = mapping.get("moneda")
     if col_mon and col_mon in df.columns:
+        moneda_es_cotizacion = es_columna_cotizacion(df[col_mon])
         valores_moneda = sorted({str(v).strip() for v in df[col_mon].dropna() if str(v).strip()})[:50]
     return {
         "header_row": int(header_row or 0),
@@ -100,6 +125,7 @@ def vista_previa(path: str, config: Optional[dict], perfil: Optional[dict],
         "moneda_modo": (base or {}).get("moneda_modo") or ("COLUMNA" if mapping.get("moneda") else "ARS"),
         "valores_usd": (base or {}).get("valores_usd") or [],
         "valores_moneda": valores_moneda,
+        "moneda_es_cotizacion": moneda_es_cotizacion,
         "origen": origen,
         "confirmado": bool(config and config.get("confirmado_en")),
         "columnas_que_faltan_del_perfil": cambios_formato,
@@ -125,6 +151,10 @@ def validar(config: dict, path: str) -> dict:
         if c["obligatorio"] and not col:
             raise ValueError(f"Falta elegir la columna de: {c['label']}")
     usadas = [v for v in mapping.values() if v]
+    # Tipo, punto de venta y número pueden venir juntos en una columna ("FC A 3-395"):
+    # se permite elegir la misma columna para esos tres datos; el resto no se repite.
+    usadas = [v for k, v in mapping.items() if v and k not in CAMPOS_COMPROBANTE] + \
+             list({v for k, v in mapping.items() if v and k in CAMPOS_COMPROBANTE})
     repetidas = {v for v in usadas if usadas.count(v) > 1}
     if repetidas:
         raise ValueError(f"La misma columna está elegida para dos datos: {', '.join(sorted(repetidas))}")
@@ -135,7 +165,17 @@ def validar(config: dict, path: str) -> dict:
     if modo == "COLUMNA":
         if not mapping.get("moneda"):
             raise ValueError("Si el importe viene mezclado, elegí la columna que indica la moneda")
-        if not valores_usd:
+        serie = _leer(path, header_row)[mapping["moneda"]]
+        distintos = {str(v).strip() for v in serie.dropna() if str(v).strip()}
+        if es_columna_cotizacion(serie):
+            valores_usd = []   # columna de cotización: la moneda sale del número de cada fila
+        elif len(distintos) > 20:
+            # Una columna de moneda tiene pocos valores ("$", "USD"...). Con muchos no es
+            # una columna de moneda, y marcar a mano dejaría filas afuera sin aviso.
+            raise ValueError(f"La columna '{mapping['moneda']}' tiene {len(distintos)} valores distintos: no parece "
+                             f"una columna de moneda. Elegí la que dice la moneda de cada comprobante, o una "
+                             f"columna de cotización (1 = pesos, mayor a 1 = dólares).")
+        elif not valores_usd:
             raise ValueError("Marcá qué valores de la columna de moneda significan dólares")
     return {"header_row": header_row, "mapping": mapping, "moneda_modo": modo, "valores_usd": valores_usd}
 
@@ -156,5 +196,14 @@ def moneda_de_fila(conf: dict, valor_columna) -> str:
     if modo == "USD":
         return "USD"
     if modo == "COLUMNA":
+        # Columna de cotización (número): 1 = pesos, mayor a 1 = dólares. Vale
+        # para TODAS las filas, no solo para los valores que se vieron en la
+        # vista previa (antes se marcaban a mano y quedaban cotizaciones afuera).
+        n = numero_cotizacion(valor_columna)
+        marcados = conf.get("valores_usd") or []
+        marcados_son_cotizaciones = bool(marcados) and all(
+            (numero_cotizacion(v) or 0) > 1 for v in marcados)
+        if n is not None and (not marcados or marcados_son_cotizaciones):
+            return "USD" if n > 1 else "ARS"
         return "USD" if str(valor_columna or "").strip() in set(conf.get("valores_usd") or []) else "ARS"
     return "ARS"

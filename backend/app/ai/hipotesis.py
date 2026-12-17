@@ -86,6 +86,13 @@ PARAMETROS_IA = [
     "difiere CUIT reportado); pueden aplicar varias a la vez (unidas con \" + \"). Diferencia T/C "
     "aplicado = la diferencia de monto desaparece con el tipo de cambio BCRA; si no, es error de "
     "reporte en monto. Usá esas categorías al hablar de las diferencias.",
+    "Si muchos comprobantes difieren en una proporción parecida a la cotización del dólar (un lado "
+    "≈ el otro × o ÷ cotización), es un error de LECTURA de moneda, no de facturación. No des por "
+    "hecho de qué lado está el error: contrastá cada lado con datos independientes (en la gestión, "
+    "precio × cantidad de los renglones y la columna de cotización si existe; en ARCA, la moneda y el "
+    "tipo de cambio informados) y decí cuál quedó mal convertido y con qué evidencia. Recomendá "
+    "revisar la moneda confirmada en la lectura del archivo y volver a ejecutar el paso antes de "
+    "analizar el resto: las diferencias chicas que acompañan a ese patrón suelen salir del mismo error.",
 ]
 
 

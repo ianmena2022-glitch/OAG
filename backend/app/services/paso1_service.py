@@ -1140,7 +1140,7 @@ def ejecutar_paso1(
 
     # ── Guardas deterministas (NO dependen de IA) ──
     # Separan problemas graves (alertas rojas que frenan) de avisos para revisar.
-    guardas = _guardas_paso1(resumen, solo_gestion, diag_gestion)
+    guardas = _guardas_paso1(resumen, solo_gestion, diag_gestion, conciliacion)
 
     # IA — UNA sola llamada:
     #   - con diferencias: análisis completo (alertas de consistencia + puente
@@ -1325,7 +1325,21 @@ def _normalizar_signos(registros: list) -> list:
     return registros
 
 
-def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict) -> dict:
+def _comprobantes_desfasados_por_cotizacion(conciliacion: list) -> list:
+    """Comprobantes con diferencia cuyo cociente gestión/ARCA (o ARCA/gestión) cae
+    en el rango de una cotización del dólar: uno de los dos lados quedó en pesos
+    leído como dólares, o dividido dos veces. Es un error de lectura, no de facturación."""
+    out = []
+    for r in conciliacion or []:
+        if r.get("estado") != "DIFERENCIA":
+            continue
+        g, a = abs(r.get("monto_usd_gestion") or 0), abs(r.get("monto_usd_arca") or 0)
+        if g > 1 and a > 1 and (300 <= g / a <= 3000 or 300 <= a / g <= 3000):
+            out.append(r)
+    return out
+
+
+def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict, conciliacion: list = None) -> dict:
     """
     Controles determinísticos del Cruce de Base de Datos. Devuelve {criticas, revision}:
       - criticas: problemas graves (las cuentas no cierran, ventas no registradas en ARCA)
@@ -1348,9 +1362,30 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict) -> dict:
                 f"El total de gestión (USD {g:,.0f}) y el de ARCA (USD {a:,.0f}) están en escalas muy distintas "
                 f"({max(g, a) / min(g, a):,.1f} veces). Casi siempre es la moneda indicada en la vista previa."
             ),
-            "sugerencia": ("Abrí 'columnas confirmadas' del archivo de gestión y revisá la moneda: si la columna de "
-                           "moneda solo dice en qué se pactó la venta pero el importe está en pesos, elegí "
-                           "'Todo en pesos'. Después volvé a ejecutar el paso."),
+            "sugerencia": ("Abrí 'columnas confirmadas' del archivo de gestión y revisá la moneda y la columna de "
+                           "importe: si la columna de moneda solo dice en qué se pactó la venta pero el importe está "
+                           "en pesos, elegí 'Todo en pesos'; si el importe está en dólares y hay una columna de "
+                           "cotización, elegila como columna de moneda. Después volvé a ejecutar el paso."),
+        })
+
+    # 0b. Lo mismo comprobante por comprobante: aunque los totales no se alejen 3
+    #     veces, si varios comprobantes difieren justo por una cotización del dólar
+    #     la lectura de moneda está mal para esas filas (ej. columna de cotización
+    #     elegida como moneda y filas en dólares tomadas como pesos).
+    desfasados = _comprobantes_desfasados_por_cotizacion(conciliacion)
+    if desfasados and not criticas and (len(desfasados) >= 5 or
+                                        len(desfasados) >= 0.02 * max(resumen.get("total_arca") or 1, 1)):
+        ej = ", ".join(f"{r.get('tipo')} {r.get('numero')}" for r in desfasados[:3])
+        criticas.append({
+            "nivel": "error",
+            "titulo": f"{len(desfasados)} comprobante(s) difieren justo por la cotización del dólar",
+            "detalle": (f"En esos comprobantes un lado es entre 300 y 3.000 veces el otro: uno quedó en pesos leído "
+                        f"como dólares, o dividido dos veces por la cotización. Es un error de lectura del "
+                        f"archivo, no de facturación. Ejemplos: {ej}{'…' if len(desfasados) > 3 else ''}."),
+            "sugerencia": ("Abrí 'columnas confirmadas' del archivo de gestión y revisá la moneda y la columna de "
+                           "importe (si el importe está en dólares y hay una columna de cotización, elegila como "
+                           "columna de moneda: 1 = pesos, mayor a 1 = dólares). Después volvé a ejecutar el paso "
+                           "antes de analizar el resto de las diferencias."),
         })
 
     # 1. Conservación: el total tiene que ser igual a la suma de sus partes
@@ -1637,6 +1672,8 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
 
     col_tipo      = mapping.get("tipo_comprobante")
     col_pv        = mapping.get("punto_venta")
+    if col_pv and col_pv == mapping.get("numero_comprobante"):
+        col_pv = None   # PV y número en la misma columna ("FC A 3-395"): se separan del número combinado
     col_num       = mapping.get("numero_comprobante")
     col_fecha     = mapping.get("fecha")
     col_cliente   = mapping.get("cliente")
@@ -1770,6 +1807,10 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 monto_original = normalizar_monto(row.get(col_monto_base))
                 moneda = moneda_de_fila(conf_lectura, row.get(col_moneda) if col_moneda else None)
                 tc_op = normalizar_monto(row.get(col_tc)) if col_tc else 0
+                if not tc_op and col_moneda and moneda == "USD":
+                    # La columna de moneda es la cotización de la operación
+                    from .lectura_service import numero_cotizacion
+                    tc_op = numero_cotizacion(row.get(col_moneda)) or 0
                 monto_usd, usd_sin_tc = a_usd_bcra(monto_original, moneda, tc_op, fecha, tc_map)
             elif col_monto_base:
                 # Caso A — fuente ARS disponible: usa SIEMPRE TC del usuario
@@ -1910,6 +1951,8 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
     col_tc    = mapping.get("tipo_cambio")
     col_neto  = mapping.get("monto_neto")
     col_total = mapping.get("monto_total")
+    col_otros_trib = next((c for c in df.columns
+                           if "otros tributos" in str(c).lower().replace("_", " ")), None)
 
     # Neto > total — misma lógica que gestión para comparación consistente
     col_monto_base = col_neto or col_total
@@ -1933,9 +1976,14 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
             moneda = str(row.get(col_moneda, "ARS")).upper().strip() if col_moneda else "ARS"
             tc = normalizar_monto(row.get(col_tc)) if col_tc else 0
             monto_base = normalizar_monto(row.get(col_monto_base, 0) if col_monto_base else 0)
-            # NC/ND en ARCA pueden tener neto=0 en la columna gravado — fallback a total
+            # NC/ND en ARCA pueden tener neto=0 en la columna gravado — fallback a total,
+            # salvo que el total sea solo "Otros Tributos" (ND de percepciones de IVA/IIBB):
+            # no tiene importe neto, es un impuesto, y la gestión lo informa con neto 0.
             if monto_base == 0 and col_total and col_neto:
-                monto_base = normalizar_monto(row.get(col_total, 0))
+                total = normalizar_monto(row.get(col_total, 0))
+                otros = normalizar_monto(row.get(col_otros_trib, 0)) if col_otros_trib else 0
+                if not (otros and abs(abs(total) - abs(otros)) < 0.01):
+                    monto_base = total
 
             monto_usd, usd_sin_tc = a_usd_bcra(monto_base, moneda, tc, fecha, tc_map)
 

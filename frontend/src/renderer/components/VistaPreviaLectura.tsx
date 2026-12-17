@@ -46,15 +46,26 @@ export default function VistaPreviaLectura({ expId, archivoId, cerrar }: { expId
   }, [mapping, data])
   const faltan = (data?.campos || []).filter((c: any) => c.obligatorio && !mapping[c.clave]).map((c: any) => c.label)
   const usadas = Object.values(mapping).filter(Boolean) as string[]
-  const repetidas = usadas.filter((v, i) => usadas.indexOf(v) !== i)
-  const errorModo = modo === 'COLUMNA' && (!mapping.moneda ? 'Elegí la columna de moneda' : !valoresUsd.length ? 'Marcá qué valores son dólares' : null)
+  // Tipo, punto de venta y número pueden salir de la misma columna ("FC A 3-395")
+  const COMPROBANTE = ['tipo_comprobante', 'numero_comprobante', 'punto_venta']
+  const usadasSinComprobante = [
+    ...Object.entries(mapping).filter(([k, v]) => v && !COMPROBANTE.includes(k)).map(([, v]) => v as string),
+    ...new Set(Object.entries(mapping).filter(([k, v]) => v && COMPROBANTE.includes(k)).map(([, v]) => v as string)),
+  ]
+  const repetidas = usadasSinComprobante.filter((v, i) => usadasSinComprobante.indexOf(v) !== i)
+  // Columna de cotización (todos números, alguno mayor a 1): 1 = pesos, mayor a 1 = dólares.
+  // No se marcan valores a mano: aplica a todas las filas del archivo.
+  const esCotizacion = valoresMoneda.length > 0
+    && valoresMoneda.every((v) => v.trim() !== '' && !isNaN(Number(v.replace(',', '.'))))
+    && valoresMoneda.some((v) => Number(v.replace(',', '.')) > 1)
+  const errorModo = modo === 'COLUMNA' && (!mapping.moneda ? 'Elegí la columna de moneda' : !esCotizacion && !valoresUsd.length ? 'Marcá qué valores son dólares' : null)
   const puedeConfirmar = data && !faltan.length && !repetidas.length && !errorModo
 
   const confirmar = async () => {
     setGuardando(true)
     try {
       await expedientesAPI.confirmarLectura(expId, archivoId, {
-        header_row: data.header_row, mapping, moneda_modo: modo, valores_usd: valoresUsd
+        header_row: data.header_row, mapping, moneda_modo: modo, valores_usd: esCotizacion ? [] : valoresUsd
       })
       push('success', `Lectura de "${data.nombre}" confirmada`)
       qc.invalidateQueries({ queryKey: ['expediente', String(expId)] })
@@ -128,7 +139,10 @@ export default function VistaPreviaLectura({ expId, archivoId, cerrar }: { expId
                       <option value="">Columna de moneda…</option>
                       {data.columnas.map((col: string) => <option key={col} value={col}>{col}</option>)}
                     </select>
-                    {valoresMoneda.length > 0 && (
+                    {esCotizacion && (
+                      <p className="text-xs text-oag-muted">Esta columna es una <b>cotización</b>: las filas con cotización 1 se toman en <b>pesos</b> y las de cotización mayor a 1, en <b>dólares</b> a esa cotización. Aplica a todas las filas del archivo.</p>
+                    )}
+                    {!esCotizacion && valoresMoneda.length > 0 && (
                       <div className="text-xs">
                         <p className="text-oag-muted mb-1">Marcá los valores que significan <b>dólares</b>:</p>
                         {valoresMoneda.map((v) => (
