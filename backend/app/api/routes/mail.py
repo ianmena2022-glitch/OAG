@@ -295,6 +295,7 @@ class Editar(BaseModel):
     cuerpo: Optional[str] = None
     casilla_id: Optional[int] = None
     adjuntos_drive: Optional[List[int]] = None
+    reunion: Optional[dict] = None     # {inicio, link}: mail de programación de reunión
 
 
 @router.put("/mensajes/{mid}")
@@ -311,6 +312,8 @@ def editar(mid: int, data: Editar, db: Session = Depends(get_db), u: User = Depe
         m.de = c.email if c else m.de
     if data.adjuntos_drive is not None:
         m.adjuntos = _adjuntos_drive(db, m.expediente_id, data.adjuntos_drive)
+    if data.reunion is not None:
+        m.reunion = data.reunion if data.reunion.get("inicio") else None
     db.commit()
     return _msg_json(m, {m.expediente_id: db.get(Expediente, m.expediente_id)}, completo=True)
 

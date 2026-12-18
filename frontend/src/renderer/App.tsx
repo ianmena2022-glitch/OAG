@@ -7,6 +7,7 @@ import ExpedientePage from './pages/Expediente'
 import AdminPage from './pages/Admin'
 import TestingPage from './pages/Testing'
 import DrivePage from './pages/Drive'
+import AgendaPage from './pages/Agenda'
 import MailsPage from './pages/Mails'
 import RevisionesPage from './pages/Revisiones'
 import PanelPage from './pages/Panel'
@@ -53,6 +54,7 @@ export default function App() {
           <Route path="expediente/:id" element={<SoloEquipo><ExpedientePage /></SoloEquipo>} />
           <Route path="crm" element={<Navigate to="/panel?tab=crm" replace />} />
           <Route path="drive" element={<SoloEquipo><DrivePage /></SoloEquipo>} />
+          <Route path="agenda" element={<SoloEquipo><AgendaPage /></SoloEquipo>} />
           <Route path="mails" element={<SoloEquipo><MailsPage /></SoloEquipo>} />
           <Route path="en-supervision" element={<SoloEquipo><RevisionesPage /></SoloEquipo>} />
           <Route path="revisiones" element={<Navigate to="/en-supervision" replace />} />

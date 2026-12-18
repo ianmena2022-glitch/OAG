@@ -116,6 +116,8 @@ def subir(expediente_id: int = Form(...), paso: Optional[int] = Form(None),
     contenido = file.file.read()
     f = drive.subir(db, exp, file.filename, contenido, u.id, paso=paso,
                     subcarpeta=subcarpeta, content_type=file.content_type)
+    from ...services.crm_service import info_recibida
+    info_recibida(db, exp, f.nombre, u.id)
     db.commit()
     return _item(f, _nombres_usuarios(db))
 

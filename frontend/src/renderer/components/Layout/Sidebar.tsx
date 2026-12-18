@@ -1,7 +1,7 @@
 import logo from '../../assets/logo.png'
 ﻿import React from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, HardDrive, Mail, ClipboardCheck, BarChart3, Send } from 'lucide-react'
+import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, HardDrive, Mail, ClipboardCheck, BarChart3, Send, CalendarDays } from 'lucide-react'
 import { useAuthStore, isAdminRole, esEquipo, esSyngenta, useAnioStore } from '../../store'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { mailAPI, crmAPI, expedientesAPI } from '../../lib/api'
@@ -90,6 +90,18 @@ export default function Sidebar() {
           Portal Syngenta
         </NavLink>
         </>)}
+
+        {!esSyngenta(user?.role) && (
+          <NavLink
+            to="/agenda"
+            className={({ isActive }) =>
+              cn('flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
+                isActive ? 'bg-white/15 text-white font-medium' : 'text-white/70 hover:bg-white/10 hover:text-white')}
+          >
+            <CalendarDays size={15} />
+            Agenda
+          </NavLink>
+        )}
 
         {!esSyngenta(user?.role) && (
           <NavLink

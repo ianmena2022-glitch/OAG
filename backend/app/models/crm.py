@@ -24,25 +24,31 @@ ETAPAS = [
     ("IF_INFO_FALTANTE", "10. IF - Información faltante"),
     ("IF_EN_SUPERVISION", "11. IF - En supervisión"),
     ("PENDIENTE_CIERRE", "12. Pendiente reunión de cierre"),
-    ("CIERRE_PROGRAMADO", "13. Reunión de cierre programada"),
-    ("PENDIENTE_VALIDACION", "14. Pendiente de validación"),
-    ("IF_REPORTADO", "15. IF - Reportado"),
-    ("MUESTREO_INICIADO", "16. Muestreo iniciado"),
-    ("MUESTREO_FINALIZADO", "17. Muestreo finalizado"),
-    ("PROCESO_FINALIZADO", "18. Proceso finalizado"),
+    ("CIERRE_PROPUESTO", "13. Reunión de cierre propuesta"),
+    ("CIERRE_PROGRAMADO", "14. Reunión de cierre programada"),
+    ("PENDIENTE_VALIDACION", "15. Pendiente de validación"),
+    ("IF_REPORTADO", "16. IF - Reportado"),
+    ("MUESTREO_INICIADO", "17. Muestreo iniciado"),
+    ("MUESTREO_FINALIZADO", "18. Muestreo finalizado"),
+    ("PROCESO_FINALIZADO", "19. Proceso finalizado"),
 ]
 ETAPA_CODIGOS = [c for c, _ in ETAPAS]
 ETAPA_COLOR = {
     "NO_INICIADO": "#e2e8f0", "CONTACTADO": "#94a3b8", "BAJADA_PENDIENTE": "#7dd3fc", "BAJADA_PROGRAMADA": "#0ea5e9",
     "IPSS_EN_PROCESO": "#5eead4", "IPSS_INFO_FALTANTE": "#fca5a5", "IPSS_EN_SUPERVISION": "#fde68a", "IPSS_REPORTADO": "#86efac",
     "IF_EN_PROCESO": "#17E8C4", "IF_INFO_FALTANTE": "#f87171", "IF_EN_SUPERVISION": "#fbbf24", "PENDIENTE_CIERRE": "#fb923c",
-    "CIERRE_PROGRAMADO": "#f472b6", "PENDIENTE_VALIDACION": "#a78bfa", "IF_REPORTADO": "#16a34a",
+    "CIERRE_PROPUESTO": "#f9a8d4", "CIERRE_PROGRAMADO": "#f472b6", "PENDIENTE_VALIDACION": "#a78bfa", "IF_REPORTADO": "#16a34a",
     "MUESTREO_INICIADO": "#60a5fa", "MUESTREO_FINALIZADO": "#3b82f6", "PROCESO_FINALIZADO": "#1e3a8a",
 }
 # El comentario es obligatorio al pasar a estos estados (en el resto es opcional)
-COMENTARIO_OBLIGATORIO = ("BAJADA_PENDIENTE", "IPSS_INFO_FALTANTE", "IF_INFO_FALTANTE")
+COMENTARIO_OBLIGATORIO = ("BAJADA_PENDIENTE", "IPSS_INFO_FALTANTE", "IF_INFO_FALTANTE", "PENDIENTE_CIERRE")
 # Syngenta no ve el muestreo: para ella esos estados se muestran como "IF - Reportado"
 OCULTAS_SYNGENTA = ("MUESTREO_INICIADO", "MUESTREO_FINALIZADO", "PROCESO_FINALIZADO")
+# Planilla "STATUS DETALLADO POR ETAPAS" (12/2026): el aging (días en el estado) lo ve
+# siempre O&G; Syngenta lo ve solo en estos estados (los que dependen del DS o ya se le reportaron)
+AGING_SYNGENTA = ("CONTACTADO", "BAJADA_PENDIENTE", "BAJADA_PROGRAMADA", "IPSS_INFO_FALTANTE", "IPSS_REPORTADO",
+                  "IF_INFO_FALTANTE", "PENDIENTE_CIERRE", "CIERRE_PROPUESTO", "CIERRE_PROGRAMADO",
+                  "PENDIENTE_VALIDACION", "IF_REPORTADO")
 ETAPAS_IPSS = ("IPSS_EN_PROCESO", "IPSS_INFO_FALTANTE", "IPSS_EN_SUPERVISION")
 ETAPAS_SUPERVISION = ("IPSS_EN_SUPERVISION", "IF_EN_SUPERVISION")
 # Estados del circuito anterior que se parten en IPSS o IF según si la
@@ -75,7 +81,8 @@ ETAPAS_VIEJAS = {
 
 # Mails de los botones del flujo (Mails → Plantillas): código → nombre
 MAILS_FLUJO = [
-    ("MAIL_CIERRE", "Botón: pedido de reunión de cierre al DS"),
+    ("MAIL_CIERRE", "Botón: propuesta de reunión de cierre al DS (pasa a \"Reunión de cierre propuesta\")"),
+    ("MAIL_CIERRE_PROGRAMADO", "Botón: confirmación de la reunión de cierre (pasa a \"Reunión de cierre programada\")"),
     ("MAIL_INFORME_DS", "Botón: informe final y certificación al DS"),
     ("MAIL_INFORME_SYN", "Aviso a Syngenta al publicar en su dashboard (IPSS, actualización o informe final)"),
     ("MAIL_MUESTREO", "Botón: mail estándar de muestreo al DS (pasa a \"Muestreo iniciado\")"),

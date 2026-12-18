@@ -92,6 +92,22 @@ def avanzar_a(db: Session, exp: Expediente, etapa: str, nota: str, user_id: int 
     return False
 
 
+def info_recibida(db: Session, exp: Expediente, detalle: str, actor_id: int | None = None) -> None:
+    """Planilla de estados: la información del DS que llega al Drive (subida o adjunto de un
+    mail) avisa al back office asignado y, si el DS todavía no arrancó, lo pasa a "IPSS - En proceso"."""
+    try:
+        if exp.etapa in ("NO_INICIADO", "CONTACTADO", "BAJADA_PENDIENTE", "BAJADA_PROGRAMADA"):
+            cambiar_etapa(db, exp, "IPSS_EN_PROCESO", actor_id,
+                          f"Automático: se recibió información del DS en el Drive ({detalle})", armar_borrador=False)
+        from .aviso_service import avisar
+        from ..models.user import User
+        actor = db.get(User, actor_id) if actor_id else None
+        avisar(db, list(exp.back_office_ids or [exp.user_id]), exp,
+               f"Llegó información de {exp.nombre_distribuidor} {exp.anio_analisis} al Drive: {detalle}", actor)
+    except Exception as e:
+        print(f"[crm] info recibida: {e}")
+
+
 # Al EJECUTAR cualquier paso: "En proceso"
 ETAPA_AL_EJECUTAR = {p: "EN_PROCESO" for p in (1, 2, 3, 4, 5)}
 

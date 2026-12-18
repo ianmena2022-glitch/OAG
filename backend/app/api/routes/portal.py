@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ...core.config import settings
 from ...core.database import get_db
 from ...core.deps import get_current_user
-from ...models.crm import ETAPAS, ETAPA_COLOR, OCULTAS_SYNGENTA
+from ...models.crm import ETAPAS, ETAPA_COLOR, OCULTAS_SYNGENTA, AGING_SYNGENTA
 from ...models.expediente import Expediente, ResultadoPaso
 from ...models.portal import PublicacionSyngenta
 from ...models.user import User
@@ -174,7 +174,10 @@ def dashboard_syngenta(db: Session = Depends(get_db), u: User = Depends(get_curr
             "estado": _visible(e.etapa), "estado_nombre": ETAPA_NOMBRE.get(_visible(e.etapa), e.etapa),
             "avance": round(100 * len(set(e.pasos_completados or []) & set(PASOS_ACTIVOS)) / len(PASOS_ACTIVOS)),
             "observaciones": e.observaciones, "publicaciones": pubs.get(e.id, []),
-            "estado_desde": e.etapa_desde if e.etapa not in OCULTAS_SYNGENTA else None,
+            # Aging: Syngenta lo ve solo en los estados de AGING_SYNGENTA (planilla de O&G)
+            "estado_desde": e.etapa_desde if _visible(e.etapa) in AGING_SYNGENTA and e.etapa not in OCULTAS_SYNGENTA else None,
+            "dias_en_estado": ((datetime.utcnow() - e.etapa_desde).days if e.etapa_desde and _visible(e.etapa) in AGING_SYNGENTA
+                               and e.etapa not in OCULTAS_SYNGENTA else None),
             "comentario_estado": e.etapa_comentario if e.etapa not in OCULTAS_SYNGENTA else None,
         })
     return {"actualizado": datetime.utcnow(), "estados": [{"codigo": c, "nombre": n, "color": ETAPA_COLOR.get(c)} for c, n in ETAPAS

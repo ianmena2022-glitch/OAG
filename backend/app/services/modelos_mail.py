@@ -40,6 +40,19 @@ Quedamos a la espera de su confirmación para poder agendarlo y enviarles el lin
 
 Muchas gracias,
 Saludos"""),
+    # Programación de la reunión de bajada (texto base, editable en Mails → Plantillas):
+    # el borrador se arma al pasar a "Pendiente reunión de bajada" y al enviarlo el DS pasa a
+    # "Programada reunión de bajada"; lleva la invitación de calendario y queda en la Agenda.
+    "BAJADA_PROGRAMADA": (
+        "Confirmación de reunión de bajada de información",
+        "{{ds}} - AUDITORIA DE FACTURACIÓN SYNGENTA {{anio}} - REUNION DE BAJADA DE INFORMACION CONFIRMADA",
+        """Estimados,
+Les confirmamos la reunión inicial de bajada de información para el día:
+**{{fecha_reunion}}**
+Link de la video llamada: {{link_reunion}}
+Les adjuntamos la invitación para agendarla (duración aproximada 1 hora).
+Muchas gracias,
+Saludos"""),
     # Botón: pedido de reunión de cierre (Pendiente → Reunión de cierre programada)
     "MAIL_CIERRE": (
         "Invitación a reunión de cierre",
@@ -50,6 +63,18 @@ Las fechas propuestas serían:
 {{fechas_propuestas}}
 Por favor indicar que día seria de su preferencia. En caso de no tener disponibilidad para ninguno de esos días por favor avísenme lo antes posible para acordar otra fecha y horario.
 Quedamos a la espera de su confirmación para poder agendarlo y enviarles el link para la video llamada (duración aproximada 20min).
+Muchas gracias,
+Saludos"""),
+    # Botón: confirmación de la reunión de cierre (texto base: no venía en los modelos 2025;
+    # se edita en Mails → Plantillas. Invitación de Google Calendar: a definir)
+    "MAIL_CIERRE_PROGRAMADO": (
+        "Confirmación de reunión de cierre",
+        "{{ds}} - AUDITORIA DE FACTURACIÓN SYNGENTA {{anio}} - REUNION DE CIERRE CONFIRMADA",
+        """Estimados,
+Les confirmamos la reunión de cierre de la auditoria {{anio}} para el día:
+**{{fecha_reunion}}**
+Link de la video llamada: {{link_reunion}}
+Les adjuntamos la invitación para agendarla (duración aproximada 20min).
 Muchas gracias,
 Saludos"""),
     # Botón: reporte final al DS (después de la reunión de cierre)

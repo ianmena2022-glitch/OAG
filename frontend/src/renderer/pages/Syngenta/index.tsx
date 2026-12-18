@@ -14,8 +14,8 @@ function csv(filas: any[][]): Blob {
 
 export function csvDistribuidores(ds: any[], estados: any[]): Blob {
   const nombre = (c: string) => nombreEstado(estados.find((e) => e.codigo === c)?.nombre ?? c)
-  const filas: any[][] = [['DISTRIBUIDOR', 'CUIT', 'AÑO', 'ESTADO', 'FECHA DEL ESTADO', 'COMENTARIO DEL ESTADO', 'AVANCE %', 'OBSERVACIONES', 'PUBLICACIONES']]
-  ds.forEach((d) => filas.push([d.ds, formatCUIT(d.cuit), d.anio, nombre(d.estado), d.estado_desde ? formatDate(d.estado_desde) : '',
+  const filas: any[][] = [['DISTRIBUIDOR', 'CUIT', 'AÑO', 'ESTADO', 'FECHA DEL ESTADO', 'DÍAS EN EL ESTADO', 'COMENTARIO DEL ESTADO', 'AVANCE %', 'OBSERVACIONES', 'PUBLICACIONES']]
+  ds.forEach((d) => filas.push([d.ds, formatCUIT(d.cuit), d.anio, nombre(d.estado), d.estado_desde ? formatDate(d.estado_desde) : '', d.dias_en_estado ?? '',
     d.comentario_estado, d.avance, d.observaciones, d.publicaciones.length]))
   return csv(filas)
 }
@@ -101,7 +101,7 @@ export default function SyngentaPage() {
             {open && lista.map((d) => (
               <div key={d.id} className="border-t border-oag-border px-4 py-3">
                 <div className="flex items-center gap-3">
-                  <h3 className="text-sm font-semibold flex-1">{d.ds} <span className="text-oag-muted font-normal">{d.anio} · desde {d.estado_desde ? formatDate(d.estado_desde) : '—'}</span></h3>
+                  <h3 className="text-sm font-semibold flex-1">{d.ds} <span className="text-oag-muted font-normal">{d.anio}{d.dias_en_estado != null && <> · {d.dias_en_estado} {d.dias_en_estado === 1 ? 'día' : 'días'} en el estado (desde {formatDate(d.estado_desde)})</>}</span></h3>
                   <div className="flex items-center gap-2 w-40 text-xs text-oag-muted">
                     <div className="flex-1 h-1.5 bg-oag-border rounded overflow-hidden"><div className="h-full bg-oag-teal" style={{ width: `${d.avance}%` }} /></div>{d.avance}%
                   </div>

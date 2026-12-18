@@ -11,7 +11,8 @@ el DS y se publica; por último el muestreo.
 | devolver            | supervisor       | en supervisión → en proceso (del mismo informe) | —                       |
 | aprobar (IPSS)      | supervisor       | IPSS en supervisión → IPSS reportado (lo publica)| aviso a Syngenta        |
 | aprobar (IF)        | supervisor       | IF en supervisión → pendiente reunión de cierre | —                       |
-| pedir_cierre        | front office     | → reunión de cierre programada                  | pedido de reunión al DS |
+| pedir_cierre        | front office     | → reunión de cierre propuesta                   | propuesta de reunión    |
+| programar_cierre    | front office     | → reunión de cierre programada                  | confirmación de reunión |
 | enviar_informe_ds   | front office     | → pendiente de validación                       | informe y certificación |
 | (publicar informe final en el dashboard de Syngenta: front office) → IF reportado — ver api/routes/portal.py |
 | iniciar_muestreo    | front office     | IF reportado → muestreo iniciado                | mail std de muestreo    |
@@ -41,7 +42,7 @@ ETAPA_NOMBRE = dict(ETAPAS)
 from .modelos_mail import MODELOS as _MODELOS
 
 TEXTO_BASE = {
-    **{k: (_MODELOS[k][1], _MODELOS[k][2], "ds") for k in ("MAIL_MUESTREO", "MAIL_CIERRE", "MAIL_INFORME_DS")},
+    **{k: (_MODELOS[k][1], _MODELOS[k][2], "ds") for k in ("MAIL_MUESTREO", "MAIL_CIERRE", "MAIL_CIERRE_PROGRAMADO", "MAIL_INFORME_DS")},
     # Aviso a la línea de reporte de Syngenta cuando se publica algo en su dashboard
     "MAIL_INFORME_SYN": ("{{ds}} {{anio}}: {{titulo_publicacion}}",
                       "Hola,\n\npublicamos en el dashboard de Syngenta una novedad de la auditoría {{anio}} de {{ds}} "
@@ -52,7 +53,8 @@ TEXTO_BASE = {
 
 
 
-_DESPUES_SUPERVISION_IF = ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO", "PENDIENTE_VALIDACION", "IF_REPORTADO",
+_CIERRE = ("PENDIENTE_CIERRE", "CIERRE_PROPUESTO", "CIERRE_PROGRAMADO")
+_DESPUES_SUPERVISION_IF = ("PENDIENTE_CIERRE", "CIERRE_PROPUESTO", "CIERRE_PROGRAMADO", "PENDIENTE_VALIDACION", "IF_REPORTADO",
                            "MUESTREO_INICIADO", "MUESTREO_FINALIZADO", "PROCESO_FINALIZADO")
 
 
@@ -101,13 +103,17 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
             return "PENDIENTE_CIERRE", None
         raise FlujoError("El distribuidor no está en supervisión")
     if accion == "pedir_cierre":
-        if e not in ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO"):
-            raise FlujoError("El mail de reunión de cierre se manda con el distribuidor en \"Pendiente reunión de cierre\"")
-        return "CIERRE_PROGRAMADO", "MAIL_CIERRE"
+        if e not in ("PENDIENTE_CIERRE", "CIERRE_PROPUESTO"):
+            raise FlujoError("La propuesta de reunión de cierre se manda con el distribuidor en \"Pendiente reunión de cierre\"")
+        return "CIERRE_PROPUESTO", "MAIL_CIERRE"
+    if accion == "programar_cierre":
+        if e not in _CIERRE:
+            raise FlujoError("La reunión de cierre se confirma después de la supervisión del informe final")
+        return "CIERRE_PROGRAMADO", "MAIL_CIERRE_PROGRAMADO"
     if accion == "enviar_informe_ds":
         if 5 not in pasos:
             raise FlujoError("Primero hay que generar el informe (Informe Ejecutivo)")
-        if e not in ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO"):
+        if e not in _CIERRE:
             raise FlujoError("El informe se manda al DS después de la supervisión del informe final (estado \"Pendiente reunión de cierre\")")
         return "PENDIENTE_VALIDACION", "MAIL_INFORME_DS"
     if accion == "iniciar_muestreo":
@@ -129,11 +135,11 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
 QUIEN = {
     "enviar_revision": ("back",),
     "devolver": ("supervisor",), "aprobar": ("supervisor",),
-    "pedir_cierre": ("front",), "enviar_informe_ds": ("front",), "iniciar_muestreo": ("front",),
+    "pedir_cierre": ("front",), "programar_cierre": ("front",), "enviar_informe_ds": ("front",), "iniciar_muestreo": ("front",),
     "finalizar_muestreo": ("front", "back"), "validar_muestreo": ("front", "back"),
 }
 NOMBRE_FUNCION = {"front": "el front office", "back": "el back office", "supervisor": "el supervisor"}
-ACCIONES = ("enviar_revision", "devolver", "aprobar", "pedir_cierre", "enviar_informe_ds",
+ACCIONES = ("enviar_revision", "devolver", "aprobar", "pedir_cierre", "programar_cierre", "enviar_informe_ds",
             "iniciar_muestreo", "finalizar_muestreo", "validar_muestreo")
 
 
@@ -159,7 +165,7 @@ def acciones_disponibles(exp: Expediente, u: User, db: Session = None) -> list[d
         except FlujoError as e:
             # Se informa por qué no se puede todavía (solo las del rol del usuario)
             avisa = (accion == "enviar_revision" and exp.etapa not in ("IPSS_REPORTADO",) + _DESPUES_SUPERVISION_IF) or \
-                (accion in ("enviar_informe_ds", "pedir_cierre") and exp.etapa in ("PENDIENTE_CIERRE", "CIERRE_PROGRAMADO"))
+                (accion in ("enviar_informe_ds", "pedir_cierre", "programar_cierre") and exp.etapa in _CIERRE)
             if not _es_de_permiso(e) and avisa:
                 out.append({"accion": accion, "bloqueada": str(e)})
     return out
@@ -207,8 +213,10 @@ def _ipss(exp) -> bool:
 def previsualizar(db: Session, exp: Expediente, accion: str, u: User) -> dict:
     _permiso(accion, u, db, exp)
     destino, etapa_mail = _destino(accion, exp)
+    from ..models.crm import COMENTARIO_OBLIGATORIO
     out = {"accion": accion, "destino": destino, "destino_nombre": ETAPA_NOMBRE[destino], "mail": None,
-           "primera_revision": not _ipss(exp)}
+           "primera_revision": not _ipss(exp),
+           "comentario_obligatorio": destino in COMENTARIO_OBLIGATORIO and destino != exp.etapa}
     if etapa_mail:
         out["mail"] = borrador(db, exp, etapa_mail, u)
     return out
@@ -234,6 +242,9 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
                 "aviso_mail": r.get("aviso_mail"), "revision1_aprobada": True}
     if accion == "devolver" and not (nota or "").strip():
         raise FlujoError("Escribí las observaciones para el back office")
+    from ..models.crm import COMENTARIO_OBLIGATORIO
+    if destino in COMENTARIO_OBLIGATORIO and destino != exp.etapa and not (nota or "").strip():
+        raise FlujoError(f"El estado \"{ETAPA_NOMBRE[destino].split('. ', 1)[-1]}\" lleva un comentario obligatorio")
     enviado = None
     if etapa_mail:
         base = borrador(db, exp, etapa_mail, u)
@@ -249,7 +260,8 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
         m = EmailMensaje(direccion="out", estado="pendiente", expediente_id=exp.id, distribuidor_id=exp.distribuidor_id,
                          casilla_id=casilla.id, de=casilla.email, para=datos["para"], cc=datos.get("cc") or "",
                          asunto=datos["asunto"], cuerpo=datos["cuerpo"], etapa=destino, user_id=u.id,
-                         adjuntos=[{"nombre": n, "size": None, "drive_id": None} for n in base["adjuntos"]])
+                         adjuntos=[{"nombre": n, "size": None, "drive_id": None} for n in base["adjuntos"]],
+                         reunion=datos.get("reunion") or None)
         db.add(m)
         db.flush()
         try:
@@ -259,7 +271,7 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
             raise FlujoError(f"No se pudo enviar el mail: {e}")
         enviado = m.para
     nota_hist = nota or (f"Mail enviado a {enviado}" if enviado else None)
-    if not cambiar_etapa(db, exp, destino, u.id, nota_hist, armar_borrador=False) and nota_hist:
+    if not cambiar_etapa(db, exp, destino, u.id, nota_hist, armar_borrador=False, comentario=nota) and nota_hist:
         # Mismo estado (ej. pedido de cierre): igual queda registrado en el historial
         from ..models.crm import HistorialEtapa
         db.add(HistorialEtapa(expediente_id=exp.id, etapa_anterior=exp.etapa, etapa_nueva=destino,

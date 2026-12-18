@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .core.config import settings
 from .core.database import engine, Base
-from .models import user, expediente, crm, drive, edicion, mail, competidor, stock, portal, notificacion  # noqa: F401 — importar para crear tablas
+from .models import user, expediente, crm, drive, edicion, mail, competidor, stock, portal, notificacion, reunion  # noqa: F401 — importar para crear tablas
 from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes, dashboard as dashboard_routes, portal as portal_routes, notificaciones as notif_routes
 
 # Crear tablas
@@ -63,6 +63,7 @@ def _ensure_columnas_crm():
         ("archivos", "config_lectura", "JSON" if pg else "TEXT"),
         ("distribuidores", "perfil_lectura", "JSON" if pg else "TEXT"),
         ("users", "supervisor_id", "INTEGER"),
+        ("email_mensajes", "reunion", "JSON" if pg else "TEXT"),
     ]
     for tabla, col, tipo in cols:
         try:
@@ -123,6 +124,11 @@ def _modelos_mail_2025():
     try:
         db.execute(_t("CREATE TABLE IF NOT EXISTS migraciones_app (nombre VARCHAR(100) PRIMARY KEY, fecha VARCHAR(40))"))
         if db.execute(_t("SELECT 1 FROM migraciones_app WHERE nombre='modelos_mail_2025'")).first():
+            # Modelos agregados después: se cargan solo si esa etapa no tiene plantilla
+            for etapa, (nombre, asunto, cuerpo) in MODELOS.items():
+                if not db.query(PlantillaMail).filter(PlantillaMail.etapa == etapa).first():
+                    db.add(PlantillaMail(nombre=nombre, etapa=etapa, destinatario="ds", asunto=asunto, cuerpo=cuerpo, activa=True))
+            db.commit()
             return
         for etapa, (nombre, asunto, cuerpo) in MODELOS.items():
             pl = db.query(PlantillaMail).filter(PlantillaMail.etapa == etapa).first()

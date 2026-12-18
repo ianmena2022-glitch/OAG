@@ -10,7 +10,7 @@ export default function TopBar() {
 
   // Secciones sueltas: solo su nombre; distribuidor/admin cuelgan de "Distribuidores"
   const SECCIONES: Record<string, string> = {
-    panel: 'Dashboard', syngenta: 'Portal Syngenta', crm: 'CRM', drive: 'Drive', mails: 'Mails', revisiones: 'En supervisión', 'en-supervision': 'En supervisión', testing: 'Testing',
+    panel: 'Dashboard', syngenta: 'Portal Syngenta', crm: 'CRM', drive: 'Drive', agenda: 'Agenda', mails: 'Mails', revisiones: 'En supervisión', 'en-supervision': 'En supervisión', testing: 'Testing',
   }
   if (SECCIONES[segments[0]]) {
     return (

@@ -130,6 +130,72 @@ def faltantes(*textos: str) -> list[str]:
     return vistos
 
 
+DURACION_REUNION = {"bajada": 60, "cierre": 20}   # minutos (los modelos de mail dicen 1 hora y 20 min)
+
+
+def tipo_reunion(etapa: Optional[str]) -> str:
+    return "cierre" if "CIERRE" in (etapa or "") else "bajada"
+
+
+def _ics(msg: "EmailMensaje", casilla, exp: Optional[Expediente], tipo: str, inicio: datetime) -> str:
+    """Invitación de calendario (la abre Google Calendar, Outlook, etc.). Hora de Argentina = UTC-3."""
+    from datetime import timedelta
+    utc = inicio + timedelta(hours=3)
+    fin = utc + timedelta(minutes=DURACION_REUNION.get(tipo, 60))
+    f = lambda d: d.strftime("%Y%m%dT%H%M%SZ")  # noqa: E731
+    esc = lambda t: (t or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")  # noqa: E731
+    titulo = f"Reunión de {'cierre' if tipo == 'cierre' else 'bajada de información'} - Auditoría Syngenta " \
+             f"{exp.anio_analisis if exp else ''} - {exp.nombre_distribuidor if exp else ''}"
+    link = (msg.reunion or {}).get("link") or ""
+    lineas = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//O&G//Auditorias//ES", "METHOD:REQUEST", "BEGIN:VEVENT",
+              f"UID:og-{msg.expediente_id}-{tipo}-{f(utc)}@og", f"DTSTAMP:{f(datetime.utcnow())}",
+              f"DTSTART:{f(utc)}", f"DTEND:{f(fin)}", f"SUMMARY:{esc(titulo)}",
+              f"DESCRIPTION:{esc(('Link de la video llamada: ' + link) if link else titulo)}"]
+    if link:
+        lineas.append(f"LOCATION:{esc(link)}")
+    lineas.append(f"ORGANIZER;CN={esc(casilla.nombre)}:mailto:{casilla.email}")
+    for d in emails_de(msg.para) + emails_de(msg.cc or ""):
+        lineas.append(f"ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:{d}")
+    lineas += ["END:VEVENT", "END:VCALENDAR"]
+    return "\r\n".join(lineas) + "\r\n"
+
+
+def _titulo_reunion(exp, tipo: str) -> str:
+    return (f"Reunión de {'cierre' if tipo == 'cierre' else 'bajada de información'} - Auditoría Syngenta "
+            f"{exp.anio_analisis if exp else ''} - {exp.nombre_distribuidor if exp else ''}")
+
+
+def _attr(v: str) -> str:
+    import html as _h
+    return _h.escape(v, quote=True)
+
+
+def _links_calendario(msg, exp, tipo: str, inicio: datetime) -> tuple[str, str]:
+    """Links que abren Google Calendar / Outlook con la reunión ya completa (por si el
+    programa de mail del DS no muestra la invitación .ics)."""
+    from datetime import timedelta
+    from urllib.parse import urlencode
+    utc = inicio + timedelta(hours=3)
+    fin = utc + timedelta(minutes=DURACION_REUNION.get(tipo, 60))
+    link = (msg.reunion or {}).get("link") or ""
+    titulo, det = _titulo_reunion(exp, tipo), (f"Link de la video llamada: {link}" if link else "")
+    g = "https://calendar.google.com/calendar/render?" + urlencode({
+        "action": "TEMPLATE", "text": titulo, "dates": f"{utc:%Y%m%dT%H%M%SZ}/{fin:%Y%m%dT%H%M%SZ}",
+        "details": det, "location": link})
+    o = "https://outlook.office.com/calendar/0/deeplink/compose?" + urlencode({
+        "path": "/calendar/action/compose", "rru": "addevent", "subject": titulo,
+        "startdt": f"{utc:%Y-%m-%dT%H:%M:%SZ}", "enddt": f"{fin:%Y-%m-%dT%H:%M:%SZ}", "body": det, "location": link})
+    return g, o
+
+
+def _inicio_reunion(msg) -> Optional[datetime]:
+    try:
+        v = (msg.reunion or {}).get("inicio")
+        return datetime.fromisoformat(v) if v else None
+    except Exception:
+        return None
+
+
 def a_html(texto: str) -> str:
     """Cuerpo con formato: **negrita** y saltos de línea (las viñetas "• " quedan tal cual)."""
     import html as _h
@@ -242,10 +308,26 @@ def enviar(db: Session, msg: EmailMensaje, archivos: list[tuple[str, bytes]] = (
         em["In-Reply-To"] = msg.in_reply_to
         em["References"] = (msg.referencias or msg.in_reply_to)
     em["Date"] = email.utils.formatdate(localtime=True)
-    em.set_content((msg.cuerpo or "").replace("**", ""))
-    em.add_alternative(a_html(msg.cuerpo), subtype="html")
+    # Mail de programación de reunión: lleva la invitación de calendario y links para agendarla
+    inicio = _inicio_reunion(msg)
+    exp_r = db.get(Expediente, msg.expediente_id) if msg.expediente_id else None
+    pl_r = db.get(PlantillaMail, msg.plantilla_id) if msg.plantilla_id else None
+    tipo_r = tipo_reunion((pl_r.etapa if pl_r else None) or msg.etapa)
+    texto, html = (msg.cuerpo or "").replace("**", ""), a_html(msg.cuerpo)
+    if inicio:
+        g, o = _links_calendario(msg, exp_r, tipo_r, inicio)
+        texto += f"\n\nAgregar a Google Calendar: {g}\nAgregar a Outlook: {o}"
+        boton = ('<a href="{}" style="display:inline-block;border:1px solid #c7c7c7;border-radius:6px;padding:6px 12px;'
+                 'margin:0 8px 0 0;color:#1f1f1f;text-decoration:none;font-family:Calibri,Arial,sans-serif;font-size:10.5pt">{}</a>')
+        html += ('<div style="margin-top:14px">' + boton.format(_attr(g), "Agregar a Google Calendar")
+                 + boton.format(_attr(o), "Agregar a Outlook") + "</div>")
+    em.set_content(texto)
+    em.add_alternative(html, subtype="html")
     for nombre, contenido in archivos:
         em.add_attachment(contenido, maintype="application", subtype="octet-stream", filename=nombre)
+    if inicio:
+        em.add_attachment(_ics(msg, c, exp_r, tipo_r, inicio), subtype="calendar",
+                          filename="invitacion.ics", params={"method": "REQUEST"})
     s = _smtp(c)
     try:
         s.send_message(em, to_addrs=para + emails_de(msg.cc or ""))
@@ -253,6 +335,10 @@ def enviar(db: Session, msg: EmailMensaje, archivos: list[tuple[str, bytes]] = (
         s.quit()
     msg.estado, msg.error, msg.fecha, msg.de = "enviado", None, datetime.utcnow(), c.email
     msg.asunto = em["Subject"]
+    if inicio and exp_r:
+        from ..models.reunion import Reunion
+        db.add(Reunion(expediente_id=exp_r.id, tipo=tipo_r, inicio=inicio, duracion_min=DURACION_REUNION.get(tipo_r, 60),
+                       link=(msg.reunion or {}).get("link") or None, mail_id=msg.id, creado_por=msg.user_id))
     # CRM: el primer mail que le llega al DS marca el "Contacto inicial"
     if msg.expediente_id and set(para + emails_de(msg.cc or "")) & set(emails_ds(db, msg.distribuidor_id)):
         try:
@@ -416,6 +502,10 @@ def _guardar_adjuntos(db: Session, msg: EmailMensaje, archivos: list) -> list:
             except Exception as e:
                 print(f"[mail] adjunto '{nombre}' no se pudo guardar en el Drive: {e}")
         out.append(item)
+    if exp and any(i["drive_id"] for i in out):
+        from .crm_service import info_recibida
+        info_recibida(db, exp, "adjuntos del mail «" + (msg.asunto or "")[:80] + "»: "
+                      + ", ".join(i["nombre"] for i in out if i["drive_id"]))
     return out
 
 

@@ -378,3 +378,42 @@ def guardar_observaciones(exp_id: int, data: ObservacionesIn, db: Session = Depe
     exp.observaciones = (data.observaciones or "").strip() or None
     db.commit()
     return {"ok": True}
+
+
+# ── Agenda: reuniones con los DS (se agendan al mandar el mail de programación) ──
+
+@router.get("/reuniones")
+def listar_reuniones(desde: Optional[str] = None, hasta: Optional[str] = None,
+                     db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    from ...models.reunion import Reunion
+    from ...core.permisos import filtrar_anio
+    if u.role.value == "SYNGENTA":
+        raise HTTPException(403, "Sin acceso")
+    exps = {e.id: e for e in filtrar_anio(_expedientes_visibles(db, u), u).all()}
+    q = db.query(Reunion).filter(Reunion.expediente_id.in_(list(exps) or [0]))
+    if desde:
+        q = q.filter(Reunion.inicio >= datetime.fromisoformat(desde))
+    if hasta:
+        q = q.filter(Reunion.inicio < datetime.fromisoformat(hasta))
+    nombres = {x.id: x.nombre for x in db.query(User).all()}
+    return [{"id": r.id, "expediente_id": r.expediente_id, "ds": exps[r.expediente_id].nombre_distribuidor,
+             "anio": exps[r.expediente_id].anio_analisis, "tipo": r.tipo, "inicio": r.inicio.isoformat(),
+             "duracion_min": r.duracion_min, "link": r.link, "creado_por": nombres.get(r.creado_por),
+             "estado": ETAPA_NOMBRE.get(exps[r.expediente_id].etapa or "", "")}
+            for r in q.order_by(Reunion.inicio).limit(2000).all()]
+
+
+@router.delete("/reuniones/{rid}")
+def borrar_reunion(rid: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    """Saca una reunión de la Agenda (ej. se reprogramó). No avisa al DS."""
+    from ...models.reunion import Reunion
+    from ...core.permisos import tiene_funcion
+    r = db.get(Reunion, rid)
+    if not r:
+        raise HTTPException(404, "Reunión no encontrada")
+    exp = db.get(Expediente, r.expediente_id)
+    if not tiene_funcion(u, exp, "front", "back", "supervisor"):
+        raise HTTPException(403, "La saca el equipo del distribuidor")
+    db.delete(r)
+    db.commit()
+    return {"ok": True}

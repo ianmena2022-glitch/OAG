@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import CamposMail, { camposDe, completar } from '../../components/CamposMail'
+import CamposMail, { camposDe, completar, reunionDe } from '../../components/CamposMail'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -264,7 +264,7 @@ function Editor({ m, onCambio }: { m: any; onCambio: () => void }) {
     setAdj((m.adjuntos || []).map((a: any) => a.drive_id).filter(Boolean))
   }, [m.id])
 
-  const guardar = () => mailAPI.editar(m.id, { ...f, asunto: completar(f.asunto, vals), cuerpo: completar(f.cuerpo, vals), adjuntos_drive: adj })
+  const guardar = () => mailAPI.editar(m.id, { ...f, asunto: completar(f.asunto, vals), cuerpo: completar(f.cuerpo, vals), adjuntos_drive: adj, ...(reunionDe(vals) ? { reunion: reunionDe(vals) } : {}) })
   const accion = async (tipo: 'guardar' | 'enviar' | 'descartar') => {
     setOcupado(tipo)
     try {

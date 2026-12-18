@@ -66,6 +66,7 @@ class EmailMensaje(Base):
     fecha = Column(DateTime, default=datetime.utcnow)
     adjuntos = Column(JSON)            # [{nombre, size, drive_id}]
     ia = Column(JSON)                  # interpretación de la IA (solo recibidos)
+    reunion = Column(JSON)             # {inicio, link}: mail de programación de reunión (lleva .ics y va a la Agenda)
     imap_uid = Column(BigInteger)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     error = Column(Text)

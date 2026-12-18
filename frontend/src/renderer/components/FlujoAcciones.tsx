@@ -4,16 +4,17 @@ import { Send, Undo2, CheckCircle, Loader, X, Paperclip, Lock, CheckSquare } fro
 import { crmAPI } from '../lib/api'
 import { useNotificationStore } from '../store'
 import { cn } from '../lib/utils'
-import CamposMail, { camposDe, completar } from './CamposMail'
+import CamposMail, { camposDe, completar, reunionDe } from './CamposMail'
 
 const TEXTO: Record<string, { label: string; icon: any; clase: string }> = {
   enviar_revision: { label: 'Enviar a supervisión', icon: Send, clase: 'btn-primary' },
   devolver: { label: 'Devolver al auditor', icon: Undo2, clase: 'btn-secondary' },
   aprobar: { label: 'Aprobar revisión', icon: CheckCircle, clase: 'btn-primary' },
-  pedir_cierre: { label: 'Pedir reunión de cierre al DS', icon: Send, clase: 'btn-primary' },
+  pedir_cierre: { label: 'Proponer reunión de cierre al DS', icon: Send, clase: 'btn-primary' },
+  programar_cierre: { label: 'Confirmar reunión de cierre al DS', icon: Send, clase: 'btn-primary' },
   enviar_informe_ds: { label: 'Enviar informe y certificación al DS', icon: Send, clase: 'btn-primary' },
   iniciar_muestreo: { label: 'Enviar mail de muestreo al DS', icon: Send, clase: 'btn-primary' },
-  finalizar_muestreo: { label: 'Muestreo finalizado (se recibieron los documentos)', icon: CheckSquare, clase: 'btn-secondary' },
+  finalizar_muestreo: { label: '☐ Documentos de muestreo recibidos', icon: CheckSquare, clase: 'btn-secondary' },
   validar_muestreo: { label: 'Validar muestreo y finalizar el proceso', icon: CheckCircle, clase: 'btn-primary' },
 }
 
@@ -76,7 +77,7 @@ function Confirmar({ expId, accion, cerrar }: { expId: number; accion: string; c
   const confirmar = async () => {
     setEnviando(true)
     try {
-      const r = await crmAPI.ejecutarAccion(expId, accion, { nota: nota || undefined, mail: m ? { ...m, asunto: completar(m.asunto, vals), cuerpo: completar(m.cuerpo, vals) } : undefined })
+      const r = await crmAPI.ejecutarAccion(expId, accion, { nota: nota || undefined, mail: m ? { ...m, asunto: completar(m.asunto, vals), cuerpo: completar(m.cuerpo, vals), reunion: reunionDe(vals) } : undefined })
       push('success', (r.data.mail_enviado_a ? `Mail enviado a ${r.data.mail_enviado_a}. Etapa: ${r.data.etapa_nombre}` : `Etapa: ${r.data.etapa_nombre}`)
         + (r.data.aviso_mail ? `. ${r.data.aviso_mail}` : ''))
       qc.invalidateQueries()
@@ -113,9 +114,9 @@ function Confirmar({ expId, accion, cerrar }: { expId: number; accion: string; c
                   placeholder="Qué hay que corregir o revisar" />
               </div>
             )}
-            {accion !== 'devolver' && !m && (
+            {accion !== 'devolver' && (!m || pv?.comentario_obligatorio) && (
               <div>
-                <label className="label">Comentario (opcional, queda en el historial)</label>
+                <label className="label">{pv?.comentario_obligatorio ? `Comentario del estado "${pv.destino_nombre}" (obligatorio)` : 'Comentario (opcional, queda en el historial)'}</label>
                 <input className="input-field" value={nota} onChange={(e) => setNota(e.target.value)} />
               </div>
             )}
@@ -146,7 +147,7 @@ function Confirmar({ expId, accion, cerrar }: { expId: number; accion: string; c
             <div className="flex justify-end gap-2 pt-1">
               <button className="btn-secondary" onClick={cerrar}>Cancelar</button>
               <button className="btn-primary flex items-center gap-1.5" onClick={confirmar} title={faltaCampo ? 'Completá los datos del mail' : undefined}
-                disabled={enviando || (accion === 'devolver' && !nota.trim()) || (m && !m.para?.trim()) || faltaCampo}>
+                disabled={enviando || ((accion === 'devolver' || pv?.comentario_obligatorio) && !nota.trim()) || (m && !m.para?.trim()) || faltaCampo}>
                 {enviando && <Loader size={13} className="animate-spin" />}
                 {m ? 'Enviar y avanzar' : 'Confirmar'}
               </button>

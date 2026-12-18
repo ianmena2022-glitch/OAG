@@ -218,6 +218,8 @@ export const portalAPI = {
 // ── CRM ───────────────────────────────────────────────────────────────────────
 
 export const crmAPI = {
+  reuniones: (desde?: string, hasta?: string) => api.get('/api/crm/reuniones', { params: { desde, hasta } }),
+  borrarReunion: (id: number) => api.delete(`/api/crm/reuniones/${id}`),
   etapas: () => api.get('/api/crm/etapas'),
   tablero: () => api.get('/api/crm/expedientes'),
   moverEtapa: (expId: number, etapa: string, nota?: string) =>
