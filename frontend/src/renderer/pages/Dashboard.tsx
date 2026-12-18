@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, FolderOpen, Trash2, Calendar, Building2, Loader, Pencil, X, Search } from 'lucide-react'
 import { expedientesAPI } from '../lib/api'
 import { useNotificationStore, useAuthStore, puedeCrearExpedientes } from '../store'
-import { formatDate, PASO_LABELS, PASOS_ACTIVOS, formatCUIT } from '../lib/utils'
+import { formatDate, PASO_LABELS, PASOS_ACTIVOS, formatCUIT, mascaraCUIT } from '../lib/utils'
 import { cn } from '../lib/utils'
 
 const ESTADO_COLORS: Record<string, string> = {
@@ -112,7 +112,8 @@ export default function Dashboard() {
                 className="input-field"
                 placeholder="XX-XXXXXXXX-X"
                 value={form.cuit_distribuidor}
-                onChange={(e) => setForm({ ...form, cuit_distribuidor: e.target.value })}
+                inputMode="numeric"
+                onChange={(e) => setForm({ ...form, cuit_distribuidor: mascaraCUIT(e.target.value) })}
               />
             </div>
             <div>
@@ -283,8 +284,9 @@ export default function Dashboard() {
                 <label className="label">CUIT</label>
                 <input
                   className="input-field"
-                  value={editExp.cuit_distribuidor || ''}
-                  onChange={(e) => setEditExp({ ...editExp, cuit_distribuidor: e.target.value })}
+                  value={mascaraCUIT(editExp.cuit_distribuidor || '')}
+                  inputMode="numeric" placeholder="XX-XXXXXXXX-X"
+                  onChange={(e) => setEditExp({ ...editExp, cuit_distribuidor: mascaraCUIT(e.target.value) })}
                 />
                 <p className="text-xs text-oag-muted mt-1">
                   Se usa para filtrar el archivo CRM al distribuidor correcto en el Cruce CRM.

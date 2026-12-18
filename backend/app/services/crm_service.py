@@ -95,6 +95,8 @@ def avanzar_a(db: Session, exp: Expediente, etapa: str, nota: str, user_id: int 
 def info_recibida(db: Session, exp: Expediente, detalle: str, actor_id: int | None = None) -> None:
     """Planilla de estados: la información del DS que llega al Drive (subida o adjunto de un
     mail) avisa al back office asignado y, si el DS todavía no arrancó, lo pasa a "IPSS - En proceso"."""
+    if getattr(exp, "es_prueba", False):
+        return
     try:
         if exp.etapa in ("NO_INICIADO", "CONTACTADO", "BAJADA_PENDIENTE", "BAJADA_PROGRAMADA"):
             cambiar_etapa(db, exp, "IPSS_EN_PROCESO", actor_id,

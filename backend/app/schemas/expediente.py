@@ -41,6 +41,7 @@ class ExpedienteResponse(BaseModel):
     anio_analisis: int
     estado: EstadoExpediente
     paso_actual: int
+    es_prueba: Optional[bool] = False
     pasos_completados: List[int]
     distribuidor_id: Optional[int] = None
     etapa: Optional[str] = None

@@ -15,6 +15,8 @@ def destinatarios_revision(db: Session, exp: Expediente) -> list[int]:
 
 
 def avisar(db: Session, user_ids: list[int], exp: Expediente, texto: str, actor: User | None = None) -> None:
+    if getattr(exp, "es_prueba", False):
+        return          # casos de Testing: sin avisos
     ids = [i for i in dict.fromkeys(user_ids) if i and (not actor or i != actor.id)]
     for uid in ids:
         db.add(Notificacion(user_id=uid, expediente_id=exp.id, texto=texto))

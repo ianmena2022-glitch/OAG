@@ -4,8 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .core.config import settings
 from .core.database import engine, Base
-from .models import user, expediente, crm, drive, edicion, mail, competidor, stock, portal, notificacion, reunion  # noqa: F401 — importar para crear tablas
-from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes, dashboard as dashboard_routes, portal as portal_routes, notificaciones as notif_routes
+from .models import user, expediente, crm, drive, edicion, mail, competidor, stock, portal, notificacion, reunion, testing  # noqa: F401 — importar para crear tablas
+from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes, dashboard as dashboard_routes, portal as portal_routes, notificaciones as notif_routes, testing as testing_routes
 
 # Crear tablas
 Base.metadata.create_all(bind=engine)
@@ -58,6 +58,7 @@ def _ensure_columnas_crm():
         ("etapa_comentario", "TEXT"),
         ("supervisor_id", "INTEGER"),
         ("ipss", "JSON" if pg else "TEXT"),
+        ("es_prueba", "BOOLEAN DEFAULT FALSE" if pg else "BOOLEAN DEFAULT 0"),
     ]
     cols = [("expedientes", c, t) for c, t in cols] + [
         ("archivos", "config_lectura", "JSON" if pg else "TEXT"),
@@ -299,6 +300,7 @@ app.include_router(tablas_routes.router, prefix="/api")
 app.include_router(mail_routes.router, prefix="/api")
 app.include_router(dashboard_routes.router, prefix="/api")
 app.include_router(portal_routes.router, prefix="/api")
+app.include_router(testing_routes.router, prefix="/api")
 app.include_router(notif_routes.router, prefix="/api")
 
 

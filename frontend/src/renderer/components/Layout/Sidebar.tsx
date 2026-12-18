@@ -184,7 +184,7 @@ export default function Sidebar() {
               isActive
                 ? 'bg-white/15 text-white font-medium'
                 : 'text-white/70 hover:bg-white/10 hover:text-white',
-              !isAdminRole(user?.role) && 'hidden'
+              !esEquipo(user?.role) && 'hidden'
             )
           }
         >

@@ -71,9 +71,9 @@ export default function App() {
           <Route
             path="testing"
             element={
-              <AdminRoute>
+              <SoloEquipo>
                 <TestingPage />
-              </AdminRoute>
+              </SoloEquipo>
             }
           />
         </Route>

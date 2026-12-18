@@ -108,6 +108,12 @@ export default function ExpedientePage() {
               </span>
             )}
           </div>
+          {(expediente as any).es_prueba ? (
+            <div className="mt-3 text-xs rounded border border-violet-300 bg-violet-50 text-violet-900 px-2 py-1.5">
+              <b>Caso de prueba (Testing).</b> Subí los archivos y ejecutá los pasos como en un distribuidor real; no pasa por
+              supervisión, no manda mails y no aparece en los listados. Los archivos resueltos se cargan en Testing.
+            </div>
+          ) : (<>
           <label className="block text-xs text-oag-muted mt-3 mb-1">Estado (CRM)</label>
           <EtapaSelect expId={expediente.id} etapa={expediente.etapa ?? null} className="w-full" />
           <div className="mt-1"><ComentarioEstado exp={expediente as any} /></div>
@@ -118,6 +124,7 @@ export default function ExpedientePage() {
           <FlujoAcciones expId={expediente.id} className="mt-2" />
           <PublicarSyngenta expId={expediente.id} className="mt-1.5" />
           <div className="mt-2"><ComunicacionMail expId={expediente.id} compacto /></div>
+          </>)}
           <button
             onClick={() => navigate(`/mails?exp=${expediente.id}`)}
             className="mt-2 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text"

@@ -103,6 +103,8 @@ def _exigir_primera_revision(exp):
     se hacen después de que el IPSS (Cruce de Base de Datos + Tabla de Apertura) se aprobó
     y se publicó a Syngenta."""
     from ...services.crm_service import ipss_publicado
+    if getattr(exp, "es_prueba", False):
+        return          # casos de Testing: sin supervisión del IPSS
     if not ipss_publicado(exp):
         raise HTTPException(
             400, "Primero va el IPSS: con el Cruce de Base de Datos y la Tabla de Apertura hechos, mandalo a "

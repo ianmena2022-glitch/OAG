@@ -82,8 +82,8 @@ function ResumenDashboard() {
           <button key={e.codigo} onClick={() => setEstado(estado === e.codigo ? '' : e.codigo)}
             className={cn('card p-2.5 text-center border-t-4 hover:bg-oag-zebra flex flex-col justify-between', estado === e.codigo && 'ring-2 ring-oag-blue')}
             style={{ borderTopColor: e.color }}>
-            <p className="text-[10px] font-semibold text-oag-muted leading-tight uppercase">{nombreEstado(e.nombre)}</p>
-            <p className="text-xl font-bold text-oag-text mt-1">{e.cantidad}</p>
+            <p className="text-[13px] font-bold text-oag-text leading-snug uppercase">{nombreEstado(e.nombre)}</p>
+            <p className="text-sm font-medium text-oag-muted mt-1.5">{e.cantidad}</p>
           </button>
         ))}
       </div>

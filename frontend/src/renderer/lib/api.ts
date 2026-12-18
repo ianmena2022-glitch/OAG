@@ -217,6 +217,22 @@ export const portalAPI = {
 
 // ── CRM ───────────────────────────────────────────────────────────────────────
 
+export const testingAPI = {
+  casos: () => api.get('/api/testing/casos'),
+  crearCaso: (data: { nombre_distribuidor: string; cuit_distribuidor: string; anio_analisis: number }) => api.post('/api/testing/casos', data),
+  borrarCaso: (id: number) => api.delete(`/api/testing/casos/${id}`),
+  subirResuelto: (id: number, paso: number, file: File) => {
+    const fd = new FormData(); fd.append('paso', String(paso)); fd.append('file', file)
+    return api.post(`/api/testing/casos/${id}/resueltos`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
+  borrarResuelto: (rid: number) => api.delete(`/api/testing/resueltos/${rid}`),
+  comparar: (id: number, paso: number) => api.post(`/api/testing/casos/${id}/comparar/${paso}`, null, { timeout: 900000 }),
+  comparaciones: (id: number) => api.get(`/api/testing/casos/${id}/comparaciones`),
+  problemas: (params: any) => api.get('/api/testing/problemas', { params }),
+  guardarProblema: (comparacion_id: number, indice: number) => api.post('/api/testing/problemas', { comparacion_id, indice }),
+  actualizarProblema: (id: number, data: { estado?: string; comentario?: string }) => api.put(`/api/testing/problemas/${id}`, data),
+}
+
 export const crmAPI = {
   reuniones: (desde?: string, hasta?: string) => api.get('/api/crm/reuniones', { params: { desde, hasta } }),
   borrarReunion: (id: number) => api.delete(`/api/crm/reuniones/${id}`),

@@ -118,7 +118,9 @@ def anio_sel(u):
 
 def filtrar_anio(q, u):
     """Listados: solo los distribuidores del año elegido. Las fichas y los accesos directos no se filtran."""
+    from sqlalchemy import or_
     from ..models.expediente import Expediente
+    q = q.filter(or_(Expediente.es_prueba.is_(None), Expediente.es_prueba == False))  # noqa: E712 — casos de Testing: aparte
     a = anio_sel(u)
     return q.filter(Expediente.anio_analisis == a) if a else q
 
