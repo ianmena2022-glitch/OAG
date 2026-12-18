@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import CamposMail, { camposDe, completar } from '../../components/CamposMail'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -251,6 +252,9 @@ function Editor({ m, onCambio }: { m: any; onCambio: () => void }) {
   const [f, setF] = useState({ para: m.para || '', cc: m.cc || '', asunto: m.asunto || '', cuerpo: m.cuerpo || '' })
   const [adj, setAdj] = useState<number[]>((m.adjuntos || []).map((a: any) => a.drive_id).filter(Boolean))
   const [ocupado, setOcupado] = useState<string | null>(null)
+  const [vals, setVals] = useState<Record<string, string>>({})
+  const campos = camposDe(f.asunto, f.cuerpo)
+  const faltaCampo = campos.some((k) => !vals[k]?.trim())
   const { data: archivos = [] } = useQuery<any[]>({
     queryKey: ['drive-archivos-exp', m.expediente_id],
     queryFn: () => driveAPI.listar({ expediente_id: m.expediente_id }).then((r) => r.data).catch(() => []),
@@ -260,7 +264,7 @@ function Editor({ m, onCambio }: { m: any; onCambio: () => void }) {
     setAdj((m.adjuntos || []).map((a: any) => a.drive_id).filter(Boolean))
   }, [m.id])
 
-  const guardar = () => mailAPI.editar(m.id, { ...f, adjuntos_drive: adj })
+  const guardar = () => mailAPI.editar(m.id, { ...f, asunto: completar(f.asunto, vals), cuerpo: completar(f.cuerpo, vals), adjuntos_drive: adj })
   const accion = async (tipo: 'guardar' | 'enviar' | 'descartar') => {
     setOcupado(tipo)
     try {
@@ -286,6 +290,7 @@ function Editor({ m, onCambio }: { m: any; onCambio: () => void }) {
         <span className="text-xs text-oag-muted">{m.ds} {m.anio} · desde {m.de || '(sin casilla)'}</span>
       </div>
       {m.estado === 'error' && <p className="text-xs text-red-700">{m.error}</p>}
+      <CamposMail campos={campos} valores={vals} onChange={setVals} />
       {(['para', 'cc', 'asunto'] as const).map((k) => (
         <div key={k}>
           <label className="label">{k === 'para' ? 'Para' : k === 'cc' ? 'CC' : 'Asunto'}</label>
@@ -311,7 +316,7 @@ function Editor({ m, onCambio }: { m: any; onCambio: () => void }) {
         </div>
       )}
       <div className="flex gap-2 pt-2">
-        <button className="btn-primary flex items-center gap-1" disabled={!!ocupado || !f.para.trim()} onClick={() => accion('enviar')}>
+        <button className="btn-primary flex items-center gap-1" disabled={!!ocupado || !f.para.trim() || faltaCampo} title={faltaCampo ? 'Completá los datos del mail' : undefined} onClick={() => accion('enviar')}>
           {ocupado === 'enviar' ? <Loader size={13} className="animate-spin" /> : <Send size={13} />} Aprobar y enviar
         </button>
         <button className="btn-secondary" disabled={!!ocupado} onClick={() => accion('guardar')}>Guardar</button>
@@ -431,7 +436,7 @@ function Plantillas({ esAdmin }: { esAdmin: boolean }) {
                 <label className="label">Destinatario</label>
                 <select className="input-field" disabled={!esAdmin} value={f.destinatario} onChange={(e) => setF({ ...f, destinatario: e.target.value })}>
                   <option value="ds">El DS (sus mails y contactos)</option>
-                  <option value="fijo">Direcciones fijas (Syngenta, revisor…)</option>
+                  <option value="fijo">Direcciones fijas (Syngenta, supervisor…)</option>
                   <option value="manual">Lo completa el auditor</option>
                 </select>
               </div>

@@ -1,0 +1,36 @@
+/** Datos del mail que no se completan solos (ej. la fecha propuesta de la reunión inicial).
+ *  En la plantilla van como {{variable}}; quien aprueba el mail los completa acá. */
+const RE = /\{\{\s*(\w+)\s*\}\}/g
+
+export const camposDe = (...textos: string[]) =>
+  [...new Set(textos.join('\n').match(RE)?.map((x) => x.replace(/[{}\s]/g, '')) || [])]
+
+export const completar = (t: string, v: Record<string, string>) =>
+  (t || '').replace(RE, (m, k) => (v[k]?.trim() ? v[k].trim() : m))
+
+const ETIQUETA: Record<string, [string, string]> = {
+  fecha_propuesta: ['Fecha propuesta', 'Lunes 5 de Enero a las 14.00 hs.'],
+  fechas_propuestas: ['Fechas propuestas', 'Martes 11 de Agosto a las 11.00 hs. o Viernes 14 de Agosto a las 14.00 hs.'],
+}
+
+export default function CamposMail({ campos, valores, onChange }: {
+  campos: string[]; valores: Record<string, string>; onChange: (v: Record<string, string>) => void
+}) {
+  if (!campos.length) return null
+  return (
+    <div className="rounded border border-amber-300 bg-amber-50 p-3 space-y-2">
+      <p className="text-xs font-semibold text-amber-900 uppercase">Completá antes de enviar</p>
+      {campos.map((k) => {
+        const [label, ej] = ETIQUETA[k] || [k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), '']
+        return (
+          <div key={k}>
+            <label className="label">{label}</label>
+            <input className="input-field" value={valores[k] || ''} placeholder={ej ? `Ej.: ${ej}` : ''}
+              onChange={(e) => onChange({ ...valores, [k]: e.target.value })} />
+          </div>
+        )
+      })}
+      <p className="text-[11px] text-amber-800">En el mensaje aparece como {'{{'}…{'}}'}; se reemplaza al enviar.</p>
+    </div>
+  )
+}

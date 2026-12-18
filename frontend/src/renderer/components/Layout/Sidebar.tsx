@@ -130,7 +130,7 @@ export default function Sidebar() {
 
         {esEquipo(user?.role) && (
           <NavLink
-            to="/revisiones"
+            to="/en-supervision"
             className={({ isActive }) =>
               cn(
                 'flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
@@ -141,7 +141,7 @@ export default function Sidebar() {
             }
           >
             <ClipboardCheck size={15} />
-            Supervisiones
+            En supervisión
             {(revisiones?.length ?? 0) > 0 && (
               <span className="ml-auto text-[10px] bg-oag-accent text-oag-dark font-bold rounded-full px-1.5">{revisiones.length}</span>
             )}

@@ -54,7 +54,8 @@ export default function App() {
           <Route path="crm" element={<Navigate to="/panel?tab=crm" replace />} />
           <Route path="drive" element={<SoloEquipo><DrivePage /></SoloEquipo>} />
           <Route path="mails" element={<SoloEquipo><MailsPage /></SoloEquipo>} />
-          <Route path="revisiones" element={<SoloEquipo><RevisionesPage /></SoloEquipo>} />
+          <Route path="en-supervision" element={<SoloEquipo><RevisionesPage /></SoloEquipo>} />
+          <Route path="revisiones" element={<Navigate to="/en-supervision" replace />} />
           <Route path="panel" element={<SoloEquipo><PanelPage /></SoloEquipo>} />
           <Route path="syngenta" element={<SyngentaPage />} />
           <Route

@@ -43,7 +43,7 @@ export default function RevisionesPage() {
   )
   return (
     <div className="p-6">
-      <h1 className="text-lg font-semibold text-oag-text flex items-center gap-2"><ClipboardCheck size={18} />Supervisiones</h1>
+      <h1 className="text-lg font-semibold text-oag-text flex items-center gap-2"><ClipboardCheck size={18} />En supervisión</h1>
       <p className="text-xs text-oag-muted mt-0.5 mb-4">
         Abrí el distribuidor para supervisarlo (podés editar las tablas). Después aprobalo o devolvelo con observaciones.
       </p>

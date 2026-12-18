@@ -163,7 +163,8 @@ export default function Paso1({ expediente }: Props) {
   const conciliacion = resultado?.conciliacion || []
   const resumen = resultado?.resumen || {}
 
-  const sinConfirmar = archivosGestion.filter((a: any) => !a.config_lectura?.confirmado_en)
+  const aprobada = (c: any) => !!(c?.confirmado_en && c?.ia_v === 2)
+  const sinConfirmar = archivosGestion.filter((a: any) => !aprobada(a.config_lectura))
   const canRun =
     archivosGestion.length > 0 &&
     getArchivo('COMPROBANTES_EMITIDOS') &&
@@ -325,9 +326,9 @@ export default function Paso1({ expediente }: Props) {
                   {a.size_bytes && (
                     <span className="text-xs text-oag-muted flex-shrink-0">{formatSize(a.size_bytes)}</span>
                   )}
-                  {a.config_lectura?.confirmado_en ? null : (
+                  {aprobada(a.config_lectura) ? null : (
                     <button type="button" onClick={() => setPrevia(a.id)}
-                      className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium flex-shrink-0">confirmar columnas</button>
+                      className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium flex-shrink-0">revisar interpretación de la IA</button>
                   )}
                   {expediente.puede_editar !== false && <button
                     type="button"
@@ -343,7 +344,7 @@ export default function Paso1({ expediente }: Props) {
                     )}
                   </button>}
                 </div>
-                {a.config_lectura?.confirmado_en
+                {aprobada(a.config_lectura)
                   ? <LecturaConfirmada conf={a.config_lectura} diag={diagPorArchivo(a.nombre_original)} onVer={() => setPrevia(a.id)} />
                   : <DiagnosticoArchivo item={diagPorArchivo(a.nombre_original)} />}
                 </div>
@@ -354,7 +355,7 @@ export default function Paso1({ expediente }: Props) {
 
         {sinConfirmar.length > 0 && (
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 mb-3">
-            Antes de ejecutar, confirmá las columnas de: {sinConfirmar.map((a: any) => a.nombre_original).join(', ')}.
+            Antes de ejecutar, revisá y aprobá la interpretación de la IA de: {sinConfirmar.map((a: any) => a.nombre_original).join(', ')}.
           </p>
         )}
 
@@ -509,7 +510,7 @@ export default function Paso1({ expediente }: Props) {
 }
 
 
-const MONEDA_TXT: Record<string, string> = { ARS: 'todo en pesos', USD: 'todo en dólares', COLUMNA: 'según columna de moneda' }
+const MONEDA_TXT: Record<string, string> = { ARS: 'todo en pesos', USD: 'todo en dólares', COLUMNA: 'según columna (moneda o cotización)' }
 
 /** Resumen corto de un archivo de gestión con la lectura confirmada por el auditor. */
 function LecturaConfirmada({ conf, diag, onVer }: { conf: any; diag?: any; onVer: () => void }) {
@@ -519,7 +520,7 @@ function LecturaConfirmada({ conf, diag, onVer }: { conf: any; diag?: any; onVer
   return (
     <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs px-3 py-1.5 rounded border border-green-200 bg-green-50/40 text-green-900">
       <CheckCircle size={12} className="text-green-700 flex-shrink-0" />
-      <span>Columnas confirmadas{conf.confirmado_por_nombre ? ` por ${conf.confirmado_por_nombre}` : ''}{fecha ? ` el ${fecha}` : ''}</span>
+      <span>Interpretación de la IA aprobada{conf.corregido ? ' (con correcciones)' : ''}{conf.confirmado_por_nombre ? ` por ${conf.confirmado_por_nombre}` : ''}{fecha ? ` el ${fecha}` : ''}</span>
       <span className="text-oag-muted">· moneda: {MONEDA_TXT[conf.moneda_modo] || conf.moneda_modo}{conf.moneda_modo === 'COLUMNA' && conf.valores_usd?.length ? ` (USD: ${conf.valores_usd.join(', ')})` : ''}</span>
       {aplicado ? (
         <span className="text-oag-muted">· {Number(diag.registros_procesados).toLocaleString('es-AR')} de {Number(diag.filas_en_archivo).toLocaleString('es-AR')} filas leídas</span>

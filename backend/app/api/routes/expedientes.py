@@ -400,17 +400,35 @@ def _archivo_gestion(exp_id: int, archivo_id: int, db: Session) -> Archivo:
 
 
 @router.get("/{exp_id}/archivos/{archivo_id}/vista-previa")
-def vista_previa_archivo(exp_id: int, archivo_id: int, header_row: int | None = None,
+def vista_previa_archivo(exp_id: int, archivo_id: int, header_row: int | None = None, reinterpretar: bool = False,
+                         filas: int = 100,
                          db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """La IA (Opus) interpreta el archivo la primera vez (o al pedir "volver a interpretar");
+    el auditor revisa, corrige si hace falta y aprueba."""
     from ...services import lectura_service as ls
-    from ...models.crm import Distribuidor
-    exp = _get_exp(exp_id, db, current_user)
+    from ...ai.interprete_erp import interpretar
+    _get_exp(exp_id, db, current_user)
     a = _archivo_gestion(exp_id, archivo_id, db)
-    ds = db.get(Distribuidor, exp.distribuidor_id) if exp.distribuidor_id else None
+    conf = dict(a.config_lectura or {})
+    aprobada = ls.aprobada(conf) and not reinterpretar
+    if aprobada:
+        base, ia = conf, conf.get("ia") or {}
+    else:
+        ia = conf.get("propuesta_ia")
+        if not ia or reinterpretar:
+            try:
+                ia = interpretar(a.path)
+            except Exception as e:
+                raise HTTPException(400, f"La IA no pudo interpretar el archivo: {e}")
+            a.config_lectura = {"propuesta_ia": ia, "ia_v": ls.IA_V}
+            db.commit()
+        base = {k: ia.get(k) for k in ("header_row", "mapping", "moneda_modo", "valores_usd")}
     try:
-        out = ls.vista_previa(a.path, a.config_lectura, ds.perfil_lectura if ds else None, header_row)
+        out = ls.vista_previa(a.path, base, None, header_row, filas=max(30, min(int(filas or 100), 2000)))
     except Exception as e:
         raise HTTPException(400, f"No se pudo leer el archivo: {e}")
+    out.update({"origen": "archivo" if aprobada else "ia", "confirmado": aprobada,
+                "ia": {k: ia.get(k) for k in ("explicacion_moneda", "explicaciones", "advertencias", "confianza")}})
     return {**out, "archivo_id": a.id, "nombre": a.nombre_original}
 
 

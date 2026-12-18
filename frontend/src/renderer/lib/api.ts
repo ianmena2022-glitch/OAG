@@ -67,8 +67,9 @@ export const expedientesAPI = {
   actualizar: (id: number, data: any) => api.put(`/api/expedientes/${id}`, data),
   eliminar: (id: number) => api.delete(`/api/expedientes/${id}`),
   listarArchivos: (id: number) => api.get(`/api/expedientes/${id}/archivos`),
-  vistaPreviaArchivo: (expId: number, archivoId: number, headerRow?: number) =>
-    api.get(`/api/expedientes/${expId}/archivos/${archivoId}/vista-previa`, { params: { header_row: headerRow } }),
+  vistaPreviaArchivo: (expId: number, archivoId: number, headerRow?: number, reinterpretar = false, filas?: number) =>
+    api.get(`/api/expedientes/${expId}/archivos/${archivoId}/vista-previa`,
+      { params: { header_row: headerRow, reinterpretar: reinterpretar || undefined, filas }, timeout: 300000 }),
   valoresColumna: (expId: number, archivoId: number, columna: string, headerRow: number) =>
     api.get(`/api/expedientes/${expId}/archivos/${archivoId}/valores`, { params: { columna, header_row: headerRow } }),
   confirmarLectura: (expId: number, archivoId: number, data: any) =>

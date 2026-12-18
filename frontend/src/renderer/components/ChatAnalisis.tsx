@@ -12,7 +12,7 @@ import remarkGfm from 'remark-gfm'
  * Cruce de Base de Datos, integrado al pie de la tarjeta del análisis. La IA tiene el mismo
  * contexto que usó para el análisis; si la pregunta menciona comprobantes
  * ("8-8784"), el backend le adjunta sus datos. Se pueden CITAR hallazgos
- * (hipótesis, alertas, revisiones) para preguntar directamente sobre ellos.
+ * (hipótesis, alertas, controles) para preguntar directamente sobre ellos.
  */
 
 interface Mensaje {

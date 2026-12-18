@@ -337,12 +337,11 @@ def ejecutar_paso1(
         paths_bajada.append((a.path, a.nombre_original, a.config_lectura))
     # Cada archivo de gestión tiene que tener su lectura confirmada por el
     # auditor (vista previa: columnas clave y moneda del importe)
-    sin_confirmar = [a.nombre_original for a in archivos_bajada
-                     if not (a.config_lectura or {}).get("confirmado_en")]
+    from ...services.lectura_service import aprobada as _lectura_aprobada
+    sin_confirmar = [a.nombre_original for a in archivos_bajada if not _lectura_aprobada(a.config_lectura)]
     if sin_confirmar:
         raise HTTPException(
-            400, "Antes de ejecutar, confirmá las columnas y la moneda en la vista previa de: "
-                 + ", ".join(sin_confirmar))
+            400, "Antes de ejecutar, revisá y aprobá la interpretación de la IA de: " + ", ".join(sin_confirmar))
 
     path_emitidos = _get_archivo_path(exp_id, TipoArchivo.COMPROBANTES_EMITIDOS, db)
 

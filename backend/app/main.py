@@ -112,6 +112,36 @@ def _equipo_por_ds():
 _equipo_por_ds()
 
 
+def _modelos_mail_2025():
+    """Carga una vez los modelos de mails de O&G (después se editan en Mails → Plantillas)."""
+    from datetime import datetime
+    from sqlalchemy import text as _t
+    from .core.database import SessionLocal
+    from .models.mail import PlantillaMail
+    from .services.modelos_mail import MODELOS
+    db = SessionLocal()
+    try:
+        db.execute(_t("CREATE TABLE IF NOT EXISTS migraciones_app (nombre VARCHAR(100) PRIMARY KEY, fecha VARCHAR(40))"))
+        if db.execute(_t("SELECT 1 FROM migraciones_app WHERE nombre='modelos_mail_2025'")).first():
+            return
+        for etapa, (nombre, asunto, cuerpo) in MODELOS.items():
+            pl = db.query(PlantillaMail).filter(PlantillaMail.etapa == etapa).first()
+            if pl:
+                pl.nombre, pl.asunto, pl.cuerpo, pl.activa = nombre, asunto, cuerpo, True
+                pl.destinatario = pl.destinatario or "ds"
+            else:
+                db.add(PlantillaMail(nombre=nombre, etapa=etapa, destinatario="ds", asunto=asunto, cuerpo=cuerpo, activa=True))
+        db.execute(_t("INSERT INTO migraciones_app (nombre, fecha) VALUES ('modelos_mail_2025', :f)"), {"f": datetime.utcnow().isoformat()})
+        db.commit()
+    except Exception as e:
+        db.rollback(); print(f"[migracion] modelos de mail: {e}")
+    finally:
+        db.close()
+
+
+_modelos_mail_2025()
+
+
 def _renumerar_pasos():
     """Una sola vez: los pasos pasan a numerarse por su posición.
         antes: 1 Cruce BD · 7 Tabla de Apertura · 2 Análisis Producto Ventas · 3 Cruce CRM · 5 Informe

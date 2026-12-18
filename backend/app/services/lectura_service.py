@@ -180,10 +180,22 @@ def validar(config: dict, path: str) -> dict:
     return {"header_row": header_row, "mapping": mapping, "moneda_modo": modo, "valores_usd": valores_usd}
 
 
+# Versión de la lectura con IA: las lecturas confirmadas a mano antes de esto se vuelven a interpretar
+IA_V = 2
+
+
+def aprobada(conf: Optional[dict]) -> bool:
+    return bool(conf and conf.get("confirmado_en") and conf.get("ia_v") == IA_V)
+
+
 def confirmar(db, archivo, ds, config: dict, user_id: int, user_nombre: str = "") -> dict:
     conf = validar(config, archivo.path)
+    ia = (archivo.config_lectura or {}).get("propuesta_ia") or (archivo.config_lectura or {}).get("ia") or {}
     conf.update({"confirmado_por": user_id, "confirmado_por_nombre": user_nombre,
-                 "confirmado_en": datetime.utcnow().isoformat()})
+                 "confirmado_en": datetime.utcnow().isoformat(), "ia_v": IA_V,
+                 "ia": {k: ia.get(k) for k in ("explicacion_moneda", "explicaciones", "advertencias", "confianza",
+                                               "header_row", "mapping", "moneda_modo", "valores_usd")},
+                 "corregido": bool(ia) and any(conf.get(k) != ia.get(k) for k in ("header_row", "mapping", "moneda_modo"))})
     archivo.config_lectura = conf
     if ds is not None:
         ds.perfil_lectura = {k: conf[k] for k in ("header_row", "mapping", "moneda_modo", "valores_usd")}

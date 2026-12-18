@@ -107,11 +107,36 @@ def variables(db: Session, exp: Expediente, user_id: Optional[int] = None) -> di
         "auditor_email": auditor.email if auditor else "",
         "etapa": ETAPA_NOMBRE.get(exp.etapa or "", ""), "fecha_hoy": datetime.now().strftime("%d/%m/%Y"),
         "expediente": exp.id,
+        # Para los modelos de mails 2025
+        "contactos": ", ".join(c.nombre for c in (db.query(ContactoDS).filter(ContactoDS.distribuidor_id == ds.id).all() if ds else []) if c.nombre),
+        "periodo": f"01/01/{exp.anio_analisis} – 31/12/{exp.anio_analisis}",
+        "meses_iva": f"09/{str(exp.anio_analisis)[-2:]} y 11/{str(exp.anio_analisis)[-2:]}",
+        "remitente": (db.get(User, user_id).nombre if user_id and db.get(User, user_id) else ""),
     }
 
 
 def render(texto: str, vars_: dict) -> str:
-    return re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: str(vars_.get(m.group(1), m.group(0))), texto or "")
+    out = re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: str(vars_.get(m.group(1), m.group(0))), texto or "")
+    return re.sub(r"(Estimad[oa]s)\s+,", r"\1,", out)   # sin contactos cargados: "Estimados,"
+
+
+def faltantes(*textos: str) -> list[str]:
+    """Variables que no se completan solas (las tiene que poner quien manda el mail)."""
+    vistos = []
+    for t in textos:
+        for v in re.findall(r"\{\{\s*(\w+)\s*\}\}", t or ""):
+            if v not in vistos:
+                vistos.append(v)
+    return vistos
+
+
+def a_html(texto: str) -> str:
+    """Cuerpo con formato: **negrita** y saltos de línea (las viñetas "• " quedan tal cual)."""
+    import html as _h
+    t = _h.escape(texto or "")
+    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+    return ('<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#000">'
+            + t.replace("\n", "<br>\n") + "</div>")
 
 
 # ── Borradores por etapa ──────────────────────────────────────────────────────
@@ -201,6 +226,9 @@ def enviar(db: Session, msg: EmailMensaje, archivos: list[tuple[str, bytes]] = (
     para = emails_de(msg.para)
     if not para:
         raise ValueError("Falta el destinatario")
+    falta = faltantes(msg.asunto, msg.cuerpo)
+    if falta:
+        raise ValueError("Completá antes de enviar: " + ", ".join(f.replace("_", " ") for f in falta))
     em = EmailMessage()
     em["From"] = formataddr((c.nombre, c.email))
     em["To"] = ", ".join(para)
@@ -214,7 +242,8 @@ def enviar(db: Session, msg: EmailMensaje, archivos: list[tuple[str, bytes]] = (
         em["In-Reply-To"] = msg.in_reply_to
         em["References"] = (msg.referencias or msg.in_reply_to)
     em["Date"] = email.utils.formatdate(localtime=True)
-    em.set_content(msg.cuerpo or "")
+    em.set_content((msg.cuerpo or "").replace("**", ""))
+    em.add_alternative(a_html(msg.cuerpo), subtype="html")
     for nombre, contenido in archivos:
         em.add_attachment(contenido, maintype="application", subtype="octet-stream", filename=nombre)
     s = _smtp(c)

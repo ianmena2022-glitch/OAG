@@ -38,20 +38,10 @@ from .crm_service import cambiar_etapa
 
 ETAPA_NOMBRE = dict(ETAPAS)
 
+from .modelos_mail import MODELOS as _MODELOS
+
 TEXTO_BASE = {
-    "MAIL_MUESTREO": ("Muestreo - Auditoría {{anio}} {{ds}}",
-                      "Hola {{contacto}},\n\npara terminar la auditoría {{anio}} de {{ds}} necesitamos la documentación "
-                      "respaldatoria de los comprobantes del muestreo que les adjuntamos (factura, remito y comprobante "
-                      "de cobro de cada uno).\n\nSaludos,\n{{auditor}}",
-                      "ds"),
-    "MAIL_CIERRE": ("Reunión de cierre - Auditoría {{anio}} {{ds}}",
-                          "Hola {{contacto}},\n\nterminamos la auditoría {{anio}} de {{ds}} y queremos coordinar la reunión de cierre. "
-                          "¿Qué día y horario les queda bien?\n\nSaludos,\n{{auditor}}",
-                          "ds"),
-    "MAIL_INFORME_DS": ("Informe final - Auditoría {{anio}} {{ds}}",
-                     "Hola {{contacto}},\n\nles adjuntamos el informe final de la auditoría {{anio}} de {{ds}}. "
-                     "Les pedimos que nos confirmen su aprobación respondiendo este mail.\n\nSaludos,\n{{auditor}}",
-                     "ds"),
+    **{k: (_MODELOS[k][1], _MODELOS[k][2], "ds") for k in ("MAIL_MUESTREO", "MAIL_CIERRE", "MAIL_INFORME_DS")},
     # Aviso a la línea de reporte de Syngenta cuando se publica algo en su dashboard
     "MAIL_INFORME_SYN": ("{{ds}} {{anio}}: {{titulo_publicacion}}",
                       "Hola,\n\npublicamos en el dashboard de Syngenta una novedad de la auditoría {{anio}} de {{ds}} "
@@ -253,6 +243,9 @@ def ejecutar(db: Session, exp: Expediente, accion: str, u: User, nota: Optional[
             raise FlujoError("No hay casillas de mail configuradas (Administración → Casillas de mail)")
         if not ms.emails_de(datos.get("para", "")):
             raise FlujoError("Falta el destinatario del mail")
+        falta = ms.faltantes(datos.get("asunto"), datos.get("cuerpo"))
+        if falta:
+            raise FlujoError("Completá antes de enviar: " + ", ".join(f.replace("_", " ") for f in falta))
         m = EmailMensaje(direccion="out", estado="pendiente", expediente_id=exp.id, distribuidor_id=exp.distribuidor_id,
                          casilla_id=casilla.id, de=casilla.email, para=datos["para"], cc=datos.get("cc") or "",
                          asunto=datos["asunto"], cuerpo=datos["cuerpo"], etapa=destino, user_id=u.id,

@@ -158,7 +158,7 @@ def cambiar_equipo(exp_id: int, data: EquipoDS, db: Session = Depends(get_db),
     if nuevos_sup and exp.etapa in ("IPSS_EN_SUPERVISION", "IF_EN_SUPERVISION"):
         from ...services.aviso_service import avisar
         avisar(db, list(nuevos_sup), exp, f"Te asignaron la supervisión de {exp.nombre_distribuidor} "
-                                          f"{exp.anio_analisis}, que está esperando revisión.", u)
+                                          f"{exp.anio_analisis}, que está esperando supervisión.", u)
     db.commit()
     db.refresh(exp)
     return _exp_item(exp, _nombres_usuarios(db))
