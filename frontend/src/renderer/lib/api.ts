@@ -74,6 +74,11 @@ export const expedientesAPI = {
     api.get(`/api/expedientes/${expId}/archivos/${archivoId}/valores`, { params: { columna, header_row: headerRow } }),
   confirmarLectura: (expId: number, archivoId: number, data: any) =>
     api.put(`/api/expedientes/${expId}/archivos/${archivoId}/lectura`, data),
+  importar: (file: File, anio: number, confirmar: boolean, mail_contacto: boolean) => {
+    const fd = new FormData()
+    fd.append('file', file); fd.append('anio', String(anio)); fd.append('confirmar', String(confirmar)); fd.append('mail_contacto', String(mail_contacto))
+    return api.post('/api/expedientes/importar', fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 })
+  },
   subirArchivo: (id: number, tipo: string, file: File) => {
     const form = new FormData()
     form.append('tipo', tipo)

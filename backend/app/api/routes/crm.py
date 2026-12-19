@@ -177,6 +177,9 @@ def comentario_estado(exp_id: int, data: ComentarioEstado, db: Session = Depends
     txt = (data.comentario or "").strip() or None
     if not txt and exp.etapa in COMENTARIO_OBLIGATORIO:
         raise HTTPException(400, "En este estado el comentario es obligatorio")
+    if txt != exp.etapa_comentario:
+        db.add(HistorialEtapa(expediente_id=exp.id, etapa_anterior=exp.etapa, etapa_nueva=exp.etapa, user_id=u.id,
+                              nota=f"Comentario del estado: {txt}" if txt else "Se borró el comentario del estado"))
     exp.etapa_comentario = txt
     db.commit()
     return _exp_item(exp, _nombres_usuarios(db))

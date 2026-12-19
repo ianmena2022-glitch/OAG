@@ -65,10 +65,18 @@ def crear_expediente(
 ):
     if current_user.role.value not in ("AUDITOR", "ADMIN"):
         raise HTTPException(403, "Los distribuidores los crea el equipo de O&G")
+    exp = _nuevo_expediente(db, current_user, data.nombre_distribuidor, data.cuit_distribuidor, data.anio_analisis)
+    db.commit()
+    db.refresh(exp)
+    return exp
+
+
+def _nuevo_expediente(db: Session, current_user: User, nombre: str, cuit: str, anio: int,
+                      mail_contacto: bool = True) -> Expediente:
     exp = Expediente(
-        nombre_distribuidor=data.nombre_distribuidor,
-        cuit_distribuidor=data.cuit_distribuidor,
-        anio_analisis=data.anio_analisis,
+        nombre_distribuidor=nombre,
+        cuit_distribuidor=cuit,
+        anio_analisis=anio,
         user_id=current_user.id,
         pasos_completados=[],
     )
@@ -82,14 +90,147 @@ def crear_expediente(
     vincular_expediente(db, exp)
     # Queda listo el mail de contacto inicial (si hay plantilla): al enviarlo, el
     # expediente pasa solo a la etapa 2
-    try:
-        from ...services.mail_service import borrador_por_etapa
-        borrador_por_etapa(db, exp, current_user.id, etapa="CONTACTADO")
-    except Exception as e:
-        print(f"[mail] borrador de contacto inicial: {e}")
-    db.commit()
-    db.refresh(exp)
+    if mail_contacto:
+        try:
+            from ...services.mail_service import borrador_por_etapa
+            borrador_por_etapa(db, exp, current_user.id, etapa="CONTACTADO")
+        except Exception as e:
+            print(f"[mail] borrador de contacto inicial: {e}")
     return exp
+
+
+# ── Importar la base de DS (el primer día Syngenta pasa la lista de distribuidores) ──
+
+def _leer_base_ds(path: str) -> list[dict]:
+    """Busca la fila de títulos y las columnas de CUIT y razón social (y, si vienen, mail,
+    contacto y teléfono). Devuelve una fila por distribuidor."""
+    import re
+    from ...core.tabla import leer_tabla
+    from ...ai.smart_parser import reparar_texto
+    crudo = leer_tabla(path, header=None, dtype=str).fillna("")
+    norm = lambda v: re.sub(r"[^a-z]", "", reparar_texto(str(v)).lower()  # noqa: E731
+                            .translate(str.maketrans("áéíóú", "aeiou")))
+    h, cols = None, {}
+    for i in range(min(20, len(crudo))):
+        fila = [norm(v) for v in crudo.iloc[i].tolist()]
+        c_cuit = next((j for j, v in enumerate(fila) if "cuit" in v), None)
+        c_nom = next((j for j, v in enumerate(fila) if j != c_cuit and any(k in v for k in
+                      ("distribuidor", "razonsocial", "nombre", "denominacion", "cliente"))), None)
+        if c_cuit is not None and c_nom is not None:
+            h, cols = i, {"cuit": c_cuit, "nombre": c_nom}
+            for j, v in enumerate(fila):
+                if j in cols.values():
+                    continue
+                if "mail" in v or "correo" in v:
+                    cols.setdefault("email", j)
+                elif "contacto" in v or "responsable" in v:
+                    cols.setdefault("contacto", j)
+                elif "tel" in v or "celular" in v:
+                    cols.setdefault("telefono", j)
+            break
+    if h is None:
+        raise ValueError("No encontré las columnas de CUIT y de razón social (ej. \"CUIT DS\" y \"Distribuidor\")")
+    out = []
+    for i in range(h + 1, len(crudo)):
+        f = crudo.iloc[i]
+        nombre = re.sub(r"\s+", " ", str(f.iloc[cols["nombre"]]).strip())
+        digitos = re.sub(r"\D", "", str(f.iloc[cols["cuit"]]).split(".")[0])
+        if not nombre and not digitos:
+            continue
+        r = {"fila": i + 1, "nombre": nombre, "cuit": digitos}
+        for k in ("email", "contacto", "telefono"):
+            if k in cols:
+                r[k] = str(f.iloc[cols[k]]).strip()
+        out.append(r)
+    return out
+
+
+def _cuit_con_guiones(d: str) -> str:
+    return f"{d[:2]}-{d[2:10]}-{d[10:]}" if len(d) == 11 else d
+
+
+@router.post("/importar")
+def importar_base_ds(anio: int = Form(...), confirmar: bool = Form(False), mail_contacto: bool = Form(True),
+                     file: UploadFile = File(...), db: Session = Depends(get_db),
+                     current_user: User = Depends(get_current_user)):
+    """Previsualiza (confirmar=False) o crea (confirmar=True) los distribuidores de la base.
+    No duplica: si ya existe ese distribuidor (mismo nombre o mismo CUIT y nombre) en ese año, lo saltea."""
+    import re
+    import tempfile
+    if current_user.role.value not in ("AUDITOR", "ADMIN"):
+        raise HTTPException(403, "Los distribuidores los crea el equipo de O&G")
+    if not 2000 <= anio <= 2100:
+        raise HTTPException(400, "Año inválido")
+    ext = os.path.splitext(file.filename or "")[1] or ".xlsx"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as t:
+        t.write(file.file.read())
+        tmp = t.name
+    try:
+        filas = _leer_base_ds(tmp)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(400, f"No se pudo leer el archivo: {e}")
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    clave = lambda n: re.sub(r"[^a-z0-9]", "", (n or "").lower())  # noqa: E731
+    del_anio = db.query(Expediente).filter(
+        Expediente.anio_analisis == anio, or_(Expediente.es_prueba.is_(None), Expediente.es_prueba == False)).all()  # noqa: E712
+    existentes = {clave(e.nombre_distribuidor) for e in del_anio}
+    cuit_existente = {}
+    for e in del_anio:
+        cuit_existente.setdefault(re.sub(r"\D", "", e.cuit_distribuidor or ""), e.nombre_distribuidor)
+    # Un CUIT con varios nombres en la base (ej. dos razones del mismo grupo) se compara por nombre
+    nombres_por_cuit = {}
+    for r in filas:
+        nombres_por_cuit.setdefault(r["cuit"], set()).add(clave(r["nombre"]))
+    vistos = set()
+    for r in filas:
+        k = clave(r["nombre"])
+        if r["cuit"] in cuit_existente and len(nombres_por_cuit[r["cuit"]]) == 1 and k not in existentes:
+            existentes.add(k)
+            r["_mismo_cuit"] = cuit_existente[r["cuit"]]
+        if not r["nombre"]:
+            r["estado"], r["motivo"] = "error", "Falta la razón social"
+        elif len(r["cuit"]) != 11:
+            r["estado"], r["motivo"] = "error", "El CUIT no tiene 11 dígitos"
+        elif k in existentes:
+            r["estado"], r["motivo"] = "existe", (f"Ya está cargado en {anio} como «{r.pop('_mismo_cuit')}» (mismo CUIT)"
+                                                  if r.get("_mismo_cuit") else f"Ya está cargado en {anio}")
+        elif k in vistos:
+            r["estado"], r["motivo"] = "existe", "Repetido en el archivo"
+        else:
+            r["estado"], r["motivo"] = "nuevo", ""
+            vistos.add(k)
+        r["cuit_fmt"] = _cuit_con_guiones(r["cuit"])
+    creados = 0
+    if confirmar:
+        from ...models.crm import ContactoDS
+        for r in filas:
+            if r["estado"] != "nuevo":
+                continue
+            exp = _nuevo_expediente(db, current_user, r["nombre"], r["cuit_fmt"], anio, mail_contacto=False)
+            if exp.distribuidor_id and (r.get("email") or r.get("contacto")):
+                ya = db.query(ContactoDS).filter(ContactoDS.distribuidor_id == exp.distribuidor_id,
+                                                 ContactoDS.email == (r.get("email") or None)).first()
+                if not ya:
+                    db.add(ContactoDS(distribuidor_id=exp.distribuidor_id, nombre=r.get("contacto") or r.get("email"),
+                                      email=r.get("email") or None, telefono=r.get("telefono") or None))
+                    db.flush()
+            if mail_contacto:
+                try:
+                    from ...services.mail_service import borrador_por_etapa
+                    borrador_por_etapa(db, exp, current_user.id, etapa="CONTACTADO")
+                except Exception as e:
+                    print(f"[mail] borrador de contacto inicial: {e}")
+            r["estado"], r["expediente_id"] = "creado", exp.id
+            creados += 1
+        db.commit()
+    resumen = {k: sum(1 for r in filas if r["estado"] == k) for k in ("nuevo", "existe", "error", "creado")}
+    return {"anio": anio, "filas": filas, "resumen": resumen, "creados": creados}
 
 
 @router.get("/{exp_id}", response_model=ExpedienteResponse)

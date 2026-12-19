@@ -74,12 +74,13 @@ function Pasos({ completados }: { completados: number[] }) {
 
 /** Equipo del distribuidor: front office, back office y supervisores (sin límite por función). Lo asigna el admin. */
 type Equipo = { front_office_ids: number[]; back_office_ids: number[]; supervisor_ids: number[] }
-export function EquipoDS({ exp }: { exp: { id: number } & Partial<Equipo> }) {
+/** Equipo del distribuidor. Se edita solo desde Administración → Asignaciones (editable, admin). */
+export function EquipoDS({ exp, editable = false }: { exp: { id: number } & Partial<Equipo>; editable?: boolean }) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
   const { user } = useAuthStore()
   const { data: gente = [] } = useQuery<any[]>({ queryKey: ['supervisores'], queryFn: () => crmAPI.supervisores().then((r) => r.data), staleTime: 300_000 })
-  const puede = user?.role === 'ADMIN'
+  const puede = editable && user?.role === 'ADMIN'
   const valores: Equipo = { front_office_ids: exp.front_office_ids || [], back_office_ids: exp.back_office_ids || [], supervisor_ids: exp.supervisor_ids || [] }
   const nombre = (id: number) => gente.find((g) => g.id === id)?.nombre ?? `#${id}`
   const guardar = async (campo: keyof Equipo, ids: number[]) => {
@@ -130,6 +131,7 @@ export function ComentarioEstado({ exp }: { exp: { id: number; etapa?: string | 
   const qc = useQueryClient()
   const { push } = useNotificationStore()
   const { user } = useAuthStore()
+  const [verHist, setVerHist] = useState(false)
   const editar = async (ev: React.MouseEvent) => {
     ev.stopPropagation()
     const t = window.prompt('Comentario del estado actual:', exp.etapa_comentario || '')
@@ -138,6 +140,7 @@ export function ComentarioEstado({ exp }: { exp: { id: number; etapa?: string | 
       await crmAPI.comentarioEstado(exp.id, t)
       qc.invalidateQueries({ queryKey: ['crm-tablero'] }); qc.invalidateQueries({ queryKey: ['crm-ficha'] })
       qc.invalidateQueries({ queryKey: ['expediente', String(exp.id)] }); qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['crm-historial', exp.id] })
     } catch (e: any) { push('error', e.response?.data?.detail || 'No se pudo guardar') }
   }
   return (
@@ -152,6 +155,32 @@ export function ComentarioEstado({ exp }: { exp: { id: number; etapa?: string | 
           {exp.etapa_comentario || 'Comentario del estado…'}
         </button>
       )}
+      <button type="button" onClick={(ev) => { ev.stopPropagation(); setVerHist(!verHist) }} className="text-[11px] text-oag-blue hover:underline mt-0.5">
+        {verHist ? 'Ocultar historial' : 'Ver historial de estados y comentarios'}
+      </button>
+      {verHist && <HistorialEstados expId={exp.id} />}
+    </div>
+  )
+}
+
+/** Historial del DS: cada cambio de estado (con su comentario) y cada cambio de comentario. */
+function HistorialEstados({ expId }: { expId: number }) {
+  const { data: hist = [], isLoading } = useQuery<any[]>({
+    queryKey: ['crm-historial', expId], queryFn: () => crmAPI.historial(expId).then((r) => r.data),
+  })
+  const { data: etapas = [] } = useQuery<any[]>({ queryKey: ['crm-etapas'], queryFn: () => crmAPI.etapas().then((r) => r.data), staleTime: 300_000 })
+  const nombre = (c: string) => (etapas.find((e: any) => e.codigo === c)?.nombre ?? c ?? '').replace(/^\d+\.\s*/, '')
+  if (isLoading) return <p className="text-[11px] text-oag-muted">Cargando…</p>
+  if (!hist.length) return <p className="text-[11px] text-oag-muted">Sin movimientos todavía.</p>
+  return (
+    <div className="mt-1 max-h-64 overflow-y-auto space-y-1 border border-oag-border rounded p-1.5 bg-white" onClick={(e) => e.stopPropagation()}>
+      {hist.map((h) => (
+        <div key={h.id} className="text-[11px] border-b border-oag-border last:border-0 pb-1">
+          <p className="text-oag-muted">{formatDate(h.created_at)} · {h.usuario || 'Sistema'}</p>
+          <p className="font-medium">{h.etapa_anterior === h.etapa_nueva ? nombre(h.etapa_nueva) : `${nombre(h.etapa_anterior)} → ${nombre(h.etapa_nueva)}`}</p>
+          {h.nota && <p className="whitespace-pre-wrap">{h.nota}</p>}
+        </div>
+      ))}
     </div>
   )
 }

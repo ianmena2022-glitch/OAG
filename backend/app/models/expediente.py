@@ -58,7 +58,7 @@ class Expediente(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     # CRM: distribuidor (DS) y etapa del circuito de gestión (ver models/crm.ETAPAS)
     distribuidor_id = Column(Integer, ForeignKey("distribuidores.id"), nullable=True, index=True)
-    etapa = Column(String(40), default="CONTACTADO")
+    etapa = Column(String(40), default="NO_INICIADO")   # planilla: al crearlo, "Proceso no iniciado"
     revision1_aprobada = Column(Boolean, default=False)   # supervisión aprobó el IPSS (falta publicarlo)
     # IPSS publicado a Syngenta, congelado: {fecha, user_id, publicacion_id, pasos: {"1": resultado, "2": resultado}}
     es_prueba = Column(Boolean, default=False)   # caso de Testing: no aparece en listados ni manda mails

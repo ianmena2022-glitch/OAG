@@ -59,6 +59,10 @@ def cambiar_etapa(db: Session, exp: Expediente, etapa: str, user_id: int | None,
         raise ValueError(f"Etapa inválida: {etapa}")
     if exp.etapa == etapa:
         return False
+    # El comentario del estado queda en el historial (después se puede cambiar, pero no se pierde)
+    com = (comentario or "").strip()
+    if com and com not in (nota or ""):
+        nota = (f"{nota}\n" if nota else "") + f"Comentario: {com}"
     db.add(HistorialEtapa(
         expediente_id=exp.id, etapa_anterior=exp.etapa, etapa_nueva=etapa,
         user_id=user_id, nota=nota,

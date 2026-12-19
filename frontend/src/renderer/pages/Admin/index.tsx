@@ -6,10 +6,11 @@ import FileUpload from '../../components/FileUpload'
 import CasillasMail from './CasillasMail'
 import Competencia from './Competencia'
 import StockTerceros from './StockTerceros'
-import { Boxes, Swords, Mail, Users, Database, DollarSign, Loader, CheckCircle, XCircle, Plus, Sparkles, AlertTriangle } from 'lucide-react'
+import Asignaciones from './Asignaciones'
+import { UserCog, Boxes, Swords, Mail, Users, Database, DollarSign, Loader, CheckCircle, XCircle, Plus, Sparkles, AlertTriangle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
-type Tab = 'usuarios' | 'maestro' | 'tipos_cambio' | 'casillas' | 'competencia' | 'stock'
+type Tab = 'usuarios' | 'asignaciones' | 'maestro' | 'tipos_cambio' | 'casillas' | 'competencia' | 'stock'
 
 interface ParserInfo {
   count?: number
@@ -130,6 +131,7 @@ export default function AdminPage() {
       <div className="flex gap-0 border-b border-oag-border mb-6">
         {[
           { key: 'usuarios', label: 'Usuarios', icon: Users },
+          { key: 'asignaciones', label: 'Asignaciones', icon: UserCog },
           { key: 'maestro', label: 'Maestro Syngenta', icon: Database },
           { key: 'tipos_cambio', label: 'Tipos de Cambio', icon: DollarSign },
           { key: 'casillas', label: 'Casillas de mail', icon: Mail },
@@ -153,6 +155,7 @@ export default function AdminPage() {
       </div>
 
       {tab === 'usuarios' && <TabUsuarios />}
+      {tab === 'asignaciones' && <Asignaciones />}
       {tab === 'maestro' && <TabMaestro />}
       {tab === 'casillas' && <CasillasMail />}
       {tab === 'competencia' && <Competencia />}

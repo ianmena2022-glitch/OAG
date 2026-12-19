@@ -1,11 +1,12 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, FolderOpen, Trash2, Calendar, Building2, Loader, Pencil, X, Search } from 'lucide-react'
+import { Plus, FolderOpen, Trash2, Calendar, Building2, Loader, Pencil, X, Search, FileSpreadsheet } from 'lucide-react'
 import { expedientesAPI } from '../lib/api'
 import { useNotificationStore, useAuthStore, puedeCrearExpedientes } from '../store'
 import { formatDate, PASO_LABELS, PASOS_ACTIVOS, formatCUIT, mascaraCUIT } from '../lib/utils'
 import { cn } from '../lib/utils'
+import ImportarBaseDS from '../components/ImportarBaseDS'
 
 const ESTADO_COLORS: Record<string, string> = {
   BORRADOR: 'bg-gray-100 text-gray-700',
@@ -25,6 +26,7 @@ export default function Dashboard() {
   const { push } = useNotificationStore()
   const qc = useQueryClient()
   const [showForm, setShowForm] = useState(false)
+  const [importar, setImportar] = useState(false)
   const [form, setForm] = useState({ nombre_distribuidor: '', cuit_distribuidor: '', anio_analisis: new Date().getFullYear() })
 
   const { data: expedientes, isLoading } = useQuery({
@@ -85,11 +87,18 @@ export default function Dashboard() {
           </p>
         </div>
         {puedeCrearExpedientes(user?.role) && (
-          <button className="btn-primary flex items-center gap-2" onClick={() => setShowForm(true)}>
-            <Plus size={15} />
-            Nuevo distribuidor
-          </button>
+          <div className="flex gap-2">
+            <button className="btn-secondary flex items-center gap-2" onClick={() => setImportar(true)}>
+              <FileSpreadsheet size={15} />
+              Importar base de DS
+            </button>
+            <button className="btn-primary flex items-center gap-2" onClick={() => setShowForm(true)}>
+              <Plus size={15} />
+              Nuevo distribuidor
+            </button>
+          </div>
         )}
+        {importar && <ImportarBaseDS cerrar={() => setImportar(false)} />}
       </div>
 
       {/* Formulario nuevo expediente */}
