@@ -128,6 +128,12 @@ class Archivo(Base):
 
     expediente = relationship("Expediente", back_populates="archivos")
 
+    @property
+    def lectura_aprobada(self) -> bool:
+        """Bajada de gestión con la lectura aprobada (incluida la hoja, si el Excel tiene varias)."""
+        from ..services.lectura_service import aprobada
+        return aprobada(self.config_lectura, self.path)
+
 
 class TipoCambio(Base):
     __tablename__ = "tipos_cambio"

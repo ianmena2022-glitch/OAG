@@ -31,7 +31,7 @@ def normalizar(texto) -> str:
     s = re.sub(r"\([^)]*\)", " ", s)                           # principio activo / otra marca entre paréntesis
     s = re.sub(r"(\d),(\d)", r"\1.\2", s)
     s = re.sub(r"(\d)\s*X\s*(\d)", r"\1X\2", s)               # "4 x 5" → "4X5"
-    s = re.sub(r"(\d)([A-Z])", r"\1 \2", s)                     # "20LT" → "20 LT"
+    s = re.sub(r"(\d)(?!X\d)([A-Z])", r"\1 \2", s)              # "20LT" → "20 LT" (sin partir "2X600")
     s = re.sub(r"[^A-Z0-9.X ]", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 

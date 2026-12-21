@@ -18,9 +18,10 @@ export default function VistaPreviaLectura({ expId, archivoId, cerrar }: { expId
   const [headerRow, setHeaderRow] = useState<number | undefined>(undefined)
   const [reinterpretar, setReinterpretar] = useState(0)
   const [nFilas, setNFilas] = useState(100)
+  const [hoja, setHoja] = useState<string | undefined>(undefined)   // hoja elegida a mano (Excel con varias hojas)
   const { data, isFetching, error } = useQuery<any>({
-    queryKey: ['vista-previa-lectura', expId, archivoId, headerRow, reinterpretar, nFilas],
-    queryFn: () => expedientesAPI.vistaPreviaArchivo(expId, archivoId, headerRow, reinterpretar > 0, nFilas).then((r) => r.data),
+    queryKey: ['vista-previa-lectura', expId, archivoId, headerRow, reinterpretar, nFilas, hoja],
+    queryFn: () => expedientesAPI.vistaPreviaArchivo(expId, archivoId, headerRow, reinterpretar > 0, nFilas, hoja).then((r) => r.data),
     staleTime: Infinity,
     placeholderData: (prev: any) => prev,
   })
@@ -33,7 +34,7 @@ export default function VistaPreviaLectura({ expId, archivoId, cerrar }: { expId
   const [sobre, setSobre] = useState<string | null>(null)
 
   // Al pedir más filas no se pisan las correcciones del auditor
-  const claveDatos = data ? `${data.archivo_id}-${data.header_row}-${reinterpretar}` : ''
+  const claveDatos = data ? `${data.archivo_id}-${data.hoja}-${data.header_row}-${reinterpretar}` : ''
   useEffect(() => {
     if (!data) return
     setMapping(data.mapping || {})
@@ -45,7 +46,7 @@ export default function VistaPreviaLectura({ expId, archivoId, cerrar }: { expId
   useEffect(() => {
     const col = mapping.moneda
     if (!data || !col) { setValoresMoneda([]); return }
-    expedientesAPI.valoresColumna(expId, archivoId, col, data.header_row).then((r) => setValoresMoneda(r.data)).catch(() => {})
+    expedientesAPI.valoresColumna(expId, archivoId, col, data.header_row, data.hoja || undefined).then((r) => setValoresMoneda(r.data)).catch(() => {})
   }, [mapping.moneda, data?.header_row])
 
   const campos: any[] = data?.campos || []
@@ -91,7 +92,7 @@ export default function VistaPreviaLectura({ expId, archivoId, cerrar }: { expId
     setGuardando(true)
     try {
       await expedientesAPI.confirmarLectura(expId, archivoId, {
-        header_row: data.header_row, mapping, moneda_modo: modo, valores_usd: esCotizacion ? [] : valoresUsd
+        header_row: data.header_row, hoja: data.hoja || null, mapping, moneda_modo: modo, valores_usd: esCotizacion ? [] : valoresUsd
       })
       push('success', `Interpretación de "${data.nombre}" aprobada`)
       qc.invalidateQueries({ queryKey: ['expediente', String(expId)] })
@@ -112,7 +113,7 @@ export default function VistaPreviaLectura({ expId, archivoId, cerrar }: { expId
           </div>
           {data && !data.confirmado && (
             <button className="btn-secondary !text-xs flex items-center gap-1" disabled={isFetching}
-              onClick={() => { if (window.confirm('¿Volver a interpretar el archivo con la IA? Se pierden los cambios que hiciste acá.')) setReinterpretar((n) => n + 1) }}>
+              onClick={() => { if (window.confirm('¿Volver a interpretar el archivo con la IA? Se pierden los cambios que hiciste acá.')) { setHoja(undefined); setHeaderRow(undefined); setReinterpretar((n) => n + 1) } }}>
               <RefreshCw size={12} /> Volver a interpretar
             </button>
           )}
@@ -136,6 +137,24 @@ export default function VistaPreviaLectura({ expId, archivoId, cerrar }: { expId
                 <div className="text-xs rounded bg-amber-50 text-amber-900 px-2 py-1.5 space-y-1">
                   <p className="font-semibold flex items-center gap-1"><AlertTriangle size={11} /> Para revisar</p>
                   <ul className="list-disc pl-4 space-y-0.5">{ia.advertencias.map((a: string, i: number) => <li key={i}>{a}</li>)}</ul>
+                </div>
+              )}
+              {data.hojas?.length > 1 && (
+                <div>
+                  <label className="label">Hoja del Excel</label>
+                  <select className="input-field" value={data.hoja || ''}
+                    onChange={(e) => { setHeaderRow(undefined); setHoja(e.target.value) }}>
+                    {data.hojas.map((h: string) => {
+                      const r = (ia.hojas_resumen || []).find((x: any) => x.hoja === h)
+                      return <option key={h} value={h}>{h}{r?.filas ? ` (${Number(r.filas).toLocaleString('es-AR')} filas, ${r.columnas} columnas)` : ''}</option>
+                    })}
+                  </select>
+                  <p className="text-[11px] text-oag-muted mt-1">Este Excel tiene {data.hojas.length} hojas y se lee una sola: la del listado de ventas con más detalle.</p>
+                  {ia.explicacion_hoja && (
+                    <div className={cn('text-xs rounded border px-2 py-1.5 mt-1', data.hoja === ia.hoja ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-amber-200 bg-amber-50 text-amber-900')}>
+                      <Sparkles size={11} className="inline mr-1" /><b>{data.hoja === ia.hoja ? 'Por qué esta hoja:' : `La IA había elegido "${ia.hoja}":`}</b> {ia.explicacion_hoja}
+                    </div>
+                  )}
                 </div>
               )}
               <div>

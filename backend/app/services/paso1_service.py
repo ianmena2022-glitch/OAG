@@ -982,7 +982,7 @@ def ejecutar_paso1(
         if conf:
             # Columnas y moneda confirmadas por el auditor en la vista previa
             from .lectura_service import _leer
-            df_gestion = _leer(path_bajada, conf.get("header_row", 0))
+            df_gestion = _leer(path_bajada, conf.get("header_row", 0), conf.get("hoja"))
             gestion_mapping = {k: v for k, v in (conf.get("mapping") or {}).items() if v}
             gestion_info = {"metodo": "confirmado", "confianza": 1.0, "mapping": gestion_mapping,
                             "columnas_archivo": [str(c) for c in df_gestion.columns],

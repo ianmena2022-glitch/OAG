@@ -58,16 +58,33 @@ def _igual_cant(a, b) -> bool:
     return abs(a - b) <= max(0.001, 0.001 * max(abs(a), abs(b)))
 
 
-def _diferencia_um(cant_g, cant_c, dh) -> bool:
-    """La cantidad cuadra si se pasa por el contenido del envase o de la caja
-    (CLEARSOL 2X600 G: 12 cajas facturadas = 7,2 kg reportados)."""
-    p = eqv._pres(dh)
-    if not p or not cant_g or not cant_c:
-        return False
-    for f in {p[0], p[1]}:
-        if f and f != 1 and (_rel(cant_g * f, cant_c) <= 0.02 or _rel(cant_c * f, cant_g) <= 0.02):
-            return True
-    return False
+def _num(v) -> str:
+    return f"{v:,.4f}".rstrip("0").rstrip(".").replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _conversion(g, c):
+    """Conversión automática de unidad: la cantidad cuadra al pasarla por el contenido
+    del envase o de la caja (CLEARSOL DF 2X600 G: 1 caja = 1,2 kg; 12 cajas = 14,4 kg).
+    El contenido sale de la presentación de la descripción homogénea (o de la del ERP).
+    Devuelve el texto de la aclaración, o None si no cuadra."""
+    cant_g, cant_c = g["cantidad"], c["cantidad"]
+    if not cant_g or not cant_c:
+        return None
+    for desc in [g["producto"], *sorted(g.get("erp") or [])]:
+        p = eqv._pres(desc)
+        if not p:
+            continue
+        for f, que in ((p[1], "caja"), (p[0], "envase")):
+            if not f or f == 1:
+                continue
+            u = p[2]
+            if _rel(cant_g * f, cant_c) <= 0.02:
+                return (f"Cantidad convertida: facturado {_num(cant_g)} {que}(s), reportado {_num(cant_c)} {u} "
+                        f"(1 {que} = {_num(f)} {u})")
+            if _rel(cant_c * f, cant_g) <= 0.02:
+                return (f"Cantidad convertida: facturado {_num(cant_g)} {u}, reportado {_num(cant_c)} {que}(s) "
+                        f"(1 {que} = {_num(f)} {u})")
+    return None
 
 
 def tc_en_fecha(tc_bcra: dict, f):
@@ -85,22 +102,27 @@ def tc_en_fecha(tc_bcra: dict, f):
     return None
 
 
-def _comparar(g, c) -> list:
-    """Justificaciones de una línea que está en los dos lados (vacío = OK)."""
+def _comparar(g, c) -> tuple:
+    """(justificaciones, aclaración) de una línea que está en los dos lados (vacío = OK).
+    La tolerancia es solo sobre el monto; la cantidad tiene que coincidir, convirtiendo
+    sola la unidad cuando el DS reportó en cajas/envases y el producto se mide en kg o L."""
+    aclaracion = ""
     cant_ok = _igual_cant(g["cantidad"], c["cantidad"])
+    if not cant_ok:
+        conv = _conversion(g, c)
+        if conv:
+            cant_ok, aclaracion = True, conv
     monto_ok = _monto_ok(g["monto"], c["monto"])
     if cant_ok and monto_ok:
-        return []
+        return [], aclaracion
     if cant_ok:
         # Si con el tipo de cambio BCRA la diferencia desaparece, es el T/C que usó el DS
         if g.get("monto_bcra") is not None and _monto_ok(g["monto_bcra"], c["monto"]):
-            return [J_TC]
-        return [J_MONTO]
+            return [J_TC], aclaracion
+        return [J_MONTO], aclaracion
     if monto_ok:
-        return [J_UM]
-    if _diferencia_um(g["cantidad"], c["cantidad"], g["producto"]):
-        return [J_UM, J_MONTO]
-    return [J_REPORTE]
+        return [J_UM], ""
+    return [J_REPORTE], ""
 
 
 def _agrupar(filas, lado) -> list:
@@ -193,7 +215,7 @@ def cruzar(gestion: list, crm: list, comprobantes_facturados: dict) -> list:
         c = next((c for c in libres(g) if c["producto"] == g["producto"] and _cuit_ok(g, c)), None)
         if c:
             g["usado"] = c["usado"] = True
-            filas.append(_fila(g, c, _comparar(g, c)))
+            filas.append(_fila(g, c, *_comparar(g, c)))
     # 2. Mismo producto y comprobante, otro CUIT
     for g in G:
         if g["usado"]:
@@ -201,8 +223,9 @@ def cruzar(gestion: list, crm: list, comprobantes_facturados: dict) -> list:
         c = next((c for c in libres(g) if c["producto"] == g["producto"]), None)
         if c:
             g["usado"] = c["usado"] = True
-            filas.append(_fila(g, c, [J_CUIT] + _comparar(g, c),
-                               f"CUIT facturado {g['cuit']} · CUIT reportado {c['cuit']}"))
+            just, acl = _comparar(g, c)
+            filas.append(_fila(g, c, [J_CUIT] + just,
+                               " · ".join(x for x in (f"CUIT facturado {g['cuit']} · CUIT reportado {c['cuit']}", acl) if x)))
     # 3. Mismo comprobante, otro producto: otra presentación de la misma familia
     #    o directamente otro producto. Cada lado queda en su fila.
     for g in G:

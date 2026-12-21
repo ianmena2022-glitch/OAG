@@ -61,8 +61,9 @@ def es_columna_cotizacion(serie) -> bool:
     return bool(vals) and all(n is not None for n in nums) and max(nums) > 1
 
 
-def _leer(path: str, header_row: int) -> pd.DataFrame:
-    df = leer_tabla(path, header=header_row, dtype=str)
+def _leer(path: str, header_row: int, hoja: Optional[str] = None) -> pd.DataFrame:
+    """Lee la hoja elegida (por defecto la primera) desde la fila de títulos."""
+    df = leer_tabla(path, sheet_name=hoja if hoja else 0, header=header_row, dtype=str)
     df = df.dropna(how="all").dropna(axis=1, how="all")
     df.columns = [reparar_texto(c) for c in df.columns]
     return df
@@ -80,13 +81,21 @@ def _sugerencia_automatica(path: str) -> tuple[int, dict]:
 
 
 def vista_previa(path: str, config: Optional[dict], perfil: Optional[dict],
-                 header_row: Optional[int] = None, filas: int = 30) -> dict:
+                 header_row: Optional[int] = None, filas: int = 30, hoja: Optional[str] = None) -> dict:
     """Primeras filas del archivo + la configuración propuesta.
     Prioridad de la propuesta: la ya confirmada del archivo > perfil del DS > detección automática."""
     origen = "archivo" if config else None
     base = config
     if not base and perfil:
         base, origen = perfil, "perfil_ds"
+    from ..core.tabla import hojas as _hojas, fila_de_titulos
+    lista_hojas = _hojas(path)
+    if hoja is None:
+        hoja = (base or {}).get("hoja")
+    if hoja and hoja not in lista_hojas:
+        hoja = None
+    if header_row is None and hoja != (base or {}).get("hoja"):
+        header_row = fila_de_titulos(path, hoja or 0)   # se eligió otra hoja: su propia fila de títulos
     if header_row is None:
         header_row = (base or {}).get("header_row")
     auto_header, auto_map = (None, {})
@@ -94,7 +103,7 @@ def vista_previa(path: str, config: Optional[dict], perfil: Optional[dict],
         auto_header, auto_map = _sugerencia_automatica(path)
         if header_row is None:
             header_row = auto_header
-    df = _leer(path, int(header_row or 0))
+    df = _leer(path, int(header_row or 0), hoja)
     columnas = [str(c) for c in df.columns]
 
     mapping = {}
@@ -117,6 +126,8 @@ def vista_previa(path: str, config: Optional[dict], perfil: Optional[dict],
         valores_moneda = sorted({str(v).strip() for v in df[col_mon].dropna() if str(v).strip()})[:50]
     return {
         "header_row": int(header_row or 0),
+        "hoja": hoja or (lista_hojas[0] if lista_hojas else None),
+        "hojas": lista_hojas,
         "columnas": columnas,
         "filas": [[str(v) for v in fila] for fila in muestra.values.tolist()],
         "total_filas": int(len(df)),
@@ -132,8 +143,8 @@ def vista_previa(path: str, config: Optional[dict], perfil: Optional[dict],
     }
 
 
-def valores_de_columna(path: str, header_row: int, columna: str) -> list[str]:
-    df = _leer(path, header_row)
+def valores_de_columna(path: str, header_row: int, columna: str, hoja: Optional[str] = None) -> list[str]:
+    df = _leer(path, header_row, hoja)
     if columna not in df.columns:
         return []
     return sorted({str(v).strip() for v in df[columna].dropna() if str(v).strip()})[:50]
@@ -142,7 +153,14 @@ def valores_de_columna(path: str, header_row: int, columna: str) -> list[str]:
 def validar(config: dict, path: str) -> dict:
     """Normaliza y valida lo que confirmó el auditor. Lanza ValueError si falta algo."""
     header_row = int(config.get("header_row") or 0)
-    columnas = [str(c) for c in _leer(path, header_row).columns]
+    from ..core.tabla import hojas as _hojas
+    lista_hojas = _hojas(path)
+    hoja = config.get("hoja") or None
+    if hoja and hoja not in lista_hojas:
+        raise ValueError(f"El archivo no tiene una hoja '{hoja}'")
+    if lista_hojas and not hoja:
+        hoja = lista_hojas[0]
+    columnas = [str(c) for c in _leer(path, header_row, hoja).columns]
     mapping = {k: (config.get("mapping") or {}).get(k) or None for k in CLAVES}
     for c in CAMPOS_GESTION:
         col = mapping.get(c["clave"])
@@ -165,7 +183,7 @@ def validar(config: dict, path: str) -> dict:
     if modo == "COLUMNA":
         if not mapping.get("moneda"):
             raise ValueError("Si el importe viene mezclado, elegí la columna que indica la moneda")
-        serie = _leer(path, header_row)[mapping["moneda"]]
+        serie = _leer(path, header_row, hoja)[mapping["moneda"]]
         distintos = {str(v).strip() for v in serie.dropna() if str(v).strip()}
         if es_columna_cotizacion(serie):
             valores_usd = []   # columna de cotización: la moneda sale del número de cada fila
@@ -177,15 +195,26 @@ def validar(config: dict, path: str) -> dict:
                              f"columna de cotización (1 = pesos, mayor a 1 = dólares).")
         elif not valores_usd:
             raise ValueError("Marcá qué valores de la columna de moneda significan dólares")
-    return {"header_row": header_row, "mapping": mapping, "moneda_modo": modo, "valores_usd": valores_usd}
+    return {"header_row": header_row, "hoja": hoja, "mapping": mapping, "moneda_modo": modo,
+            "valores_usd": valores_usd}
 
 
 # Versión de la lectura con IA: las lecturas confirmadas a mano antes de esto se vuelven a interpretar
 IA_V = 2
 
 
-def aprobada(conf: Optional[dict]) -> bool:
-    return bool(conf and conf.get("confirmado_en") and conf.get("ia_v") == IA_V)
+def aprobada(conf: Optional[dict], path: Optional[str] = None) -> bool:
+    """Lectura aprobada con la IA vigente. Un Excel con varias hojas necesita además la
+    hoja elegida: las lecturas anteriores leían siempre la primera, aunque los renglones
+    por producto estuvieran en otra (ej. GEAR: "Principal" y "SubDetalleArticulos")."""
+    if not (conf and conf.get("confirmado_en") and conf.get("ia_v") == IA_V):
+        return False
+    return bool(conf.get("hoja")) or not path or len(_hojas_con_datos(path)) <= 1
+
+
+def _hojas_con_datos(path: str) -> list[str]:
+    from ..core.tabla import hojas as _hojas
+    return _hojas(path)
 
 
 def confirmar(db, archivo, ds, config: dict, user_id: int, user_nombre: str = "") -> dict:
@@ -193,12 +222,14 @@ def confirmar(db, archivo, ds, config: dict, user_id: int, user_nombre: str = ""
     ia = (archivo.config_lectura or {}).get("propuesta_ia") or (archivo.config_lectura or {}).get("ia") or {}
     conf.update({"confirmado_por": user_id, "confirmado_por_nombre": user_nombre,
                  "confirmado_en": datetime.utcnow().isoformat(), "ia_v": IA_V,
-                 "ia": {k: ia.get(k) for k in ("explicacion_moneda", "explicaciones", "advertencias", "confianza",
+                 "ia": {k: ia.get(k) for k in ("explicacion_moneda", "explicacion_hoja", "explicaciones",
+                                               "advertencias", "confianza", "hoja",
                                                "header_row", "mapping", "moneda_modo", "valores_usd")},
-                 "corregido": bool(ia) and any(conf.get(k) != ia.get(k) for k in ("header_row", "mapping", "moneda_modo"))})
+                 "corregido": bool(ia) and any(conf.get(k) != ia.get(k) for k in ("header_row", "mapping", "moneda_modo"))
+                              or bool(ia.get("hoja")) and conf.get("hoja") != ia.get("hoja")})
     archivo.config_lectura = conf
     if ds is not None:
-        ds.perfil_lectura = {k: conf[k] for k in ("header_row", "mapping", "moneda_modo", "valores_usd")}
+        ds.perfil_lectura = {k: conf[k] for k in ("header_row", "hoja", "mapping", "moneda_modo", "valores_usd")}
     db.commit()
     return conf
 

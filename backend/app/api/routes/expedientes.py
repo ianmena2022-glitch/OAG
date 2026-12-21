@@ -284,6 +284,27 @@ def eliminar_expediente(
     return {"message": "Expediente eliminado"}
 
 
+def _verificar_subida(upload_dir: str, nombre: str, content: bytes):
+    """Antes de guardar: un Excel dañado o un PDF que no se puede pasar a tabla se rechaza
+    con un mensaje claro, en vez de fallar después al interpretarlo."""
+    from ...core.tabla import verificar_excel, es_pdf, legible
+    tmp = os.path.join(upload_dir, f".verificar_{uuid.uuid4().hex}")
+    with open(tmp, "wb") as f:
+        f.write(content)
+    try:
+        verificar_excel(tmp)
+        if es_pdf(tmp):
+            return legible(tmp)   # arma la tabla (se reutiliza); si el PDF no tiene texto, avisa
+        return None
+    except ValueError as e:
+        raise HTTPException(400, f"'{nombre}': {e}")
+    except Exception as e:
+        raise HTTPException(400, f"'{nombre}': no se pudo leer el archivo ({e})")
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 @router.post("/{exp_id}/archivos")
 def subir_archivo(
     exp_id: int,
@@ -296,6 +317,8 @@ def subir_archivo(
 
     upload_dir = os.path.join(settings.UPLOAD_DIR, str(exp_id))
     os.makedirs(upload_dir, exist_ok=True)
+    content = file.file.read()
+    tabla_pdf = _verificar_subida(upload_dir, file.filename, content)
 
     # BAJADA_GESTION admite múltiples archivos → nombre único con UUID
     # El resto de tipos reemplaza el archivo anterior
@@ -316,9 +339,11 @@ def subir_archivo(
 
     path = os.path.join(upload_dir, filename)
     with open(path, "wb") as f:
-        content = file.file.read()
         f.write(content)
         size = len(content)
+    if tabla_pdf and os.path.exists(tabla_pdf):
+        os.replace(tabla_pdf, path + ".tabla.xlsx")      # la tabla del PDF ya armada
+        os.utime(path + ".tabla.xlsx")
 
     archivo = Archivo(
         expediente_id=exp_id,
@@ -351,7 +376,8 @@ def listar_archivos(
             "nombre_original": a.nombre_original,
             "size_bytes": a.size_bytes,
             "created_at": a.created_at,
-            "lectura_confirmada": bool((a.config_lectura or {}).get("confirmado_en")),
+            "lectura_confirmada": a.lectura_aprobada if a.tipo == TipoArchivo.BAJADA_GESTION
+                                  else bool((a.config_lectura or {}).get("confirmado_en")),
         }
         for a in archivos
     ]
@@ -372,8 +398,9 @@ def eliminar_archivo(
     ).first()
     if not archivo:
         raise HTTPException(status_code=404, detail="Archivo no encontrado")
-    if os.path.exists(archivo.path):
-        os.remove(archivo.path)
+    for x in (archivo.path, archivo.path + ".tabla.xlsx"):   # y la tabla armada desde un PDF
+        if os.path.exists(x):
+            os.remove(x)
     db.delete(archivo)
     db.commit()
     return {"message": "Archivo eliminado"}
@@ -542,7 +569,7 @@ def _archivo_gestion(exp_id: int, archivo_id: int, db: Session) -> Archivo:
 
 @router.get("/{exp_id}/archivos/{archivo_id}/vista-previa")
 def vista_previa_archivo(exp_id: int, archivo_id: int, header_row: int | None = None, reinterpretar: bool = False,
-                         filas: int = 100,
+                         filas: int = 100, hoja: str | None = None,
                          db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """La IA (Opus) interpreta el archivo la primera vez (o al pedir "volver a interpretar");
     el auditor revisa, corrige si hace falta y aprueba."""
@@ -551,11 +578,15 @@ def vista_previa_archivo(exp_id: int, archivo_id: int, header_row: int | None = 
     _get_exp(exp_id, db, current_user)
     a = _archivo_gestion(exp_id, archivo_id, db)
     conf = dict(a.config_lectura or {})
-    aprobada = ls.aprobada(conf) and not reinterpretar
+    from ...core.tabla import hojas as _hojas
+    varias_hojas = len(_hojas(a.path)) > 1
+    aprobada = ls.aprobada(conf, a.path) and not reinterpretar
     if aprobada:
         base, ia = conf, conf.get("ia") or {}
     else:
         ia = conf.get("propuesta_ia")
+        if ia and varias_hojas and "hoja" not in ia:
+            ia = None      # propuesta de antes de elegir hoja: se vuelve a interpretar
         if not ia or reinterpretar:
             try:
                 ia = interpretar(a.path)
@@ -563,27 +594,30 @@ def vista_previa_archivo(exp_id: int, archivo_id: int, header_row: int | None = 
                 raise HTTPException(400, f"La IA no pudo interpretar el archivo: {e}")
             a.config_lectura = {"propuesta_ia": ia, "ia_v": ls.IA_V}
             db.commit()
-        base = {k: ia.get(k) for k in ("header_row", "mapping", "moneda_modo", "valores_usd")}
+        base = {k: ia.get(k) for k in ("header_row", "hoja", "mapping", "moneda_modo", "valores_usd")}
     try:
-        out = ls.vista_previa(a.path, base, None, header_row, filas=max(30, min(int(filas or 100), 2000)))
+        out = ls.vista_previa(a.path, base, None, header_row, filas=max(30, min(int(filas or 100), 2000)),
+                              hoja=hoja)
     except Exception as e:
         raise HTTPException(400, f"No se pudo leer el archivo: {e}")
     out.update({"origen": "archivo" if aprobada else "ia", "confirmado": aprobada,
-                "ia": {k: ia.get(k) for k in ("explicacion_moneda", "explicaciones", "advertencias", "confianza")}})
+                "ia": {k: ia.get(k) for k in ("explicacion_moneda", "explicacion_hoja", "hojas_resumen",
+                                              "explicaciones", "advertencias", "confianza", "hoja")}})
     return {**out, "archivo_id": a.id, "nombre": a.nombre_original}
 
 
 @router.get("/{exp_id}/archivos/{archivo_id}/valores")
-def valores_columna(exp_id: int, archivo_id: int, columna: str, header_row: int = 0,
+def valores_columna(exp_id: int, archivo_id: int, columna: str, header_row: int = 0, hoja: str | None = None,
                     db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     from ...services import lectura_service as ls
     _get_exp(exp_id, db, current_user)
     a = _archivo_gestion(exp_id, archivo_id, db)
-    return ls.valores_de_columna(a.path, header_row, columna)
+    return ls.valores_de_columna(a.path, header_row, columna, hoja)
 
 
 class ConfigLectura(BaseModel):
     header_row: int = 0
+    hoja: str | None = None
     mapping: dict
     moneda_modo: str = "ARS"
     valores_usd: List[str] = []

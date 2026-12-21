@@ -17,7 +17,17 @@ import pandas as pd
 
 from .claude_client import chat_opus
 from .smart_parser import detectar_header_row, reparar_texto
-from ..core.tabla import leer_tabla
+from ..core.tabla import leer_tabla, hojas, fila_de_titulos
+
+SYSTEM_HOJA = """Sos un auditor contable argentino experto en sistemas de gestión (ERP).
+Te paso el resumen de cada hoja de un Excel exportado del ERP de un distribuidor de agroquímicos.
+Para auditar la facturación hay que leer UNA hoja: el listado de comprobantes de venta (facturas, notas de crédito
+y débito) con el mayor detalle posible, idealmente un renglón por producto con cantidad e importe neto.
+Muchos ERP exportan una hoja "principal" con un renglón por comprobante y otras con el detalle (artículos,
+percepciones, impuestos). Elegí la hoja con el renglón por producto (artículo, cantidad, importe neto) si existe;
+si no, la que tenga los comprobantes con su importe neto. Las hojas de percepciones o impuestos no sirven.
+Respondé SOLO un JSON: {"hoja": "nombre exacto de la hoja", "explicacion_hoja": "una o dos frases en castellano con la
+evidencia (qué tiene cada hoja y por qué elegiste esa)"}"""
 
 SYSTEM = """Sos un auditor contable argentino experto en sistemas de gestión (ERP) y en facturación electrónica de ARCA.
 Te paso un archivo exportado del ERP de un distribuidor de agroquímicos: un listado de facturación (facturas,
@@ -107,17 +117,56 @@ def _json(txt: str) -> dict:
     return json.loads(m.group(0))
 
 
-def _leer(path: str, header_row: int) -> pd.DataFrame:
-    df = leer_tabla(path, header=header_row, dtype=str)
+def _leer(path: str, header_row: int, hoja=0) -> pd.DataFrame:
+    df = leer_tabla(path, sheet_name=hoja, header=header_row, dtype=str)
     df = df.dropna(how="all").dropna(axis=1, how="all")
     df.columns = [reparar_texto(c) for c in df.columns]
     return df
 
 
-def _pedir(path: str, header_row: int) -> dict:
-    crudo = leer_tabla(path, header=None, dtype=str).head(25).fillna("")
+def _resumen_hojas(path: str) -> list[dict]:
+    """Nombre, tamaño, fila de títulos, columnas y un renglón de ejemplo de cada hoja."""
+    import openpyxl
+    from ..core.tabla import legible
+    try:
+        wb = openpyxl.load_workbook(legible(path), read_only=True)
+        tam = {ws.title: (ws.max_row or 0, ws.max_column or 0) for ws in wb.worksheets}
+        wb.close()
+    except Exception:
+        tam = {}
+    out = []
+    for h in hojas(path):
+        filas, cols = tam.get(h, (None, None))
+        info = {"hoja": h, "filas": filas, "columnas_totales": cols}
+        try:
+            hr = fila_de_titulos(path, h)
+            df = leer_tabla(path, sheet_name=h, header=hr, dtype=str, nrows=6).dropna(axis=1, how="all")
+            info.update({"fila_titulos": hr, "columnas": [reparar_texto(str(c))[:40] for c in df.columns],
+                         "ejemplo": [str(v)[:30] for v in (df.iloc[0].fillna("").tolist() if len(df) else [])]})
+        except Exception as e:
+            info["error"] = str(e)[:200]
+        if filas == 0 or (not info.get("columnas") and "error" not in info):
+            continue
+        out.append(info)
+    return out
+
+
+def _elegir_hoja(path: str) -> tuple:
+    """(hoja, explicación, resumen de hojas). Con una sola hoja no hace falta la IA."""
+    resumen = _resumen_hojas(path)
+    if len(resumen) <= 1:
+        return (resumen[0]["hoja"] if resumen else None), None, resumen
+    r = chat_opus(SYSTEM_HOJA, json.dumps(resumen, ensure_ascii=False, default=str)[:60000], max_tokens=4000)
+    elegida = _json(r["text"])
+    nombres = [x["hoja"] for x in resumen]
+    hoja = elegida.get("hoja") if elegida.get("hoja") in nombres else nombres[0]
+    return hoja, elegida.get("explicacion_hoja"), resumen
+
+
+def _pedir(path: str, header_row: int, hoja=0) -> dict:
+    crudo = leer_tabla(path, sheet_name=hoja, header=None, dtype=str, nrows=25).fillna("")
     filas_crudas = [[str(i)] + [str(v)[:40] for v in fila] for i, fila in zip(crudo.index, crudo.values.tolist())]
-    df = _leer(path, header_row)
+    df = _leer(path, header_row, hoja)
     msg = (f"Filas crudas del archivo (primera columna = número de fila):\n"
            f"{json.dumps(filas_crudas, ensure_ascii=False)[:12000]}\n\n"
            f"Fila de títulos detectada: {header_row}. Columnas de esa fila: {json.dumps([str(c) for c in df.columns], ensure_ascii=False)}\n"
@@ -133,11 +182,13 @@ def _pedir(path: str, header_row: int) -> dict:
 
 def interpretar(path: str) -> dict:
     """Propuesta de lectura del archivo, con explicaciones. Lanza ValueError si la IA no responde bien."""
-    h = detectar_header_row(path)
-    out = _pedir(path, h)
+    hoja, explicacion_hoja, resumen = _elegir_hoja(path)
+    primera = not resumen or hoja == resumen[0]["hoja"]
+    h = detectar_header_row(path) if primera else fila_de_titulos(path, hoja)
+    out = _pedir(path, h, hoja if hoja else 0)
     h2 = out.get("header_row")
     if isinstance(h2, int) and h2 != h and h2 >= 0:
-        out = _pedir(path, h2)       # la IA vio otra fila de títulos: se vuelve a pedir con esa
+        out = _pedir(path, h2, hoja if hoja else 0)   # la IA vio otra fila de títulos: se vuelve a pedir con esa
         out["header_row"] = h2
     else:
         out["header_row"] = h
@@ -149,4 +200,8 @@ def interpretar(path: str) -> dict:
         mapping["moneda"] = None
     out["mapping"] = mapping
     out["valores_usd"] = [str(v) for v in (out.get("valores_usd") or [])]
+    out["hoja"] = hoja
+    out["explicacion_hoja"] = explicacion_hoja
+    out["hojas_resumen"] = [{"hoja": x["hoja"], "filas": x.get("filas"), "columnas": len(x.get("columnas") or [])}
+                            for x in resumen]
     return out

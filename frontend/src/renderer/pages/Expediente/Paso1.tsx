@@ -163,8 +163,9 @@ export default function Paso1({ expediente }: Props) {
   const conciliacion = resultado?.conciliacion || []
   const resumen = resultado?.resumen || {}
 
-  const aprobada = (c: any) => !!(c?.confirmado_en && c?.ia_v === 2)
-  const sinConfirmar = archivosGestion.filter((a: any) => !aprobada(a.config_lectura))
+  // El servidor dice si la lectura está aprobada (incluye la hoja, si el Excel tiene varias)
+  const aprobadaArchivo = (a: any) => a.lectura_aprobada ?? !!(a.config_lectura?.confirmado_en && a.config_lectura?.ia_v === 2)
+  const sinConfirmar = archivosGestion.filter((a: any) => !aprobadaArchivo(a))
   const canRun =
     archivosGestion.length > 0 &&
     getArchivo('COMPROBANTES_EMITIDOS') &&
@@ -257,7 +258,7 @@ export default function Paso1({ expediente }: Props) {
             id="erp-file-input"
             type="file"
             multiple
-            accept=".xlsx,.xls,.csv"
+            accept=".xlsx,.xls,.csv,.pdf"
             className="hidden"
             onChange={handleErpFileSelect}
           />
@@ -266,7 +267,7 @@ export default function Paso1({ expediente }: Props) {
             <div>
               <p className="text-xs font-semibold text-oag-text">Bajada de Gestión (ERP)</p>
               <p className="text-xs text-oag-muted">
-                Reportes de ventas del ERP — podés subir varios archivos (uno por tipo de comprobante o todo junto)
+                Reportes de ventas del ERP en Excel, CSV o PDF — podés subir varios archivos (uno por tipo de comprobante o todo junto)
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -326,7 +327,7 @@ export default function Paso1({ expediente }: Props) {
                   {a.size_bytes && (
                     <span className="text-xs text-oag-muted flex-shrink-0">{formatSize(a.size_bytes)}</span>
                   )}
-                  {aprobada(a.config_lectura) ? null : (
+                  {aprobadaArchivo(a) ? null : (
                     <button type="button" onClick={() => setPrevia(a.id)}
                       className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium flex-shrink-0">revisar interpretación de la IA</button>
                   )}
@@ -344,7 +345,7 @@ export default function Paso1({ expediente }: Props) {
                     )}
                   </button>}
                 </div>
-                {aprobada(a.config_lectura)
+                {aprobadaArchivo(a)
                   ? <LecturaConfirmada conf={a.config_lectura} diag={diagPorArchivo(a.nombre_original)} onVer={() => setPrevia(a.id)} />
                   : <DiagnosticoArchivo item={diagPorArchivo(a.nombre_original)} />}
                 </div>
@@ -521,6 +522,7 @@ function LecturaConfirmada({ conf, diag, onVer }: { conf: any; diag?: any; onVer
     <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs px-3 py-1.5 rounded border border-green-200 bg-green-50/40 text-green-900">
       <CheckCircle size={12} className="text-green-700 flex-shrink-0" />
       <span>Interpretación de la IA aprobada{conf.corregido ? ' (con correcciones)' : ''}{conf.confirmado_por_nombre ? ` por ${conf.confirmado_por_nombre}` : ''}{fecha ? ` el ${fecha}` : ''}</span>
+      {conf.hoja && <span className="text-oag-muted">· hoja: {conf.hoja}</span>}
       <span className="text-oag-muted">· moneda: {MONEDA_TXT[conf.moneda_modo] || conf.moneda_modo}{conf.moneda_modo === 'COLUMNA' && conf.valores_usd?.length ? ` (USD: ${conf.valores_usd.join(', ')})` : ''}</span>
       {aplicado ? (
         <span className="text-oag-muted">· {Number(diag.registros_procesados).toLocaleString('es-AR')} de {Number(diag.filas_en_archivo).toLocaleString('es-AR')} filas leídas</span>
