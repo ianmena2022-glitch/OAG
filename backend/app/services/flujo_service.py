@@ -188,8 +188,10 @@ def _adjuntos(db: Session, exp: Expediente, etapa_mail: str) -> list[tuple[str, 
                                            ResultadoPaso.subtipo == "informe").first()
         if not r or not r.archivo_path or not os.path.exists(r.archivo_path):
             raise FlujoError("No se encontró el archivo del informe del Informe Ejecutivo: volvé a generarlo")
+        from .declaracion import generar as declaracion
         with open(r.archivo_path, "rb") as f:
-            return [(f"Informe final - {exp.nombre_distribuidor} {exp.anio_analisis}.xlsx", f.read())]
+            return [(f"Informe final - {exp.nombre_distribuidor} {exp.anio_analisis}.xlsx", f.read()),
+                    declaracion(exp)]
     return []
 
 
