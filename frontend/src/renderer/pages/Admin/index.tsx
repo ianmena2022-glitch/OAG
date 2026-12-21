@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminAPI } from '../../lib/api'
-import { useNotificationStore } from '../../store'
+import { useNotificationStore, useAuthStore } from '../../store'
 import FileUpload from '../../components/FileUpload'
 import CasillasMail from './CasillasMail'
 import Competencia from './Competencia'
@@ -187,6 +187,22 @@ function TabUsuarios() {
     onError: (err: any) => push('error', err.response?.data?.detail || 'Error al crear usuario'),
   })
 
+  const yo = useAuthStore((s: any) => s.user)
+  const eliminarMutation = useMutation({
+    mutationFn: (id: number) => adminAPI.eliminarUsuario(id),
+    onSuccess: (r: any) => {
+      qc.invalidateQueries({ queryKey: ['admin-usuarios'] })
+      push('success', `Cuenta de ${r.data?.eliminado || 'usuario'} eliminada`)
+    },
+    onError: (err: any) => push('error', err.response?.data?.detail || 'No se pudo eliminar la cuenta'),
+  })
+  const eliminar = (u: any) => {
+    if (window.confirm(`¿Eliminar la cuenta de ${u.nombre} (${u.email})?\n\n` +
+      'No se puede deshacer. No se pierde información: los distribuidores que creó pasan a tu nombre, ' +
+      'se la saca de los equipos y su historial queda sin autor. Si solo querés que no entre más, usá "Desactivar".'))
+      eliminarMutation.mutate(u.id)
+  }
+
   const toggleMutation = useMutation({
     mutationFn: (id: number) => adminAPI.toggleUsuario(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-usuarios'] }),
@@ -293,6 +309,12 @@ function TabUsuarios() {
                     >
                       {u.is_active ? 'Desactivar' : 'Activar'}
                     </button>
+                    {u.id !== yo?.id && (
+                      <button className="ml-3 text-red-600 hover:text-red-800 text-xs underline"
+                        disabled={eliminarMutation.isPending} onClick={() => eliminar(u)}>
+                        Eliminar
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

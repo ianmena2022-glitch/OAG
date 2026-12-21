@@ -162,6 +162,7 @@ export const adminAPI = {
   guardarCompetidores: (nombres: string[]) => api.put('/api/admin/competidores', { nombres }),
   crearUsuario: (data: any) => api.post('/api/admin/usuarios', data),
   toggleUsuario: (id: number) => api.put(`/api/admin/usuarios/${id}/estado`),
+  eliminarUsuario: (id: number) => api.delete(`/api/admin/usuarios/${id}`),
   cargarMaestro: (file: File) => {
     const form = new FormData()
     form.append('file', file)

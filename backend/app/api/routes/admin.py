@@ -113,6 +113,49 @@ def toggle_usuario(
     return {"id": user.id, "is_active": user.is_active}
 
 
+@router.delete("/usuarios/{user_id}")
+def eliminar_usuario(
+    user_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Elimina una cuenta sin perder información: lo que la cuenta creó pasa a
+    quien la elimina, el historial queda sin autor y se la saca de los equipos."""
+    from sqlalchemy import update, delete
+    from ...core.database import Base
+    from ...models.user import UserRole
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    if user.id == admin.id:
+        raise HTTPException(status_code=400, detail="No podés eliminar tu propia cuenta")
+    if user.role == UserRole.ADMIN and db.query(User).filter(
+            User.role == UserRole.ADMIN, User.is_active == True, User.id != user.id).count() == 0:  # noqa: E712
+        raise HTTPException(status_code=400, detail="Tiene que quedar al menos un administrador activo")
+
+    # Casilla de mail personal: queda guardada (con sus mails) pero desactivada
+    from ...models.mail import CasillaMail
+    db.query(CasillaMail).filter(CasillaMail.user_id == user.id).update(
+        {CasillaMail.activa: False, CasillaMail.es_default: False})
+    # Todas las referencias a la cuenta, recorriendo el esquema (sirve también
+    # para tablas que se agreguen después).
+    for tabla in Base.metadata.sorted_tables:
+        for col in tabla.columns:
+            if not any(fk.column.table.name == "users" for fk in col.foreign_keys):
+                continue
+            if col.primary_key or tabla.name == "notificaciones":
+                db.execute(delete(tabla).where(col == user.id))           # equipo, colaboradores, avisos
+            elif not col.nullable:
+                db.execute(update(tabla).where(col == user.id).values({col.name: admin.id}))  # dueño del DS
+            else:
+                db.execute(update(tabla).where(col == user.id).values({col.name: None}))      # historial, autor
+    db.query(User).filter(User.supervisor_id == user.id).update({User.supervisor_id: None})
+    nombre = user.nombre
+    db.delete(user)
+    db.commit()
+    return {"ok": True, "eliminado": nombre}
+
+
 # ── Maestro Syngenta ─────────────────────────────────────────────────────────
 
 @router.post("/maestro-syngenta")
