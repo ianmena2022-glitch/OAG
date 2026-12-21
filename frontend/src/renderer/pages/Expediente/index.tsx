@@ -20,6 +20,29 @@ import PublicarSyngenta from '../../components/PublicarSyngenta'
 import { SoloLecturaContext } from '../../lib/soloLectura'
 import { tablasAPI } from '../../lib/api'
 import RevisionPanel from '../../components/RevisionPanel'
+import EstadosProgreso from '../../components/EstadosProgreso'
+
+function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <div className="border-t border-oag-border pt-3 mt-3">
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-oag-muted mb-2">{titulo}</p>
+      {children}
+    </div>
+  )
+}
+
+function BotonHerramienta({ icon, children, onClick, disabled, title, activo, className }: {
+  icon: React.ReactNode; children: React.ReactNode; onClick: () => void; disabled?: boolean; title?: string
+  activo?: boolean; className?: string
+}) {
+  return (
+    <button onClick={onClick} disabled={disabled} title={title}
+      className={cn('flex items-center justify-center gap-1.5 text-[11px] px-2 py-1.5 border rounded transition-colors disabled:opacity-50',
+        activo ? 'border-purple-300 bg-purple-50 text-purple-700' : 'border-oag-border text-oag-text hover:bg-oag-light', className)}>
+      {icon}{children}
+    </button>
+  )
+}
 
 const PASO_COMPONENTS: Record<number, React.ComponentType<{ expediente: any }>> = {
   1: Paso1,
@@ -93,82 +116,63 @@ export default function ExpedientePage() {
   return (
     <div className="flex gap-6 h-full">
       {/* Sidebar de pasos */}
-      <div className="w-52 flex-shrink-0">
+      <div className="w-60 flex-shrink-0">
         <div className="card p-4 mb-4">
-          <h2 className="font-semibold text-sm text-oag-text truncate">{expediente.nombre_distribuidor}</h2>
-          <p className="text-xs text-oag-muted mt-0.5">CUIT: {formatCUIT(expediente.cuit_distribuidor)}</p>
-          <p className="text-xs text-oag-muted">Período: {expediente.anio_analisis}</p>
-          <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-            <span className={cn('text-xs px-2 py-0.5 rounded font-medium', ESTADO_COLORS[expediente.estado])}>
-              {expediente.estado === 'BORRADOR' ? 'Borrador' : expediente.estado === 'EN_PROCESO' ? 'En Proceso' : 'Completado'}
-            </span>
-            {esColaborador && (
-              <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-medium">
-                Colaborador
-              </span>
-            )}
-          </div>
+          {/* Encabezado */}
+          <h2 className="font-semibold text-sm text-oag-text leading-snug break-words">{expediente.nombre_distribuidor}</h2>
+          <p className="text-xs text-oag-muted mt-0.5">CUIT {formatCUIT(expediente.cuit_distribuidor)} · Período {expediente.anio_analisis}</p>
+          {esColaborador && (
+            <span className="inline-block mt-1.5 text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-medium">Colaborador</span>
+          )}
+
           {(expediente as any).es_prueba ? (
             <div className="mt-3 text-xs rounded border border-violet-300 bg-violet-50 text-violet-900 px-2 py-1.5">
               <b>Caso de prueba (Testing).</b> Subí los archivos y ejecutá los pasos como en un distribuidor real; no pasa por
               supervisión, no manda mails y no aparece en los listados. Los archivos resueltos se cargan en Testing.
             </div>
           ) : (<>
-          <label className="block text-xs text-oag-muted mt-3 mb-1">Estado (CRM)</label>
-          <EtapaSelect expId={expediente.id} etapa={expediente.etapa ?? null} className="w-full" />
-          <div className="mt-1"><ComentarioEstado exp={expediente as any} /></div>
-          <label className="block text-xs text-oag-muted mt-2 mb-1">Equipo</label>
-          <EquipoDS exp={expediente as any} />
-          <label className="block text-xs text-oag-muted mt-2 mb-1">Observaciones</label>
-          <Observaciones expId={expediente.id} valor={expediente.observaciones} />
-          <FlujoAcciones expId={expediente.id} className="mt-2" />
-          <PublicarSyngenta expId={expediente.id} className="mt-1.5" />
-          <div className="mt-2"><ComunicacionMail expId={expediente.id} compacto /></div>
+            <Seccion titulo="Progreso">
+              <EstadosProgreso expId={expediente.id} etapa={expediente.etapa ?? null} />
+              <div className="mt-2"><ComentarioEstado exp={expediente as any} /></div>
+              <details className="mt-2 group">
+                <summary className="text-[11px] text-oag-muted cursor-pointer hover:text-oag-text select-none">Cambiar estado a mano</summary>
+                <EtapaSelect expId={expediente.id} etapa={expediente.etapa ?? null} className="w-full mt-1" />
+              </details>
+            </Seccion>
+
+            <Seccion titulo="Acciones">
+              <FlujoAcciones expId={expediente.id} />
+              <PublicarSyngenta expId={expediente.id} className="mt-1.5" />
+              <div className="mt-1.5"><ComunicacionMail expId={expediente.id} compacto /></div>
+            </Seccion>
+
+            <Seccion titulo="Equipo">
+              <EquipoDS exp={expediente as any} />
+            </Seccion>
+
+            <Seccion titulo="Observaciones">
+              <Observaciones expId={expediente.id} valor={expediente.observaciones} />
+            </Seccion>
           </>)}
-          <button
-            onClick={() => navigate(`/mails?exp=${expediente.id}`)}
-            className="mt-2 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text"
-          >
-            <Mail size={12} />
-            Mails del distribuidor
-          </button>
-          <button
-            onClick={() => setColabOpen(true)}
-            className="mt-3 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text"
-          >
-            <Users size={12} />
-            Colaboradores
-          </button>
-          <button
-            onClick={() => setHistorialOpen(true)}
-            className="mt-2 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text"
-          >
-            <History size={12} />
-            Historial de ediciones
-          </button>
-          {puedeVerLogs && (
-            <button
-              onClick={() => setLogsOpen(!logsOpen)}
-              className={cn(
-                'mt-2 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border rounded transition-colors',
-                logsOpen
-                  ? 'border-purple-300 bg-purple-50 text-purple-700'
-                  : 'border-oag-border text-oag-text hover:bg-oag-light'
+
+          <Seccion titulo="Herramientas">
+            <div className="grid grid-cols-2 gap-1.5">
+              <BotonHerramienta icon={<Mail size={12} />} onClick={() => navigate(`/mails?exp=${expediente.id}`)}>Mails</BotonHerramienta>
+              <BotonHerramienta icon={<Users size={12} />} onClick={() => setColabOpen(true)}>Colaboradores</BotonHerramienta>
+              <BotonHerramienta icon={<History size={12} />} onClick={() => setHistorialOpen(true)}>Ediciones</BotonHerramienta>
+              <BotonHerramienta icon={exportando ? <Loader size={12} className="animate-spin" /> : <Download size={12} />}
+                onClick={exportarPasoActual} disabled={exportando}
+                title={`Descargar un .zip con todos los datos generados por ${PASO_LABELS[pasoActivo]} (para soporte)`}>
+                Descargar
+              </BotonHerramienta>
+              {puedeVerLogs && (
+                <BotonHerramienta icon={<Terminal size={12} />} onClick={() => setLogsOpen(!logsOpen)} activo={logsOpen}
+                  className="col-span-2">
+                  {logsOpen ? 'Volver al paso' : 'Ver logs (técnico)'}
+                </BotonHerramienta>
               )}
-            >
-              <Terminal size={12} />
-              {logsOpen ? 'Volver al paso' : 'Ver logs (técnico)'}
-            </button>
-          )}
-          <button
-            onClick={exportarPasoActual}
-            disabled={exportando}
-            className="mt-2 w-full flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 border border-oag-border rounded hover:bg-oag-light transition-colors text-oag-text disabled:opacity-50"
-            title="Descargar un .zip con todos los datos generados por este paso (para soporte)"
-          >
-            {exportando ? <Loader size={12} className="animate-spin" /> : <Download size={12} />}
-            Descargar {PASO_LABELS[pasoActivo]}
-          </button>
+            </div>
+          </Seccion>
           {expediente.pasos_completados?.includes(pasoActivo) && (currentUser?.role === 'TECNICO' || (currentUser?.role !== 'LECTOR' && expediente.puede_editar !== false)) && (
             <div className="mt-2">
               <RevisionPanel

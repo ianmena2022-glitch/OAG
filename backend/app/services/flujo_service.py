@@ -172,7 +172,7 @@ def acciones_disponibles(exp: Expediente, u: User, db: Session = None) -> list[d
             avisa = (accion == "enviar_revision" and exp.etapa not in ("IPSS_REPORTADO",) + _DESPUES_SUPERVISION_IF) or \
                 (accion in ("enviar_informe_ds", "pedir_cierre", "programar_cierre") and exp.etapa in _CIERRE)
             if not _es_de_permiso(e) and avisa:
-                out.append({"accion": accion, "bloqueada": str(e)})
+                out.append({"accion": accion, "bloqueada": str(e), "primera_revision": not ipss_publicado(exp)})
     return out
 
 
