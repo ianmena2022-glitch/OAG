@@ -4,12 +4,13 @@ import { Send, Undo2, CheckCircle, Loader, X, Paperclip, Lock, CheckSquare } fro
 import { crmAPI } from '../lib/api'
 import { useNotificationStore } from '../store'
 import { cn } from '../lib/utils'
-import CamposMail, { camposDe, completar, reunionDe } from './CamposMail'
+import CamposMail, { camposDe, completar, reunionDe, faltanCampos } from './CamposMail'
 
 const TEXTO: Record<string, { label: string; icon: any; clase: string }> = {
   enviar_revision: { label: 'Enviar a supervisión', icon: Send, clase: 'btn-primary' },
   devolver: { label: 'Devolver al auditor', icon: Undo2, clase: 'btn-secondary' },
   aprobar: { label: 'Aprobar revisión', icon: CheckCircle, clase: 'btn-primary' },
+  mail_liquido: { label: 'Mail de líquido producto al DS', icon: Send, clase: 'btn-secondary' },
   pedir_cierre: { label: 'Proponer reunión de cierre al DS', icon: Send, clase: 'btn-primary' },
   programar_cierre: { label: 'Confirmar reunión de cierre al DS', icon: Send, clase: 'btn-primary' },
   enviar_informe_ds: { label: 'Enviar informe y certificación al DS', icon: Send, clase: 'btn-primary' },
@@ -48,7 +49,7 @@ export default function FlujoAcciones({ expId, solo, className }: { expId: numbe
         return (
           <button key={a.accion} onClick={() => setAbierta(a.accion)}
             className={cn(t.clase, '!text-xs w-full flex items-center justify-center gap-1.5')}
-            title={`Pasa el distribuidor a "${a.destino_nombre}"${a.manda_mail ? ' y envía el mail' : ''}`}>
+            title={a.accion === 'mail_liquido' ? 'Envía la consulta de líquido producto (no cambia el estado)' : `Pasa el distribuidor a "${a.destino_nombre}"${a.manda_mail ? ' y envía el mail' : ''}`}>
             <Icon size={12} /> {t.label}
           </button>
         )
@@ -72,7 +73,7 @@ function Confirmar({ expId, accion, cerrar }: { expId: number; accion: string; c
   const m = mail ?? pv?.mail
   const t = TEXTO[accion]
   const campos = m ? camposDe(m.asunto || '', m.cuerpo || '') : []
-  const faltaCampo = campos.some((k) => !vals[k]?.trim())
+  const faltaCampo = faltanCampos(campos, vals)
 
   const confirmar = async () => {
     setEnviando(true)
@@ -98,7 +99,9 @@ function Confirmar({ expId, accion, cerrar }: { expId: number; accion: string; c
         {error && <p className="text-xs text-red-700">{(error as any).response?.data?.detail || 'No se puede hacer esta acción ahora'}</p>}
         {pv && (
           <>
-            <p className="text-xs text-oag-muted">El distribuidor va a pasar a <b className="text-oag-text">{pv.destino_nombre}</b>.</p>
+            {accion === 'mail_liquido'
+              ? <p className="text-xs text-oag-muted">Se envía la consulta de líquido producto. El estado no cambia.</p>
+              : <p className="text-xs text-oag-muted">El distribuidor va a pasar a <b className="text-oag-text">{pv.destino_nombre}</b>.</p>}
             {accion === 'aprobar' && pv.primera_revision && (
               <p className="text-xs text-oag-text bg-amber-50 border border-amber-200 rounded px-3 py-2">
                 Al aprobarlo se arma el Excel del IPSS (resumen del Cruce de Base de Datos, tabla de apertura y stock de competencia), se publica en el

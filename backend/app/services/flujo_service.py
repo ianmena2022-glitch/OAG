@@ -42,7 +42,7 @@ ETAPA_NOMBRE = dict(ETAPAS)
 from .modelos_mail import MODELOS as _MODELOS
 
 TEXTO_BASE = {
-    **{k: (_MODELOS[k][1], _MODELOS[k][2], "ds") for k in ("MAIL_MUESTREO", "MAIL_CIERRE", "MAIL_CIERRE_PROGRAMADO", "MAIL_INFORME_DS")},
+    **{k: (_MODELOS[k][1], _MODELOS[k][2], "ds") for k in ("MAIL_MUESTREO", "MAIL_CIERRE", "MAIL_CIERRE_PROGRAMADO", "MAIL_INFORME_DS", "MAIL_LIQUIDO")},
     # Aviso a la línea de reporte de Syngenta cuando se publica algo en su dashboard
     "MAIL_INFORME_SYN": ("{{ds}} {{anio}}: {{titulo_publicacion}}",
                       "Hola,\n\npublicamos en el dashboard de Syngenta una novedad de la auditoría {{anio}} de {{ds}} "
@@ -116,6 +116,11 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
         if e not in _CIERRE:
             raise FlujoError("El informe se manda al DS después de la supervisión del informe final (estado \"Pendiente reunión de cierre\")")
         return "PENDIENTE_VALIDACION", "MAIL_INFORME_DS"
+    if accion == "mail_liquido":
+        # Consulta formal de líquido producto: cuando haga falta, sin cambiar el estado
+        if e == "NO_INICIADO" or e in _DESPUES_SUPERVISION_IF:
+            raise FlujoError("El mail de líquido producto se manda durante el IPSS o el informe final")
+        return e, "MAIL_LIQUIDO"
     if accion == "iniciar_muestreo":
         if e != "IF_REPORTADO":
             raise FlujoError("El muestreo se inicia con el informe final reportado")
@@ -135,11 +140,11 @@ def _destino(accion: str, exp: Expediente) -> tuple[str, Optional[str]]:
 QUIEN = {
     "enviar_revision": ("back",),
     "devolver": ("supervisor",), "aprobar": ("supervisor",),
-    "pedir_cierre": ("front",), "programar_cierre": ("front",), "enviar_informe_ds": ("front",), "iniciar_muestreo": ("front",),
+    "mail_liquido": ("front",), "pedir_cierre": ("front",), "programar_cierre": ("front",), "enviar_informe_ds": ("front",), "iniciar_muestreo": ("front",),
     "finalizar_muestreo": ("front", "back"), "validar_muestreo": ("front", "back"),
 }
 NOMBRE_FUNCION = {"front": "el front office", "back": "el back office", "supervisor": "el supervisor"}
-ACCIONES = ("enviar_revision", "devolver", "aprobar", "pedir_cierre", "programar_cierre", "enviar_informe_ds",
+ACCIONES = ("enviar_revision", "devolver", "aprobar", "mail_liquido", "pedir_cierre", "programar_cierre", "enviar_informe_ds",
             "iniciar_muestreo", "finalizar_muestreo", "validar_muestreo")
 
 

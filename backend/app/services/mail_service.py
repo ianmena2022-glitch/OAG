@@ -130,7 +130,13 @@ def faltantes(*textos: str) -> list[str]:
     return vistos
 
 
-DURACION_REUNION = {"bajada": 60, "cierre": 20}   # minutos (los modelos de mail dicen 1 hora y 20 min)
+DURACION_REUNION = {"bajada": 60, "cierre": 30}   # minutos (modelos 2026: 1 hora y 1/2 hora)
+
+
+def link_meet_valido(link: Optional[str]) -> bool:
+    """Link de Google Meet (las reuniones se crean a mano en meet.new)."""
+    import re as _re
+    return bool(_re.match(r"^https?://meet\.google\.com/\S+$", (link or "").strip(), _re.I))
 
 
 def tipo_reunion(etapa: Optional[str]) -> str:
@@ -295,6 +301,8 @@ def enviar(db: Session, msg: EmailMensaje, archivos: list[tuple[str, bytes]] = (
     falta = faltantes(msg.asunto, msg.cuerpo)
     if falta:
         raise ValueError("Completá antes de enviar: " + ", ".join(f.replace("_", " ") for f in falta))
+    if (msg.reunion or {}).get("inicio") and not link_meet_valido((msg.reunion or {}).get("link")):
+        raise ValueError("La reunión lleva el link de Meet (https://meet.google.com/…): crealo en meet.new y pegalo")
     em = EmailMessage()
     em["From"] = formataddr((c.nombre, c.email))
     em["To"] = ", ".join(para)

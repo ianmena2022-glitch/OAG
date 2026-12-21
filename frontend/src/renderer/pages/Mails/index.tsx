@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import CamposMail, { camposDe, completar, reunionDe } from '../../components/CamposMail'
+import CamposMail, { camposDe, completar, reunionDe, faltanCampos } from '../../components/CamposMail'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -254,7 +254,7 @@ function Editor({ m, onCambio }: { m: any; onCambio: () => void }) {
   const [ocupado, setOcupado] = useState<string | null>(null)
   const [vals, setVals] = useState<Record<string, string>>({})
   const campos = camposDe(f.asunto, f.cuerpo)
-  const faltaCampo = campos.some((k) => !vals[k]?.trim())
+  const faltaCampo = faltanCampos(campos, vals)
   const { data: archivos = [] } = useQuery<any[]>({
     queryKey: ['drive-archivos-exp', m.expediente_id],
     queryFn: () => driveAPI.listar({ expediente_id: m.expediente_id }).then((r) => r.data).catch(() => []),

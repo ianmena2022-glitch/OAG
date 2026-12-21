@@ -20,10 +20,17 @@ export const completar = (t: string, v: Record<string, string>) =>
 export const reunionDe = (v: Record<string, string>) =>
   v.fecha_reunion ? { inicio: v.fecha_reunion, link: v.link_reunion || '' } : undefined
 
+/** Link de Google Meet: las reuniones se crean a mano en meet.new y el link es obligatorio */
+const MEET = /^https?:\/\/meet\.google\.com\/\S+$/i
+export const campoInvalido = (k: string, v?: string) => k === 'link_reunion' && !!v?.trim() && !MEET.test(v.trim())
+/** Falta completar algún dato o alguno es inválido (no deja enviar el mail) */
+export const faltanCampos = (campos: string[], v: Record<string, string>) =>
+  campos.some((k) => !v[k]?.trim() || campoInvalido(k, v[k]))
+
 const ETIQUETA: Record<string, [string, string]> = {
   fecha_propuesta: ['Fecha propuesta', 'Lunes 5 de Enero a las 14.00 hs.'],
   fecha_reunion: ['Fecha y hora de la reunión (se manda la invitación de calendario y queda en la Agenda)', ''],
-  link_reunion: ['Link de la video llamada', 'https://meet.google.com/…'],
+  link_reunion: ['Link de Meet (obligatorio)', 'https://meet.google.com/abc-defg-hij'],
   fechas_propuestas: ['Fechas propuestas', 'Martes 11 de Agosto a las 11.00 hs. o Viernes 14 de Agosto a las 14.00 hs.'],
 }
 
@@ -42,6 +49,12 @@ export default function CamposMail({ campos, valores, onChange }: {
             <input className="input-field" type={k === 'fecha_reunion' ? 'datetime-local' : 'text'} value={valores[k] || ''}
               placeholder={ej ? `Ej.: ${ej}` : ''} onChange={(e) => onChange({ ...valores, [k]: e.target.value })} />
             {k === 'fecha_reunion' && valores[k] && <p className="text-[11px] text-oag-muted mt-0.5">En el mail: {fechaTexto(valores[k])}</p>}
+            {k === 'link_reunion' && (
+              <p className={`text-[11px] mt-0.5 ${campoInvalido(k, valores[k]) ? 'text-red-700' : 'text-oag-muted'}`}>
+                {campoInvalido(k, valores[k]) ? 'Tiene que ser un link de Google Meet (https://meet.google.com/…). ' : 'Creá la reunión en Meet y pegá el link acá. '}
+                <a href="https://meet.new" target="_blank" rel="noreferrer" className="underline text-oag-blue">Crear reunión en Meet</a>
+              </p>
+            )}
           </div>
         )
       })}

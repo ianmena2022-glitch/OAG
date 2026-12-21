@@ -124,7 +124,7 @@ def _modelos_mail_2025():
     db = SessionLocal()
     try:
         db.execute(_t("CREATE TABLE IF NOT EXISTS migraciones_app (nombre VARCHAR(100) PRIMARY KEY, fecha VARCHAR(40))"))
-        if db.execute(_t("SELECT 1 FROM migraciones_app WHERE nombre='modelos_mail_2025'")).first():
+        if db.execute(_t("SELECT 1 FROM migraciones_app WHERE nombre='modelos_mail_2026'")).first():
             # Modelos agregados después: se cargan solo si esa etapa no tiene plantilla
             for etapa, (nombre, asunto, cuerpo) in MODELOS.items():
                 if not db.query(PlantillaMail).filter(PlantillaMail.etapa == etapa).first():
@@ -138,7 +138,7 @@ def _modelos_mail_2025():
                 pl.destinatario = pl.destinatario or "ds"
             else:
                 db.add(PlantillaMail(nombre=nombre, etapa=etapa, destinatario="ds", asunto=asunto, cuerpo=cuerpo, activa=True))
-        db.execute(_t("INSERT INTO migraciones_app (nombre, fecha) VALUES ('modelos_mail_2025', :f)"), {"f": datetime.utcnow().isoformat()})
+        db.execute(_t("INSERT INTO migraciones_app (nombre, fecha) VALUES ('modelos_mail_2026', :f)"), {"f": datetime.utcnow().isoformat()})
         db.commit()
     except Exception as e:
         db.rollback(); print(f"[migracion] modelos de mail: {e}")
