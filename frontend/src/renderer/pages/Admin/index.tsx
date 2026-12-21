@@ -170,6 +170,13 @@ function TabUsuarios() {
   const { push } = useNotificationStore()
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ email: '', nombre: '', password: '', role: 'AUDITOR' })
+  const [editId, setEditId] = useState<number | null>(null)   // cuenta que se está modificando
+  const cerrarForm = () => { setShowForm(false); setEditId(null); setForm({ email: '', nombre: '', password: '', role: 'AUDITOR' }) }
+  const abrirEdicion = (u: any) => {
+    setEditId(u.id)
+    setForm({ email: u.email, nombre: u.nombre, password: '', role: ['ADMIN', 'SYNGENTA'].includes(u.role) ? u.role : 'AUDITOR' })
+    setShowForm(true)
+  }
 
   const { data: usuarios, isLoading } = useQuery({
     queryKey: ['admin-usuarios'],
@@ -177,14 +184,15 @@ function TabUsuarios() {
   })
 
   const crearMutation = useMutation({
-    mutationFn: () => adminAPI.crearUsuario(form),
+    mutationFn: () => editId
+      ? adminAPI.editarUsuario(editId, { ...form, password: form.password || undefined })
+      : adminAPI.crearUsuario(form),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-usuarios'] })
-      push('success', 'Usuario creado correctamente')
-      setShowForm(false)
-      setForm({ email: '', nombre: '', password: '', role: 'AUDITOR' })
+      push('success', editId ? 'Cuenta modificada' : 'Usuario creado correctamente')
+      cerrarForm()
     },
-    onError: (err: any) => push('error', err.response?.data?.detail || 'Error al crear usuario'),
+    onError: (err: any) => push('error', err.response?.data?.detail || (editId ? 'No se pudo modificar la cuenta' : 'Error al crear usuario')),
   })
 
   const yo = useAuthStore((s: any) => s.user)
@@ -213,7 +221,7 @@ function TabUsuarios() {
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <h2 className="text-sm font-semibold text-oag-text">Usuarios del sistema</h2>
-        <button className="btn-primary flex items-center gap-2" onClick={() => setShowForm(true)}>
+        <button className="btn-primary flex items-center gap-2" onClick={() => { cerrarForm(); setShowForm(true) }}>
           <Plus size={14} />
           Nuevo usuario
         </button>
@@ -221,7 +229,7 @@ function TabUsuarios() {
 
       {showForm && (
         <div className="card p-5 border-oag-blue border">
-          <h3 className="section-title">Nuevo Usuario</h3>
+          <h3 className="section-title">{editId ? `Modificar cuenta de ${usuarios?.find((x: any) => x.id === editId)?.nombre || ''}` : 'Nuevo Usuario'}</h3>
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="label">Nombre completo</label>
@@ -232,12 +240,12 @@ function TabUsuarios() {
               <input type="email" className="input-field" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </div>
             <div>
-              <label className="label">Contraseña</label>
-              <input type="password" className="input-field" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+              <label className="label">{editId ? 'Nueva contraseña (vacía = no se cambia)' : 'Contraseña'}</label>
+              <input type="password" className="input-field" value={form.password} autoComplete="new-password" onChange={(e) => setForm({ ...form, password: e.target.value })} />
             </div>
             <div>
               <label className="label">Rol</label>
-              <select className="input-field" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+              <select className="input-field" value={form.role} disabled={editId === yo?.id} title={editId === yo?.id ? 'No podés cambiar tu propio rol' : undefined} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                 <option value="AUDITOR">Equipo O&G (front, back o supervisor según el distribuidor)</option>
                 <option value="ADMIN">Administrador</option>
                 <option value="SYNGENTA">Syngenta (solo su dashboard)</option>
@@ -248,11 +256,11 @@ function TabUsuarios() {
             <button
               className="btn-primary"
               onClick={() => crearMutation.mutate()}
-              disabled={crearMutation.isPending || !form.email || !form.nombre || !form.password}
+              disabled={crearMutation.isPending || !form.email || !form.nombre || (!editId && !form.password)}
             >
-              Crear
+              {editId ? 'Guardar cambios' : 'Crear'}
             </button>
-            <button className="btn-secondary" onClick={() => setShowForm(false)}>Cancelar</button>
+            <button className="btn-secondary" onClick={cerrarForm}>Cancelar</button>
           </div>
         </div>
       )}
@@ -302,7 +310,10 @@ function TabUsuarios() {
                       : <span className="flex items-center gap-1 text-red-600"><XCircle size={12} /> Inactivo</span>
                     }
                   </td>
-                  <td className="table-cell">
+                  <td className="table-cell whitespace-nowrap">
+                    <button className="mr-3 text-oag-blue hover:text-oag-text text-xs underline" onClick={() => abrirEdicion(u)}>
+                      Editar
+                    </button>
                     <button
                       className="text-oag-muted hover:text-oag-text text-xs underline"
                       onClick={() => toggleMutation.mutate(u.id)}

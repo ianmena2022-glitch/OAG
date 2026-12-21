@@ -23,6 +23,13 @@ class UserCreate(BaseModel):
     role: UserRole = UserRole.AUDITOR
 
 
+class UserUpdate(BaseModel):
+    email: Optional[EmailStr] = None
+    nombre: Optional[str] = None
+    password: Optional[str] = None
+    role: Optional[UserRole] = None
+
+
 class UserResponse(BaseModel):
     id: int
     email: str

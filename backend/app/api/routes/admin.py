@@ -19,7 +19,7 @@ from ...core.deps import get_current_user, require_admin
 from ...core.auth import get_password_hash
 from ...models.user import User
 from ...models.expediente import MaestroSyngenta, TipoCambioMaestro
-from ...schemas.auth import UserCreate, UserResponse
+from ...schemas.auth import UserCreate, UserResponse, UserUpdate
 from ...ai.smart_parser import parsear_excel
 from ...services.paso1_service import normalizar_monto, parse_fecha
 
@@ -78,6 +78,47 @@ def crear_usuario(
         role=data.role,
     )
     db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.put("/usuarios/{user_id}", response_model=UserResponse)
+def editar_usuario(
+    user_id: int,
+    data: UserUpdate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Modifica nombre, email, rol o contraseña de una cuenta (lo que no se manda queda igual)."""
+    from sqlalchemy import func
+    from ...models.user import UserRole
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    if data.nombre is not None:
+        if not data.nombre.strip():
+            raise HTTPException(status_code=400, detail="El nombre no puede quedar vacío")
+        user.nombre = data.nombre.strip()
+    if data.email is not None:
+        email_norm = data.email.strip().lower()
+        otro = db.query(User).filter(func.lower(User.email) == email_norm, User.id != user.id).first()
+        if otro:
+            raise HTTPException(status_code=400, detail="Ese email ya lo usa otra cuenta")
+        user.email = email_norm
+    if data.role is not None and data.role != user.role:
+        if user.role == UserRole.ADMIN:
+            if user.id == admin.id:
+                raise HTTPException(status_code=400, detail="No podés sacarte el rol de administrador a vos mismo")
+            otros = db.query(User).filter(User.role == UserRole.ADMIN, User.is_active == True,  # noqa: E712
+                                          User.id != user.id).count()
+            if not otros:
+                raise HTTPException(status_code=400, detail="Tiene que quedar al menos un administrador activo")
+        user.role = data.role
+    if data.password:
+        if len(data.password) < 6:
+            raise HTTPException(status_code=400, detail="La contraseña tiene que tener al menos 6 caracteres")
+        user.hashed_password = get_password_hash(data.password)
     db.commit()
     db.refresh(user)
     return user

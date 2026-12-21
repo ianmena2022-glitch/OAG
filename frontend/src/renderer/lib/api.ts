@@ -163,6 +163,7 @@ export const adminAPI = {
   crearUsuario: (data: any) => api.post('/api/admin/usuarios', data),
   toggleUsuario: (id: number) => api.put(`/api/admin/usuarios/${id}/estado`),
   eliminarUsuario: (id: number) => api.delete(`/api/admin/usuarios/${id}`),
+  editarUsuario: (id: number, data: any) => api.put(`/api/admin/usuarios/${id}`, data),
   cargarMaestro: (file: File) => {
     const form = new FormData()
     form.append('file', file)
