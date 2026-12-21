@@ -335,18 +335,23 @@ def _url_instalador_latest() -> str:
     """
     import time
     import httpx
-    if _cache_instalador["url"] and time.time() - _cache_instalador["t"] < 600:
+    if _cache_instalador["url"] and time.time() - _cache_instalador["t"] < 120:
         return _cache_instalador["url"]
     try:
         r = httpx.get(f"https://github.com/{GITHUB_REPO}/releases/latest/download/latest.yml",
                       follow_redirects=True, timeout=5.0)
         r.raise_for_status()
+        version = exe = None
         for linea in r.text.splitlines():
-            if linea.startswith("path:"):
+            if linea.startswith("version:"):
+                version = linea.split(":", 1)[1].strip()
+            elif linea.startswith("path:"):
                 exe = linea.split(":", 1)[1].strip()
-                url = f"https://github.com/{GITHUB_REPO}/releases/latest/download/{exe}"
-                _cache_instalador.update(url=url, t=time.time())
-                return url
+        if version and exe:
+            # Enlace fijo a esa versión: "latest/download/<exe viejo>" da 404 apenas sale otra release
+            url = f"https://github.com/{GITHUB_REPO}/releases/download/v{version}/{exe}"
+            _cache_instalador.update(url=url, t=time.time())
+            return url
     except Exception as e:
         print(f"[download] No se pudo resolver el instalador: {e}")
     return GITHUB_RELEASES_PAGE
