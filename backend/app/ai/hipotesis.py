@@ -94,6 +94,10 @@ PARAMETROS_IA = [
     "tipo de cambio informados) y decí cuál quedó mal convertido y con qué evidencia. Recomendá "
     "revisar la moneda confirmada en la lectura del archivo y volver a ejecutar el paso antes de "
     "analizar el resto: las diferencias chicas que acompañan a ese patrón suelen salir del mismo error.",
+    "Las ND de ARCA que son solo 'Otros Tributos' (percepciones de IVA/IIBB, neto gravado 0) se suman "
+    "con su total por criterio de O&G. Si la gestión las trae en 0 (renglón tipo 'PERCEPCION'), la "
+    "diferencia es de criterio de registro del ERP, no una venta faltante: agrupalas aparte, con "
+    "cantidad y monto, y no las mezcles con las diferencias de facturación.",
 ]
 
 
@@ -118,7 +122,8 @@ def bases_de_los_montos(parser_diagnostico: list) -> dict:
     return {
         "moneda": "Todos los montos están en USD.",
         "base": "El cruce compara montos NETOS sin IVA. En ARCA se usa 'Imp. Neto Gravado "
-                "Total'; solo si una nota viene con neto en cero se usa el total.",
+                "Total'; si una nota viene con neto en cero se usa el total, también cuando el "
+                "total es solo 'Otros Tributos' (ND de percepciones).",
         "conversion": "Montos en pesos convertidos con la cotización del día (maestro de tipos "
                       "de cambio). Si el archivo trae moneda dólar con cotización, se eligió la "
                       "lectura (pesos o dólares) que coincide con ARCA.",

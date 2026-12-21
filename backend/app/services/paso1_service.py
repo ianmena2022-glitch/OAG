@@ -2017,14 +2017,15 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
             moneda = str(row.get(col_moneda, "ARS")).upper().strip() if col_moneda else "ARS"
             tc = normalizar_monto(row.get(col_tc)) if col_tc else 0
             monto_base = normalizar_monto(row.get(col_monto_base, 0) if col_monto_base else 0)
-            # NC/ND en ARCA pueden tener neto=0 en la columna gravado — fallback a total,
-            # salvo que el total sea solo "Otros Tributos" (ND de percepciones de IVA/IIBB):
-            # no tiene importe neto, es un impuesto, y la gestión lo informa con neto 0.
+            # NC/ND en ARCA pueden tener neto=0 en la columna gravado — se usa el total.
+            # Criterio de O&G (2026-12-21): también las ND que son solo "Otros Tributos"
+            # (percepciones de IVA/IIBB) se suman con su total, como en el reproceso manual.
+            solo_percepciones = False
             if monto_base == 0 and col_total and col_neto:
                 total = normalizar_monto(row.get(col_total, 0))
                 otros = normalizar_monto(row.get(col_otros_trib, 0)) if col_otros_trib else 0
-                if not (otros and abs(abs(total) - abs(otros)) < 0.01):
-                    monto_base = total
+                solo_percepciones = bool(otros and abs(abs(total) - abs(otros)) < 0.01)
+                monto_base = total
 
             monto_usd, usd_sin_tc = a_usd_bcra(monto_base, moneda, tc, fecha, tc_map)
             usd_alt_tc = usd_via_tc(monto_usd, tc, fecha, tc_map) if usd_sin_tc else None
@@ -2042,6 +2043,7 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
                 "moneda": moneda,
                 "monto_original": monto_base,
                 "monto_usd_arca": round(monto_usd, 2),
+                "solo_percepciones": solo_percepciones,
                 "letra": letra_arca(row.get(col_tipo)),
                 "cuit_cliente": re.sub(r"\D", "", str(row.get(mapping.get("cuit_cliente")) or ""))
                                 if mapping.get("cuit_cliente") else "",
