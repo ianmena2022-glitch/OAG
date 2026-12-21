@@ -402,8 +402,18 @@ def ejecutar_paso1(
 
 def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
     """Recalcula el resumen desde las filas de conciliación actuales (post-anotaciones)."""
-    total_arca      = sum(1 for r in conciliacion if (r.get("monto_usd_arca")     or 0) != 0)
-    total_gestion   = sum(1 for r in conciliacion if (r.get("monto_usd_gestion")  or 0) != 0)
+    # Se cuentan los comprobantes que existen de cada lado, aunque su importe sea 0
+    # (antes se contaban solo los de importe distinto de 0, y "Match OK" podía superar a los totales).
+    # Una fila editada a mano (MANUAL) perdió su estado original: ahí se mira el importe.
+    _sin_arca = ("SOLO_GESTION", "INTERNO", "PV_NO_ELECTRONICO")
+
+    def _en_arca(r):
+        return (r.get("monto_usd_arca") or 0) != 0 if r.get("estado") == "MANUAL" else r.get("estado") not in _sin_arca
+
+    def _en_gestion(r):
+        return (r.get("monto_usd_gestion") or 0) != 0 if r.get("estado") == "MANUAL" else r.get("estado") != "SOLO_ARCA"
+    total_arca      = sum(1 for r in conciliacion if _en_arca(r))
+    total_gestion   = sum(1 for r in conciliacion if _en_gestion(r))
     solo_arca       = sum(1 for r in conciliacion if r.get("estado") == "SOLO_ARCA")
     solo_gestion    = sum(1 for r in conciliacion if r.get("estado") == "SOLO_GESTION")
     # INTERNO: NC/ND internas del ERP (no van a ARCA). No son OK ni diferencia.
