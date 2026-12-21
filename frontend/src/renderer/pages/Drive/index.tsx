@@ -9,6 +9,7 @@ import {
 import { driveAPI } from '../../lib/api'
 import { useAuthStore, isAdminRole, useNotificationStore } from '../../store'
 import { cn, formatDate, downloadBlob } from '../../lib/utils'
+import { pedirTexto } from '../../components/DialogoTexto'
 
 type Carpeta = { nombre: string; ruta: string; paso: number | null; archivos: number }
 type ExpNodo = { expediente_id: number; nombre: string; cuit: string; ruta: string; carpetas: Carpeta[]; total: number }
@@ -65,8 +66,8 @@ export default function DrivePage() {
     refrescar()
   }
 
-  const nuevaCarpeta = (exp: ExpNodo) => {
-    const nombre = window.prompt('Nombre de la carpeta nueva')?.trim()
+  const nuevaCarpeta = async (exp: ExpNodo) => {
+    const nombre = (await pedirTexto({ titulo: 'Nombre de la carpeta nueva', multilinea: false, obligatorio: true, aceptar: 'Crear' }))?.trim()
     if (!nombre) return
     const c = { nombre, ruta: `${exp.ruta}/${nombre}`, paso: null, archivos: 0 }
     exp.carpetas.push(c)

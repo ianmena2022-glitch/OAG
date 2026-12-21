@@ -5,6 +5,7 @@ import { Loader, Building2, X, Plus, Trash2, Search, ExternalLink, Clock, Mail, 
 import { crmAPI, mailAPI } from '../../lib/api'
 import { useNotificationStore, useAuthStore, esSoloLectura, esSyngenta, ETAPAS_MANUALES_AUDITOR, useAnioStore } from '../../store'
 import { cn, formatDate, PASOS_ACTIVOS, formatCUIT, nombreEstado } from '../../lib/utils'
+import { pedirTexto } from '../../components/DialogoTexto'
 
 type Etapa = { codigo: string; nombre: string; color?: string; comentario_obligatorio?: boolean }
 type ExpItem = {
@@ -36,9 +37,10 @@ export function EtapaSelect({ expId, etapa, className }: { expId: number; etapa:
     },
     onError: (err: any) => push('error', err.response?.data?.detail || 'No se pudo cambiar el estado'),
   })
-  const cambiar = (codigo: string) => {
+  const cambiar = async (codigo: string) => {
     const et = etapas.find((x) => x.codigo === codigo)
-    const nota = window.prompt(`Comentario para "${et?.nombre ?? codigo}"${et?.comentario_obligatorio ? ' (obligatorio)' : ' (opcional)'}:`, '')
+    const nota = await pedirTexto({ titulo: `Comentario para "${et?.nombre ?? codigo}"${et?.comentario_obligatorio ? '' : ' (opcional)'}`,
+      obligatorio: !!et?.comentario_obligatorio, aceptar: 'Cambiar estado' })
     if (nota === null) return
     if (et?.comentario_obligatorio && !nota.trim()) { push('error', 'En este estado el comentario es obligatorio'); return }
     mut.mutate({ e: codigo, nota: nota.trim() || undefined })
@@ -134,7 +136,7 @@ export function ComentarioEstado({ exp }: { exp: { id: number; etapa?: string | 
   const [verHist, setVerHist] = useState(false)
   const editar = async (ev: React.MouseEvent) => {
     ev.stopPropagation()
-    const t = window.prompt('Comentario del estado actual:', exp.etapa_comentario || '')
+    const t = await pedirTexto({ titulo: 'Comentario del estado actual', valor: exp.etapa_comentario || '', aceptar: 'Guardar' })
     if (t === null) return
     try {
       await crmAPI.comentarioEstado(exp.id, t)

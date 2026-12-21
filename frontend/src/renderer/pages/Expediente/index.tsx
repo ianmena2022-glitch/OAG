@@ -147,7 +147,7 @@ export default function ExpedientePage() {
             </Seccion>
 
             <Seccion titulo="Equipo">
-              <EquipoDS exp={expediente as any} />
+              <EquipoDS exp={expediente as any} editable />
             </Seccion>
 
             <Seccion titulo="Observaciones">

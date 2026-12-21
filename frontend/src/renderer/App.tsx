@@ -14,6 +14,7 @@ import PanelPage from './pages/Panel'
 import SyngentaPage from './pages/Syngenta'
 import Layout from './components/Layout/Layout'
 import Notifications from './components/Notifications'
+import DialogoTexto from './components/DialogoTexto'
 import UpdateBanner from './components/UpdateBanner'
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
@@ -39,6 +40,7 @@ export default function App() {
   return (
     <HashRouter>
       <Notifications />
+      <DialogoTexto />
       <UpdateBanner />
       <Routes>
         <Route path="/login" element={<Login />} />
