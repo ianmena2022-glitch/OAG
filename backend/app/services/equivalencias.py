@@ -12,6 +12,7 @@ Híbrido, en este orden (el primero que resuelve gana):
      está segura; si no, la descripción queda sin equivalencia (a revisar).
 """
 import json
+from ..ai.json_ia import cargar
 import re
 import unicodedata
 
@@ -176,7 +177,7 @@ def _resolver_ia(dudosas, candidatos) -> dict:
             txt = chat(_SYSTEM, json.dumps(pedido, ensure_ascii=False), max_tokens=4000,
                        model=settings.CLAUDE_MODEL_CHEAP)
             txt = txt[txt.find("{"): txt.rfind("}") + 1]
-            resp = json.loads(txt) if txt else {}
+            resp = cargar(txt) if txt else {}
         except Exception as e:
             print(f"[EQUIVALENCIAS] IA falló: {e}")
             continue

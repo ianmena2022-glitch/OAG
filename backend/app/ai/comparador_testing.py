@@ -166,10 +166,8 @@ def resumen_sistema(db, exp, paso: int) -> str:
 
 
 def _json(txt: str) -> dict:
-    m = re.search(r"\{[\s\S]*\}", txt or "")
-    if not m:
-        raise ValueError("La IA no devolvió una comparación válida")
-    return json.loads(m.group(0))
+    from .json_ia import extraer_json
+    return extraer_json(txt, "La IA no devolvió una comparación válida")
 
 
 def comparar(db, exp, paso: int, resueltos: list) -> dict:

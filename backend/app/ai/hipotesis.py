@@ -400,9 +400,8 @@ def _system_analisis() -> str:
 
 
 def _extraer_json(texto: str) -> dict:
-    t = (texto or "").strip()
-    m = re.search(r"\{.*\}", t, re.S)
-    return json.loads(m.group(0) if m else t)
+    from .json_ia import extraer_json
+    return extraer_json(texto)
 
 
 def generar_analisis_paso1(evidencia: dict, contexto: dict) -> dict:

@@ -11,6 +11,7 @@ Para los productos con agroquímico=NO, syngenta queda automáticamente en "NO"
 y se conserva la justificación de la Etapa 1.
 """
 import json
+from .json_ia import cargar
 from typing import List, Dict
 from .claude_client import chat
 from ..core.config import settings
@@ -190,12 +191,12 @@ def _parse_json_array(response: str) -> list:
     elif "```" in text:
         text = text.split("```")[1].split("```")[0].strip()
     try:
-        return json.loads(text)
+        return cargar(text)
     except json.JSONDecodeError:
         ini, fin = text.find("["), text.rfind("]")
         if ini == -1 or fin <= ini:
             raise
-        return json.loads(text[ini:fin + 1])
+        return cargar(text[ini:fin + 1])
 
 
 def _llamar_tanda(system: str, user_msg: str, intentos: int = 2) -> list:

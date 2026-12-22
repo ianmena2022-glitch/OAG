@@ -3,6 +3,7 @@ Usa Claude para mapear columnas de bajada de gestión (formato variable)
 a las columnas estándar del sistema.
 """
 import json
+from .json_ia import cargar
 import pandas as pd
 from .claude_client import chat
 
@@ -84,7 +85,7 @@ Por favor mapea estas columnas al estándar requerido."""
             text = text.split("```json")[1].split("```")[0].strip()
         elif "```" in text:
             text = text.split("```")[1].split("```")[0].strip()
-        return json.loads(text)
+        return cargar(text)
     except json.JSONDecodeError:
         # Si falla, intentar inferencia básica por keywords
         return _fallback_mapping(columnas)

@@ -111,10 +111,8 @@ def _perfil_columnas(df: pd.DataFrame) -> list[dict]:
 
 
 def _json(txt: str) -> dict:
-    m = re.search(r"\{[\s\S]*\}", txt or "")
-    if not m:
-        raise ValueError("La IA no devolvió una interpretación válida")
-    return json.loads(m.group(0))
+    from .json_ia import extraer_json
+    return extraer_json(txt, "La IA no devolvió una interpretación válida")
 
 
 def _leer(path: str, header_row: int, hoja=0) -> pd.DataFrame:

@@ -538,11 +538,8 @@ sugieras retroceder. No inventes fechas ni datos que no estén en el mail."""
 
 
 def _json(texto: str) -> dict:
-    t = texto.strip()
-    if "```" in t:
-        t = t.split("```")[1].removeprefix("json").strip()
-    i, j = t.find("{"), t.rfind("}")
-    return json.loads(t[i:j + 1])
+    from ..ai.json_ia import extraer_json
+    return extraer_json(texto)
 
 
 def interpretar(db: Session, msg: EmailMensaje) -> None:

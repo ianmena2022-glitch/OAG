@@ -2,6 +2,7 @@
 Capa de validación con IA: revisa resultados de cada paso y flagea anomalías.
 """
 import json
+from .json_ia import cargar
 import re
 from typing import List, Dict
 from .claude_client import chat
@@ -114,7 +115,7 @@ Revisá si hay inconsistencias o anomalías. Sé específico con los números.""
         txt = m.group(0)
 
     try:
-        data = json.loads(txt)
+        data = cargar(txt)
         # Normalizar estructura
         if "alertas" not in data:
             data["alertas"] = []

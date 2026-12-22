@@ -11,6 +11,7 @@ Estrategia:
 """
 import os
 import json
+from .json_ia import cargar
 import re
 import unicodedata
 from typing import Optional
@@ -388,7 +389,7 @@ Devolvé el JSON pedido."""
     if m:
         txt = m.group(0)
     try:
-        data = json.loads(txt)
+        data = cargar(txt)
     except json.JSONDecodeError:
         return {"mapping": {k: None for k in schema}, "confianza": 0.0, "warnings": ["Claude no devolvió JSON parseable"]}
     return data
