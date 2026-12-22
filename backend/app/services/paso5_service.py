@@ -163,10 +163,15 @@ def _hoja_tabla_apertura(wb: Workbook, tabla: List[Dict]):
     _titulo_hoja(ws, "ANEXO I — VENTA DE AGROQUÍMICOS", "Facturación neta en USD por producto y mes")
 
     # Orden: Producto | Syngenta | TOTAL USD | Enero..Diciembre
-    headers = ["Producto", "Syngenta", "TOTAL USD"] + MESES
+    headers = ["PRODUCTO", "SYNGENTA", "TOTAL USD"] + [m.upper() for m in MESES]
     _estilo_header(ws, 4, headers)
 
-    for i, row in enumerate(tabla):
+    def _tot(row):
+        try:
+            return float(row.get("Total") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    for i, row in enumerate(sorted(tabla, key=lambda x: -_tot(x))):   # de mayor a menor por total
         r = i + 5
         zebra = i % 2 == 0
         es_syngenta = row.get("syngenta", "NO") == "SI"

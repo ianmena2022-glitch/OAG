@@ -149,6 +149,27 @@ def _modelos_mail_2025():
 _modelos_mail_2025()
 
 
+def _drive_bases_de_datos():
+    """Los adjuntos de los mails del DS pasan de "Mails recibidos" a "Bases de datos" (solo cambia la carpeta
+    que muestra el Drive: el archivo guardado no se mueve ni se borra)."""
+    from sqlalchemy import text as _t
+    from .core.database import SessionLocal
+    db = SessionLocal()
+    try:
+        n = db.execute(_t("UPDATE drive_archivos SET carpeta = REPLACE(carpeta, '/Mails recibidos', '/Bases de datos') "
+                          "WHERE carpeta LIKE '%/Mails recibidos'")).rowcount
+        db.commit()
+        if n:
+            print(f"[migracion] Drive: {n} adjunto(s) de mails a Bases de datos")
+    except Exception as e:
+        db.rollback(); print(f"[migracion] Drive bases de datos: {e}")
+    finally:
+        db.close()
+
+
+_drive_bases_de_datos()
+
+
 def _renumerar_pasos():
     """Una sola vez: los pasos pasan a numerarse por su posición.
         antes: 1 Cruce BD · 7 Tabla de Apertura · 2 Análisis Producto Ventas · 3 Cruce CRM · 5 Informe

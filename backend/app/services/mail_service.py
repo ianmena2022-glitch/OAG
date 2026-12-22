@@ -505,7 +505,7 @@ def _guardar_adjuntos(db: Session, msg: EmailMensaje, archivos: list) -> list:
         item = {"nombre": nombre, "size": len(data), "drive_id": None}
         if exp and drive.drive_configurado():
             try:
-                f = drive.subir(db, exp, nombre, data, None, subcarpeta="Mails recibidos")
+                f = drive.subir(db, exp, nombre, data, None, subcarpeta="Bases de datos")
                 item["drive_id"] = f.id
             except Exception as e:
                 print(f"[mail] adjunto '{nombre}' no se pudo guardar en el Drive: {e}")

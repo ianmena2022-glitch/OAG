@@ -23,7 +23,9 @@ from .expedientes import _get_exp
 
 router = APIRouter(prefix="/drive", tags=["drive"])
 
-CARPETAS_FIJAS = [f"Paso {n}" for n in (1, 2, 3, 4, 5)] + ["General"]
+# Primero General (puntos de interés, ABM de puntos de venta, walkthrough...) y Bases de datos (lo que manda el DS,
+# de donde se importa al proceso); después los pasos en el orden del proceso
+CARPETAS_FIJAS = ["General", "Bases de datos"] + [f"Paso {n}" for n in (1, 2, 3, 4, 5)]
 
 
 def _requiere_drive():

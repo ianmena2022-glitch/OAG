@@ -25,7 +25,9 @@ export default function DrivePicker({ expedienteId, onPick, className }: {
   const { data: estado } = useQuery({ queryKey: ['drive-estado'], queryFn: () => driveAPI.estado().then(r => r.data), staleTime: 60_000 })
   const { data = [], isLoading } = useQuery<any[]>({
     queryKey: ['drive-picker', todos ? null : expedienteId, q],
-    queryFn: () => driveAPI.listar({ expediente_id: todos ? undefined : expedienteId, q: q || undefined }).then(r => r.data),
+    // Primero lo que mandó el DS (Bases de datos), de donde se importa al proceso
+    queryFn: () => driveAPI.listar({ expediente_id: todos ? undefined : expedienteId, q: q || undefined })
+      .then(r => [...r.data].sort((a: any, b: any) => Number(!a.carpeta?.endsWith('/Bases de datos')) - Number(!b.carpeta?.endsWith('/Bases de datos')))),
     enabled: abierto,
   })
   if (!estado?.configurado) return null

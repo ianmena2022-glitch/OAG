@@ -52,7 +52,7 @@
   .gcab i { width:10px; height:10px; border-radius:50%; display:inline-block; }
   .kpi.est { text-align:center; display:flex; flex-direction:column; justify-content:space-between; }
   .kpi.est span { font-size:10.5px; font-weight:700; text-transform:uppercase; color:var(--muted); }
-  .kpi.est b { margin-top:4px; }
+  .kpi.est b { margin-top:4px; display:block; text-align:center; width:100%; }
   table.rep { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:8px; }
   table.rep th { background:var(--navy); color:#fff; text-transform:uppercase; font-size:11px; padding:7px 8px; text-align:center; cursor:pointer; user-select:none; }
   table.rep td { padding:7px 8px; border-bottom:1px solid var(--line); }
@@ -80,7 +80,7 @@ function repHtml(tipo, titulo, informes) {
     const va = o.col === 'ds' ? a.d.ds : String(a.fecha), vb = o.col === 'ds' ? b.d.ds : String(b.fecha);
     return va.localeCompare(vb, 'es') * o.dir; });
   const flecha = c => o.col === c ? (o.dir === 1 ? ' ▲' : ' ▼') : '';
-  return `<div class="ds"><div class="cab"><h2 style="text-align:center">${titulo} (${lista.length})</h2><button class="boton" data-xrep="${tipo}">⬇ Excel</button></div>
+  return `<div class="ds"><div class="cab"><h2 style="text-align:center">${titulo} (${lista.length})</h2><button class="boton" data-xrep="${tipo}">⬇ DESCARGAR DETALLE</button></div>
     ${lista.length ? `<table class="rep"><tr><th data-orep="${tipo}" data-col="ds">Distribuidor${flecha('ds')}</th><th>Año</th><th data-orep="${tipo}" data-col="fecha">Fecha de informe${flecha('fecha')}</th><th>Archivos</th></tr>
       ${lista.map(p => `<tr><td>${esc(p.d.ds)}</td><td style="text-align:center">${p.d.anio}</td><td style="text-align:center">${fecha(p.fecha)}</td>
         <td class="pub">${p.archivos.map(a => `<a data-url="${a.url}" data-nombre="${esc(a.nombre)}">⬇ ${esc(a.nombre)}</a>`).join('')}</td></tr>`).join('')}</table>`
@@ -114,9 +114,9 @@ function dsHtml(d) {
 }
 function descargarExcel() {
   const cel = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const filas = [['Distribuidor','CUIT','Año','Estado','Fecha del estado','Días en el estado','Comentario del estado','Avance %','Observaciones','Publicaciones']];
+  const filas = [['DISTRIBUIDOR','CUIT','AÑO','ESTADO','FECHA DEL ESTADO','DÍAS EN EL ESTADO','COMENTARIO DEL ESTADO','OBSERVACIONES','PUBLICACIONES']];
   datos.distribuidores.filter(coincide).forEach(d => filas.push([d.ds, cuitG(d.cuit), d.anio, nombreEstado(d.estado), fecha(d.estado_desde), d.dias_en_estado ?? '',
-    d.comentario_estado, d.avance, d.observaciones, d.publicaciones.length]));
+    d.comentario_estado, d.observaciones, d.publicaciones.length]));
   const url = URL.createObjectURL(new Blob(['\ufeff' + filas.map(f => f.map(cel).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   const l = document.createElement('a'); l.href = url; l.download = 'Portal Syngenta.csv'; l.click(); URL.revokeObjectURL(url);
 }
@@ -129,7 +129,7 @@ function render() {
   app.innerHTML = `
     <div class="filtros">
       <input id="q" placeholder="Buscar distribuidor o CUIT" value="${esc(filtro)}">
-      <button class="boton" id="xls">⬇ Descargar Excel</button>
+      <button class="boton" id="xls">⬇ DESCARGAR STATUS</button>
     </div>
     <div class="kpis">${datos.estados.map(e => `
       <div class="kpi est ${abierto === e.codigo ? 'sel' : ''}" data-e="${e.codigo}" style="border-top:4px solid ${e.color}">

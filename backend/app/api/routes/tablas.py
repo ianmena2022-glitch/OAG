@@ -135,6 +135,16 @@ def generar_excel(db: Session, exp, tabla: str, cols: Optional[list] = None) -> 
     exp_id = exp.id
     conf = ts.TABLAS[tabla]
     filas = ts.filas_actuales(db, exp_id, tabla)
+    if tabla == "p2_tabla_apertura":
+        # Artículo, Syngenta, Total y los meses; de mayor a menor por total
+        filas = sorted(filas, key=lambda f: -ts._num(f.get("Total")))
+        if not cols:
+            extra = [k for k in (filas[0].keys() if filas else []) if not k.startswith("_")
+                     and k not in ("articulo", "syngenta", "Total") and k not in ts.MESES]
+            cols = ([{"key": "articulo", "label": "Artículo"}, {"key": "syngenta", "label": "Syngenta"},
+                     {"key": "Total", "label": "Total", "type": "usd"}]
+                    + [{"key": m, "label": m, "type": "usd"} for m in ts.MESES]
+                    + [{"key": k, "label": k} for k in extra])
     cols = cols if cols else [
         {"key": k, "label": k} for k in (filas[0].keys() if filas else []) if not k.startswith("_")]
     editadas = {(e.fila_key, e.columna) for e in ts.ediciones_activas(db, exp_id, tabla)}
@@ -146,7 +156,7 @@ def generar_excel(db: Session, exp, tabla: str, cols: Optional[list] = None) -> 
     head_fill = PatternFill("solid", fgColor="1E1665")
     edit_fill = PatternFill("solid", fgColor="FFF3B0")
     for j, c in enumerate(cols, 1):
-        cell = ws.cell(row=1, column=j, value=c.get("label") or c["key"])
+        cell = ws.cell(row=1, column=j, value=str(c.get("label") or c["key"]).replace("_", " ").upper())
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = head_fill
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
@@ -161,6 +171,10 @@ def generar_excel(db: Session, exp, tabla: str, cols: Optional[list] = None) -> 
                 cell.number_format = '#,##0.00'
             elif t == "percent":
                 cell.number_format = '0.00%' if isinstance(v, (int, float)) and abs(v) <= 1 else '0.00'
+            elif isinstance(v, float):
+                cell.number_format = '#,##0.00'      # números con separador de miles
+            if isinstance(v, str) and v.strip().upper() in ("SI", "SÍ", "NO"):
+                cell.alignment = Alignment(horizontal="center")
             if (claves[i - 2], c["key"]) in editadas:
                 cell.fill = edit_fill
     for j, c in enumerate(cols, 1):

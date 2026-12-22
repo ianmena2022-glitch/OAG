@@ -14,9 +14,9 @@ function csv(filas: any[][]): Blob {
 
 export function csvDistribuidores(ds: any[], estados: any[]): Blob {
   const nombre = (c: string) => nombreEstado(estados.find((e) => e.codigo === c)?.nombre ?? c)
-  const filas: any[][] = [['DISTRIBUIDOR', 'CUIT', 'AÑO', 'ESTADO', 'FECHA DEL ESTADO', 'DÍAS EN EL ESTADO', 'COMENTARIO DEL ESTADO', 'AVANCE %', 'OBSERVACIONES', 'PUBLICACIONES']]
+  const filas: any[][] = [['DISTRIBUIDOR', 'CUIT', 'AÑO', 'ESTADO', 'FECHA DEL ESTADO', 'DÍAS EN EL ESTADO', 'COMENTARIO DEL ESTADO', 'OBSERVACIONES', 'PUBLICACIONES']]
   ds.forEach((d) => filas.push([d.ds, formatCUIT(d.cuit), d.anio, nombre(d.estado), d.estado_desde ? formatDate(d.estado_desde) : '', d.dias_en_estado ?? '',
-    d.comentario_estado, d.avance, d.observaciones, d.publicaciones.length]))
+    d.comentario_estado, d.observaciones, d.publicaciones.length]))
   return csv(filas)
 }
 
@@ -37,7 +37,7 @@ function Repositorio({ titulo, informes, bajar }: { titulo: string; informes: an
     <div className="card p-4">
       <div className="flex items-center mb-2">
         <p className="text-sm font-semibold flex items-center gap-1.5 flex-1 justify-center uppercase"><FileCheck size={14} /> {titulo} ({filas.length})</p>
-        <button className="btn-secondary !text-xs flex items-center gap-1" disabled={!filas.length} onClick={exportar}><Download size={12} /> Excel</button>
+        <button className="btn-secondary !text-xs flex items-center gap-1" disabled={!filas.length} onClick={exportar}><Download size={12} /> DESCARGAR DETALLE</button>
       </div>
       <DataTable columns={cols} data={filas} maxHeight="320px" emptyMessage="Todavía no hay informes publicados." />
     </div>
@@ -72,7 +72,7 @@ export default function SyngentaPage() {
         <div className="relative flex-1"><Search size={13} className="absolute left-2.5 top-2.5 text-oag-muted" />
           <input className="input-field pl-8" placeholder="Buscar distribuidor o CUIT" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <button className="btn-secondary flex items-center gap-1.5" onClick={() => downloadBlob(csvDistribuidores(ds.filter(coincide), estados), 'Portal Syngenta.csv')}>
-          <Download size={13} /> Descargar Excel
+          <Download size={13} /> DESCARGAR STATUS
         </button>
       </div>
 
@@ -83,7 +83,7 @@ export default function SyngentaPage() {
             className={cn('card p-2.5 text-center border-t-4 hover:bg-oag-zebra flex flex-col justify-between', abierto === e.codigo && 'ring-2 ring-oag-blue')}
             style={{ borderTopColor: e.color }}>
             <p className="text-[10px] font-semibold text-oag-muted leading-tight uppercase">{nombreEstado(e.nombre)}</p>
-            <p className="text-xl font-bold text-oag-text mt-1">{ds.filter((d) => d.estado === e.codigo && coincide(d)).length}</p>
+            <p className="text-xl font-bold text-oag-text mt-1 text-center w-full">{ds.filter((d) => d.estado === e.codigo && coincide(d)).length}</p>
           </button>
         ))}
       </div>
