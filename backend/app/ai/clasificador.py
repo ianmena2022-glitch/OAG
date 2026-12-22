@@ -61,8 +61,10 @@ NO es agroquímico (categoría separada en el informe ejecutivo):
       - "SEM SOJA NS 3220 STS PRIMU BIG BAG" → NO
       - "MAÍZ DK 7210 VT3P TRATADO" → NO
       - "SOJA RR2 TRATADA CON CRUISER" → NO (la semilla es lo principal)
+      - "ALFALFA PICASSO 617 (PEL.CON CRUISER) X 25 KGS" → NO (semilla forrajera peleteada)
     Palabras clave que indican SEMILLA: "MAIZ", "MAÍZ", "SOJA", "GIRASOL",
-    "TRIGO", "SORGO", "CEBADA", "SEMILLA", "SEM ", "SEM.", "BOLSA",
+    "TRIGO", "SORGO", "CEBADA", "ALFALFA", "AVENA", "RAIGRAS", "VICIA", "MIJO",
+    "PELETEADA", "PEL.", "SEMILLA", "SEM ", "SEM.", "BOLSA",
     "BIG BAG", "MIL SEM", "MIL SEMILLA", combinados con "TRATADO/A".
   - Maquinaria, repuestos, herramientas, bolsas silo
   - Alimentos para animales (forrajes, balanceados)
@@ -167,11 +169,24 @@ Regla práctica: Si el nombre contiene una de las marcas listadas como
 subcadena (case-insensitive), es Syngenta. Ej: "AXIAL PLUS 4X5 L ARA" → SI.
 "VIBRANCE GOLD 1000L ARA" → SI. "VOLERIS X 20 LTS" → SI.
 
+CRITERIO DE O&G (manda sobre la regla práctica):
+- Syngenta = SI solo si el producto corresponde a un producto del MAESTRO de Syngenta (descripciones
+  homogéneas del CRM, la lista que te paso), en cualquier presentación o envase. Es lo que después se
+  cruza contra el CRM.
+- PACKS / KITS / COMBOS: si el pack está en el maestro (ej. "ACURON PACK", "ONDUTY PLUS PACK"), o si TODOS
+  sus componentes son productos del maestro, es SI. Si el pack incluye AL MENOS UN producto que no es de
+  Syngenta, es NO aunque traiga un componente Syngenta.
+  Ej: "BIOFILM LEGUMBRES EVOLUTION CON APRON MAX (PACK)" → NO (Biofilm no es Syngenta).
+- Un producto de otra marca que solo NOMBRA un producto Syngenta como tratamiento o componente
+  ("semilla peleteada con Cruiser", "inoculante con Apron") → NO.
+- En "maestro" poné el producto del maestro que le corresponde (o null si es NO).
+
 Responde ÚNICAMENTE un JSON array. Para cada producto:
 [
   {
     "producto": "nombre exacto recibido",
     "syngenta": "SI" | "NO",
+    "maestro": "producto del maestro que le corresponde" | null,
     "justificacion": "breve explicación (máx 100 chars)"
   },
   ...
@@ -247,10 +262,10 @@ def _clasificar_syngenta(productos_agro: List[str], maestro_syngenta: List[str] 
 
     maestro_context = ""
     if maestro_syngenta:
-        sample = maestro_syngenta[:100]
+        # El maestro completo (unos 200 productos): el criterio es la correspondencia con él
         maestro_context = (
-            f"\n\nProductos confirmados de Syngenta (maestro oficial):\n"
-            f"{json.dumps(sample, ensure_ascii=False)}"
+            f"\n\nMAESTRO de Syngenta (descripciones homogéneas del CRM, {len(maestro_syngenta)} productos):\n"
+            f"{json.dumps(sorted(set(maestro_syngenta)), ensure_ascii=False)}"
         )
 
     aprendizajes_ctx = ""
@@ -291,6 +306,24 @@ def _clasificar_syngenta(productos_agro: List[str], maestro_syngenta: List[str] 
 
 # ─── Orquestador público (firma sin cambios para no romper paso2_service) ──────
 
+def _con_marca_syngenta(productos: List[str], maestro: List[str] = None) -> List[str]:
+    """Productos cuyo nombre contiene una marca del maestro Syngenta (palabra completa)."""
+    if not productos or not maestro:
+        return []
+    from ..services.marcas import compilar_marcas, contiene_marca
+    marcas = set()
+    for nombre in maestro:
+        s = str(nombre or "").strip().upper()
+        if s:
+            marcas.add(s)
+            primera = s.split()[0]
+            if len(primera) > 2 and primera.isalpha():
+                marcas.add(primera)
+    marcas -= {"PRODUCTO", "ARTICULO", "ITEM", "DESC", "VARIOS", "OTROS"}
+    patron = compilar_marcas(marcas)
+    return [p for p in productos if p and contiene_marca(p, patron)]
+
+
 def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = None,
                          aprendizajes_texto: str = "") -> List[Dict]:
     """
@@ -310,10 +343,19 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
     # Etapa 1: ¿agroquímico?
     etapa1 = _clasificar_agroquimicos(productos)
 
-    # Etapa 2: solo para los SI
+    # Etapa 2: los agroquímicos, y también los que la etapa 1 dio NO pero nombran una marca del maestro
+    # Syngenta (ej. "ALFALFA ... CON CRUISER"): la etapa 2, con el maestro completo, decide si de verdad
+    # son un producto Syngenta. Así un error de la etapa 1 no hace perder una venta Syngenta, y una semilla
+    # peleteada no pasa a ser Syngenta solo por nombrar al curasemilla.
     productos_agro = [r["producto"] for r in etapa1 if r.get("agroquimico") == "SI"]
-    mapa_syngenta = _clasificar_syngenta(productos_agro, maestro_syngenta,
+    con_marca = _con_marca_syngenta([r["producto"] for r in etapa1
+                                     if r.get("agroquimico") == "NO" and r.get("concepto") is not True],
+                                    maestro_syngenta)
+    mapa_syngenta = _clasificar_syngenta(productos_agro + con_marca, maestro_syngenta,
                                           aprendizajes_texto=aprendizajes_texto)
+    for r in etapa1:
+        if r.get("producto") in con_marca and mapa_syngenta.get(r["producto"], {}).get("syngenta") == "SI":
+            r["agroquimico"] = "SI"     # producto Syngenta del maestro: es agroquímico
 
     # Mezclar y devolver con la estructura clásica
     resultados: List[Dict] = []

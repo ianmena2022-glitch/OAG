@@ -165,8 +165,8 @@ def ejecutar_tabla_apertura(
             "justificacion": c.get("justificacion", ""),
         })
 
-    # 7. Tabla de apertura
-    tabla_apertura = _tabla_apertura(df_agro, clasificacion_map, anio_analisis)
+    # 7. Tabla de apertura: con la MISMA decisión de Syngenta que la clasificación y la hoja Syngenta
+    tabla_apertura = _tabla_apertura(df_agro, {r["articulo"]: r for r in reporte_clasificacion}, anio_analisis)
 
     # Guardar archivos intermedios
     path_agro = os.path.join(upload_dir, "bajada_agroquimicos.xlsx")
@@ -402,6 +402,17 @@ def _productos_syngenta_por_marca(productos_unicos: list, maestro: list,
     desde_maestro = {prod for prod in productos_unicos
                      if prod and contiene_marca(prod, patron)}
 
+    # Criterio O&G: Syngenta = corresponde a un producto del maestro (DH). La coincidencia de marca es una
+    # pista, no la decisión: cuando la IA ya revisó el producto contra el maestro completo y dijo que no
+    # (semilla peleteada "con Cruiser", pack con un producto de otra marca "con Apron Max"), manda la IA.
+    # Si la IA no respondió para ese producto, queda la coincidencia de marca (no perder una venta Syngenta).
+    ia = {c["producto"]: c for c in (clasificaciones_ia or [])}
+    descartados = {p for p in desde_maestro
+                   if p in ia and (ia[p].get("agroquimico") == "NO" or ia[p].get("syngenta") == "NO")}
+    if descartados:
+        print(f"[Tabla de Apertura] Marca Syngenta en el nombre pero NO Syngenta según el maestro: "
+              f"{sorted(descartados)[:10]}")
+    desde_maestro -= descartados
     union = desde_maestro | desde_ia
     print(f"[Análisis Producto Ventas] Syngenta: maestro={len(desde_maestro)} + ia={len(desde_ia)} = "
           f"union {len(union)} productos. Solo IA aportó: "
