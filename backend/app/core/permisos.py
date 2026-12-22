@@ -49,6 +49,14 @@ _PERMITIDO_SOLO_LECTURA = {
 # Escrituras que el auditor puede hacer con el expediente en revisión
 # (comunicarse con el DS y hablar con la IA no cambian el contenido)
 _PERMITIDO_EN_REVISION = ("/api/mail", "/chat")
+# Quien es solo front office de un DS consulta los pasos pero no los ejecuta ni los edita
+_TECNICO = ("/pasos/", "/tablas/", "/archivos")
+MOTIVO_FRONT = "Sos front office de este distribuidor: los pasos los ejecuta el back office"
+
+
+def solo_front(u, exp) -> bool:
+    """En este DS el usuario es únicamente front office (sin ser back, supervisor ni admin)."""
+    return rol(u) == "AUDITOR" and funciones(u, exp) == {"front"}
 
 
 def rol(u) -> str:
@@ -82,6 +90,9 @@ def controlar_solo_lectura(u, metodo: str, ruta: str) -> None:
 def controlar_edicion_expediente(u, exp) -> None:
     """Distribuidor en supervisión → solo lo modifica su supervisor (o el admin), salvo mails y chat."""
     metodo, ruta = pedido(u)
+    if (es_escritura(metodo) and solo_front(u, exp) and "/api/expedientes/" in ruta
+            and any(p in ruta for p in _TECNICO) and "/chat" not in ruta):
+        raise HTTPException(403, MOTIVO_FRONT)
     if not es_escritura(metodo) or rol(u) != "AUDITOR" or exp.etapa not in ETAPAS_EN_REVISION:
         return
     if u.id in exp.supervisor_ids:
@@ -96,6 +107,8 @@ def puede_editar(u, exp) -> tuple[bool, Optional[str]]:
     r = rol(u)
     if r in SOLO_LECTURA:
         return False, "Tu usuario es de solo lectura"
+    if solo_front(u, exp):
+        return False, MOTIVO_FRONT
     if r == "AUDITOR" and exp.etapa in ETAPAS_EN_REVISION and u.id not in exp.supervisor_ids:
         return False, "El distribuidor está en supervisión: lo puede corregir el supervisor o devolverlo"
     return True, None

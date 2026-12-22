@@ -85,6 +85,82 @@ def _nombres_usuarios(db: Session) -> dict:
     return {u.id: u.nombre for u in db.query(User.id, User.nombre).all()}
 
 
+# Lo que espera el front office en cada estado cuando no le toca a él (para "Mis distribuidores")
+_ESPERA_FRONT = {
+    "NO_INICIADO": "Mandar el mail de reunión inicial (Mails → Para aprobar)",
+    "CONTACTADO": "Esperando que el DS responda la reunión inicial",
+    "BAJADA_PENDIENTE": "Programar la reunión de bajada con el DS",
+    "BAJADA_PROGRAMADA": "Reunión de bajada programada; después, que el DS mande la información",
+    "IPSS_EN_PROCESO": "El back office trabaja en el informe preliminar",
+    "IPSS_INFO_FALTANTE": "Pedirle al DS la información que falta",
+    "IPSS_EN_SUPERVISION": "El IPSS está en supervisión",
+    "IPSS_REPORTADO": "IPSS publicado; el back office arranca el informe final",
+    "IF_EN_PROCESO": "El back office trabaja en el informe final",
+    "IF_INFO_FALTANTE": "Pedirle al DS la información que falta",
+    "IF_EN_SUPERVISION": "El informe final está en supervisión",
+    "PENDIENTE_CIERRE": "Proponer la reunión de cierre al DS",
+    "CIERRE_PROPUESTO": "Esperando que el DS confirme la reunión de cierre",
+    "CIERRE_PROGRAMADO": "Reunión de cierre programada",
+    "PENDIENTE_VALIDACION": "Esperando que el DS valide el informe",
+    "IF_REPORTADO": "Informe final publicado",
+    "MUESTREO_INICIADO": "Esperando los documentos de muestreo del DS",
+    "MUESTREO_FINALIZADO": "Validar el muestreo y finalizar el proceso",
+    "PROCESO_FINALIZADO": "Proceso finalizado",
+}
+
+
+@router.get("/mis-distribuidores")
+def mis_distribuidores(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    """Distribuidores donde el usuario es front office, con lo que le toca hacer, ordenados por urgencia."""
+    from ...models.expediente import ExpedienteEquipo
+    from ...models.mail import EmailMensaje
+    from ...models.reunion import Reunion
+    from ...core.permisos import filtrar_anio
+    from ...services.flujo_service import acciones_disponibles, QUIEN
+    ids = [r.expediente_id for r in db.query(ExpedienteEquipo.expediente_id).filter(
+        ExpedienteEquipo.user_id == u.id, ExpedienteEquipo.funcion == "front")]
+    exps = filtrar_anio(db.query(Expediente).filter(Expediente.id.in_(ids or [-1])), u).all()
+    if not exps:
+        return []
+    eids = [e.id for e in exps]
+    para_aprobar, ult_out, ult_in = {}, {}, {}
+    for m in db.query(EmailMensaje.expediente_id, EmailMensaje.direccion, EmailMensaje.estado, EmailMensaje.fecha).filter(
+            EmailMensaje.expediente_id.in_(eids)):
+        if m.estado == "pendiente" and m.direccion == "out":
+            para_aprobar[m.expediente_id] = para_aprobar.get(m.expediente_id, 0) + 1
+        elif m.direccion == "out" and m.estado == "enviado" and m.fecha:
+            ult_out[m.expediente_id] = max(ult_out.get(m.expediente_id, m.fecha), m.fecha)
+        elif m.direccion == "in" and m.fecha:
+            ult_in[m.expediente_id] = max(ult_in.get(m.expediente_id, m.fecha), m.fecha)
+    from datetime import timedelta
+    ahora = datetime.utcnow() - timedelta(hours=3)   # las reuniones se guardan en hora de Argentina
+    reuniones = {}
+    for r in db.query(Reunion).filter(Reunion.expediente_id.in_(eids), Reunion.inicio >= ahora).order_by(Reunion.inicio):
+        reuniones.setdefault(r.expediente_id, {"tipo": r.tipo, "inicio": r.inicio.isoformat(), "link": r.link})
+    out = []
+    for e in exps:
+        acciones = [a["accion"] for a in acciones_disponibles(e, u, db)
+                    if not a.get("bloqueada") and "front" in QUIEN.get(a["accion"], ()) and a["accion"] != "mail_liquido"]
+        o, i = ult_out.get(e.id), ult_in.get(e.id)
+        esperando = bool(o and (not i or o > i))
+        dias_sin_respuesta = (datetime.utcnow() - o).days if esperando else None
+        reu = reuniones.get(e.id)
+        reu_pronto = bool(reu and (datetime.fromisoformat(reu["inicio"]) - ahora).days < 2)
+        urgencia = 0 if (acciones or para_aprobar.get(e.id)) else 1 if reu_pronto else \
+            2 if (dias_sin_respuesta or 0) >= 3 else 3
+        out.append({
+            "id": e.id, "nombre_distribuidor": e.nombre_distribuidor, "cuit_distribuidor": e.cuit_distribuidor,
+            "anio_analisis": e.anio_analisis, "etapa": e.etapa, "etapa_nombre": ETAPA_NOMBRE.get(e.etapa or "", ""),
+            "dias_en_etapa": _dias(e.etapa_desde), "atrasado": atrasado(e), "etapa_comentario": e.etapa_comentario,
+            "acciones": acciones, "mails_para_aprobar": para_aprobar.get(e.id, 0),
+            "proxima_reunion": reu, "esperando_respuesta": esperando, "dias_sin_respuesta": dias_sin_respuesta,
+            "ultimo_mail_recibido": i.isoformat() if i else None,
+            "en_que_esta": _ESPERA_FRONT.get(e.etapa or "", ""), "urgencia": urgencia,
+        })
+    out.sort(key=lambda x: (x["urgencia"], -(x["dias_en_etapa"] or 0)))
+    return out
+
+
 @router.get("/etapas")
 def etapas():
     from ...models.crm import ETAPA_COLOR, COMENTARIO_OBLIGATORIO
@@ -386,13 +462,18 @@ def guardar_observaciones(exp_id: int, data: ObservacionesIn, db: Session = Depe
 # ── Agenda: reuniones con los DS (se agendan al mandar el mail de programación) ──
 
 @router.get("/reuniones")
-def listar_reuniones(desde: Optional[str] = None, hasta: Optional[str] = None,
+def listar_reuniones(desde: Optional[str] = None, hasta: Optional[str] = None, expediente_id: Optional[int] = None,
                      db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     from ...models.reunion import Reunion
     from ...core.permisos import filtrar_anio
     if u.role.value == "SYNGENTA":
         raise HTTPException(403, "Sin acceso")
-    exps = {e.id: e for e in filtrar_anio(_expedientes_visibles(db, u), u).all()}
+    if expediente_id:   # las de un distribuidor (su ficha): sin filtro de año
+        from .expedientes import _get_exp_acceso
+        e = _get_exp_acceso(expediente_id, db, u)
+        exps = {e.id: e}
+    else:
+        exps = {e.id: e for e in filtrar_anio(_expedientes_visibles(db, u), u).all()}
     q = db.query(Reunion).filter(Reunion.expediente_id.in_(list(exps) or [0]))
     if desde:
         q = q.filter(Reunion.inicio >= datetime.fromisoformat(desde))

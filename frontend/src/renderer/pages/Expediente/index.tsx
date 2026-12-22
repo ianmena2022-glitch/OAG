@@ -21,6 +21,8 @@ import { SoloLecturaContext } from '../../lib/soloLectura'
 import { tablasAPI } from '../../lib/api'
 import RevisionPanel from '../../components/RevisionPanel'
 import EstadosProgreso from '../../components/EstadosProgreso'
+import VistaFrontOffice from '../../components/VistaFrontOffice'
+import { funcionesEn } from '../../lib/frontOffice'
 
 function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
@@ -75,6 +77,8 @@ export default function ExpedientePage() {
   const { push } = useNotificationStore()
   const puedeVerLogs = canSeeLogs(currentUser?.role)
   const [exportando, setExportando] = useState(false)
+  const [vistaElegida, setVistaElegida] = useState<'front' | 'completa' | null>(null)
+  const [tabFront, setTabFront] = useState<'front' | 'pasos'>('front')
 
   const exportarPasoActual = async () => {
     setExportando(true)
@@ -112,6 +116,14 @@ export default function ExpedientePage() {
   if (!expediente) return <div>Distribuidor no encontrado</div>
 
   const PasoComponent = PASO_COMPONENTS[pasoActivo]
+  // Vista de front office: para quien en este DS es solo front office; quien además tiene otra función puede elegirla
+  const fn = funcionesEn(expediente as any, currentUser?.id)
+  const soloFront = fn.front && !fn.back && !fn.supervisor && currentUser?.role !== 'ADMIN'
+  const puedeElegirVista = fn.front && !soloFront && !(expediente as any).es_prueba
+  const vistaFront = !(expediente as any).es_prueba && (vistaElegida ? vistaElegida === 'front' : soloFront)
+  const verPasos = !vistaFront || tabFront === 'pasos'
+  const soloLectura = expediente.puede_editar === false ? (expediente.motivo_solo_lectura || 'Solo lectura')
+    : vistaFront ? 'Vista de front office (para modificar los pasos, pasá a la vista completa)' : null
 
   return (
     <div className="flex gap-6 h-full">
@@ -121,6 +133,17 @@ export default function ExpedientePage() {
           {/* Encabezado */}
           <h2 className="font-semibold text-sm text-oag-text leading-snug break-words">{expediente.nombre_distribuidor}</h2>
           <p className="text-xs text-oag-muted mt-0.5">CUIT {formatCUIT(expediente.cuit_distribuidor)} · Período {expediente.anio_analisis}</p>
+          {puedeElegirVista && (
+            <div className="mt-2 flex rounded border border-oag-border overflow-hidden text-[11px]">
+              {([['completa', 'Vista completa'], ['front', 'Front office']] as const).map(([v, l]) => (
+                <button key={v} onClick={() => { setVistaElegida(v); setTabFront('front') }}
+                  className={cn('flex-1 py-1 transition-colors', (vistaFront ? 'front' : 'completa') === v ? 'bg-oag-blue text-white' : 'text-oag-muted hover:bg-oag-light')}>{l}</button>
+              ))}
+            </div>
+          )}
+          {soloFront && (
+            <span className="inline-block mt-1.5 text-xs bg-sky-100 text-sky-800 px-2 py-0.5 rounded font-medium">Sos front office</span>
+          )}
           {esColaborador && (
             <span className="inline-block mt-1.5 text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-medium">Colaborador</span>
           )}
@@ -140,11 +163,17 @@ export default function ExpedientePage() {
               </details>
             </Seccion>
 
-            <Seccion titulo="Acciones">
-              <FlujoAcciones expId={expediente.id} />
-              <PublicarSyngenta expId={expediente.id} className="mt-1.5" />
-              <div className="mt-1.5"><ComunicacionMail expId={expediente.id} compacto /></div>
-            </Seccion>
+            {vistaFront ? (
+              <Seccion titulo="Syngenta">
+                <PublicarSyngenta expId={expediente.id} />
+              </Seccion>
+            ) : (
+              <Seccion titulo="Acciones">
+                <FlujoAcciones expId={expediente.id} />
+                <PublicarSyngenta expId={expediente.id} className="mt-1.5" />
+                <div className="mt-1.5"><ComunicacionMail expId={expediente.id} compacto /></div>
+              </Seccion>
+            )}
 
             <Seccion titulo="Equipo">
               <EquipoDS exp={expediente as any} editable />
@@ -173,7 +202,7 @@ export default function ExpedientePage() {
               )}
             </div>
           </Seccion>
-          {expediente.pasos_completados?.includes(pasoActivo) && (currentUser?.role === 'TECNICO' || (currentUser?.role !== 'LECTOR' && expediente.puede_editar !== false)) && (
+          {verPasos && !vistaFront && expediente.pasos_completados?.includes(pasoActivo) && (currentUser?.role === 'TECNICO' || (currentUser?.role !== 'LECTOR' && expediente.puede_editar !== false)) && (
             <div className="mt-2">
               <RevisionPanel
                 expedienteId={id!}
@@ -184,7 +213,7 @@ export default function ExpedientePage() {
           )}
         </div>
 
-        <div className="card overflow-hidden">
+        {verPasos && <div className="card overflow-hidden">
           {PASOS_ACTIVOS.map((p, i) => {
             const done = expediente.pasos_completados?.includes(p)
             const active = pasoActivo === p
@@ -214,12 +243,23 @@ export default function ExpedientePage() {
               </button>
             )
           })}
-        </div>
+        </div>}
       </div>
 
       {/* Contenido del paso (o logs si el técnico los pidió) */}
       <div className="flex-1 min-w-0">
-        {(estadoTablas?.desactualizados || []).length > 0 && (
+        {vistaFront && (
+          <div className="flex gap-1 mb-4 border-b border-oag-border">
+            {([['front', 'Front office'], ['pasos', 'Pasos (consulta)']] as const).map(([t, l]) => (
+              <button key={t} onClick={() => setTabFront(t)}
+                className={cn('px-3 py-2 text-sm -mb-px border-b-2', tabFront === t ? 'border-oag-accent text-oag-text font-medium' : 'border-transparent text-oag-muted hover:text-oag-text')}>{l}</button>
+            ))}
+          </div>
+        )}
+        {vistaFront && tabFront === 'front' ? (
+          <VistaFrontOffice expediente={expediente} />
+        ) : (<>
+        {(estadoTablas?.desactualizados || []).length > 0 && !vistaFront && (
           <div className="card p-3 mb-4 border-amber-300 bg-amber-50 flex items-start gap-2">
             <AlertTriangle size={15} className="text-amber-700 flex-shrink-0 mt-0.5" />
             <div className="text-xs text-amber-900">
@@ -235,16 +275,17 @@ export default function ExpedientePage() {
           <LogsPanel expedienteId={Number(id)} />
         ) : (
           PasoComponent && (
-            <SoloLecturaContext.Provider value={expediente.puede_editar === false ? (expediente.motivo_solo_lectura || 'Solo lectura') : null}>
-              {expediente.puede_editar === false && (
+            <SoloLecturaContext.Provider value={soloLectura}>
+              {soloLectura && (
                 <div className="card p-3 mb-4 border-slate-300 bg-slate-50 text-xs text-slate-700 flex items-center gap-2">
-                  <Lock size={13} /> {expediente.motivo_solo_lectura || 'Solo lectura'}: podés ver todo, pero no modificarlo.
+                  <Lock size={13} /> {soloLectura}: podés ver todo, pero no modificarlo.
                 </div>
               )}
               <PasoComponent expediente={{ ...expediente, refetch }} />
             </SoloLecturaContext.Provider>
           )
         )}
+        </>)}
       </div>
 
       {historialOpen && <HistorialEdiciones expId={Number(id)} cerrar={() => setHistorialOpen(false)} />}

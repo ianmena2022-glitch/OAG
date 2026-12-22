@@ -1,7 +1,7 @@
 import logo from '../../assets/logo.png'
 ﻿import React from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, HardDrive, Mail, ClipboardCheck, BarChart3, Send, CalendarDays } from 'lucide-react'
+import { LayoutDashboard, Settings, LogOut, Users, BookOpen, FlaskConical, HardDrive, Mail, ClipboardCheck, BarChart3, Send, CalendarDays, Briefcase } from 'lucide-react'
 import { useAuthStore, isAdminRole, esEquipo, esSyngenta, useAnioStore } from '../../store'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { mailAPI, crmAPI, expedientesAPI } from '../../lib/api'
@@ -18,6 +18,11 @@ export default function Sidebar() {
     queryKey: ['revisiones'], queryFn: () => crmAPI.revisiones().then((r) => r.data),
     enabled: esEquipo(user?.role), refetchInterval: 60_000,
   })
+  const { data: misDS = [] } = useQuery<any[]>({
+    queryKey: ['mis-distribuidores'], queryFn: () => crmAPI.misDistribuidores().then((r) => r.data),
+    enabled: !esSyngenta(user?.role), refetchInterval: 60_000,
+  })
+  const misUrgentes = misDS.filter((d) => d.urgencia === 0).length
   const navigate = useNavigate()
 
   const handleLogout = () => {
@@ -55,6 +60,19 @@ export default function Sidebar() {
           <BarChart3 size={15} />
           Dashboard
         </NavLink>
+
+        {!esSyngenta(user?.role) && (
+          <NavLink
+            to="/mis-distribuidores"
+            className={({ isActive }) =>
+              cn('flex items-center gap-2.5 px-3 py-2 rounded text-sm transition-colors',
+                isActive ? 'bg-white/15 text-white font-medium' : 'text-white/70 hover:bg-white/10 hover:text-white')}
+          >
+            <Briefcase size={15} />
+            <span className="flex-1">Mis distribuidores</span>
+            {misUrgentes > 0 && <span className="text-[10px] bg-oag-accent text-oag-blue font-bold rounded-full px-1.5">{misUrgentes}</span>}
+          </NavLink>
+        )}
 
         {!esSyngenta(user?.role) && (
           <NavLink

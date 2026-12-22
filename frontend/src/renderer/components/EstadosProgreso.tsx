@@ -21,10 +21,13 @@ export default function EstadosProgreso({ expId, etapa }: { expId: number; etapa
   if (!etapas.length) return null
   const visitados = new Set(hist.map((h) => h.etapa_nueva))
   // El siguiente: a donde lleva el botón del flujo; si no hay, el próximo estado del recorrido normal
-  const porAccion = acciones.find((a) => a.destino && !a.bloqueada && a.accion !== 'devolver'
-    && a.destino !== etapa && !esDesvio(a.destino))?.destino
-  const idxSig = porAccion ? etapas.findIndex((e) => e.codigo === porAccion)
-    : etapas.findIndex((e, k) => k > actual && !esDesvio(e.codigo))
+  // Solo cuenta un botón que lleve hacia adelante (los de devolver o corregir vuelven a un estado anterior)
+  const idxAccion = acciones
+    .filter((a) => a.destino && !a.bloqueada && !esDesvio(a.destino))
+    .map((a) => etapas.findIndex((e) => e.codigo === a.destino))
+    .filter((k) => k > actual)
+    .sort((x, y) => x - y)[0]
+  const idxSig = idxAccion ?? etapas.findIndex((e, k) => k > actual && !esDesvio(e.codigo))
   return (
     <ol className="space-y-0">
       {etapas.map((e, k) => {

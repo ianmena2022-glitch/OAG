@@ -241,7 +241,8 @@ export const testingAPI = {
 }
 
 export const crmAPI = {
-  reuniones: (desde?: string, hasta?: string) => api.get('/api/crm/reuniones', { params: { desde, hasta } }),
+  reuniones: (desde?: string, hasta?: string, expediente_id?: number) => api.get('/api/crm/reuniones', { params: { desde, hasta, expediente_id } }),
+  misDistribuidores: () => api.get('/api/crm/mis-distribuidores'),
   borrarReunion: (id: number) => api.delete(`/api/crm/reuniones/${id}`),
   etapas: () => api.get('/api/crm/etapas'),
   tablero: () => api.get('/api/crm/expedientes'),
