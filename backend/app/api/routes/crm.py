@@ -140,14 +140,21 @@ def mis_distribuidores(db: Session = Depends(get_db), u: User = Depends(get_curr
     out = []
     for e in exps:
         acciones = [a["accion"] for a in acciones_disponibles(e, u, db)
-                    if not a.get("bloqueada") and "front" in QUIEN.get(a["accion"], ()) and a["accion"] != "mail_liquido"]
+                    if not a.get("bloqueada") and "front" in QUIEN.get(a["accion"], ()) and a["accion"] != "mail_liquido"][:1]
         o, i = ult_out.get(e.id), ult_in.get(e.id)
         esperando = bool(o and (not i or o > i))
         dias_sin_respuesta = (datetime.utcnow() - o).days if esperando else None
         reu = reuniones.get(e.id)
-        reu_pronto = bool(reu and (datetime.fromisoformat(reu["inicio"]) - ahora).days < 2)
+        horas_reu = (datetime.fromisoformat(reu["inicio"]) - ahora).total_seconds() / 3600 if reu else None
+        reu_pronto = horas_reu is not None and horas_reu < 48
+        dias = _dias(e.etapa_desde) or 0
         urgencia = 0 if (acciones or para_aprobar.get(e.id)) else 1 if reu_pronto else \
             2 if (dias_sin_respuesta or 0) >= 3 else 3
+        # Puntaje para ordenar (más alto = más urgente): lo que le toca hacer, una reunión que se viene,
+        # el atraso en el estado y los días sin respuesta del DS
+        puntaje = (1000 if urgencia == 0 else 0) + (max(0, 600 - horas_reu * 10) if reu_pronto else 0) \
+            + min(dias, 90) * 5 + (200 if atrasado(e) else 0) \
+            + ((100 + dias_sin_respuesta * 3) if (dias_sin_respuesta or 0) >= 3 else 0)
         out.append({
             "id": e.id, "nombre_distribuidor": e.nombre_distribuidor, "cuit_distribuidor": e.cuit_distribuidor,
             "anio_analisis": e.anio_analisis, "etapa": e.etapa, "etapa_nombre": ETAPA_NOMBRE.get(e.etapa or "", ""),
@@ -155,9 +162,9 @@ def mis_distribuidores(db: Session = Depends(get_db), u: User = Depends(get_curr
             "acciones": acciones, "mails_para_aprobar": para_aprobar.get(e.id, 0),
             "proxima_reunion": reu, "esperando_respuesta": esperando, "dias_sin_respuesta": dias_sin_respuesta,
             "ultimo_mail_recibido": i.isoformat() if i else None,
-            "en_que_esta": _ESPERA_FRONT.get(e.etapa or "", ""), "urgencia": urgencia,
+            "en_que_esta": _ESPERA_FRONT.get(e.etapa or "", ""), "urgencia": urgencia, "puntaje": round(puntaje),
         })
-    out.sort(key=lambda x: (x["urgencia"], -(x["dias_en_etapa"] or 0)))
+    out.sort(key=lambda x: -x["puntaje"])
     return out
 
 
