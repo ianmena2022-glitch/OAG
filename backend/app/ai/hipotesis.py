@@ -98,6 +98,12 @@ PARAMETROS_IA = [
     "con su total por criterio de O&G. Si la gestión las trae en 0 (renglón tipo 'PERCEPCION'), la "
     "diferencia es de criterio de registro del ERP, no una venta faltante: agrupalas aparte, con "
     "cantidad y monto, y no las mezcles con las diferencias de facturación.",
+    "'importe_arca_compuesto_por' y 'diferencias_por_composicion_del_importe_arca' salen del archivo de "
+    "ARCA: son datos verificados, no supuestos. Usalos para explicar cada grupo y no presentes como "
+    "hipótesis sin verificar lo que esos datos ya muestran. Si ARCA es 'solo exento / no gravado' y la "
+    "gestión da 0 o menos, lo más probable es que el ERP registre ese importe en una columna de no "
+    "gravado/exento que no se tomó en la lectura: recomendá revisar la interpretación del archivo "
+    "(dato 'No gravado / exento') y volver a ejecutar el paso.",
 ]
 
 
@@ -190,7 +196,15 @@ def _fila(r: dict) -> dict:
         "usd_gestion": round(g, 2),
         "usd_arca": round(a, 2),
         "gestion_sobre_arca": round(g / a, 4) if a else None,
+        **({"importe_arca_compuesto_por": r["composicion_arca"]} if r.get("composicion_arca") else {}),
     }
+
+
+def _agrupar(filas: list, clave) -> dict:
+    out = defaultdict(list)
+    for f in filas:
+        out[clave(f)].append(f)
+    return out
 
 
 def evidencia_paso1(conciliacion: list, resumen: dict,
@@ -265,6 +279,15 @@ def evidencia_paso1(conciliacion: list, resumen: dict,
         "por_mes_comprobantes_no_ok": {
             mes: {est: {"comprobantes": v[0], "aporte_usd": round(v[1], 2)} for est, v in ests.items()}
             for mes, ests in sorted(meses.items())
+        },
+        # Composición del importe de ARCA en los comprobantes con diferencia (neto gravado, solo
+        # percepciones, solo exento...): dato verificado del archivo de ARCA, no una suposición
+        "diferencias_por_composicion_del_importe_arca": {
+            comp: {"comprobantes": len(rs), "aporte_a_la_diferencia_usd": round(sum(_gap(r) for r in rs), 2)}
+            for comp, rs in sorted(
+                _agrupar([r for r in conciliacion if r.get("estado") == "DIFERENCIA"],
+                         lambda r: r.get("composicion_arca") or "sin dato").items(),
+                key=lambda x: -abs(sum(_gap(r) for r in x[1])))
         },
         "clientes_que_mas_aportan_a_la_diferencia": [
             {"cliente": c[:40], "aporte_usd": round(m, 2)}

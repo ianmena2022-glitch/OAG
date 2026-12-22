@@ -175,18 +175,19 @@ def ejecutar_tabla_apertura(
     path_syngenta = os.path.join(upload_dir, "bajada_syngenta.xlsx")
     df_syngenta.to_excel(path_syngenta, index=False)
 
+    totales = {
+        "total_agro_usd": round(df_agro["monto_usd"].sum(), 2),
+        "total_syngenta_usd": round(df_syngenta["monto_usd"].sum(), 2),
+        "cant_productos_agro": len(productos_agro),
+        "cant_productos_syngenta": len(productos_syngenta),
+    }
     return {
         "clasificacion": reporte_clasificacion,
         "tabla_apertura": tabla_apertura,
         "agroquimicos_path": path_agro,
         "syngenta_path": path_syngenta,
-        "totales": {
-            "total_agro_usd": round(df_agro["monto_usd"].sum(), 2),
-            "total_syngenta_usd": round(df_syngenta["monto_usd"].sum(), 2),
-            "cant_productos_agro": len(productos_agro),
-            "cant_productos_syngenta": len(productos_syngenta),
-        },
-        "guardas": _guarda_sin_clasificar(reporte_clasificacion),
+        "totales": totales,
+        "guardas": _guarda_sin_clasificar(reporte_clasificacion) + _control_apertura(tabla_apertura, totales),
     }
 
 
@@ -418,6 +419,25 @@ def _productos_syngenta_por_marca(productos_unicos: list, maestro: list,
           f"union {len(union)} productos. Solo IA aportó: "
           f"{len(desde_ia - desde_maestro)} adicionales.")
     return union
+
+
+def _control_apertura(tabla: list, totales: dict) -> list:
+    """Mismo control que hace el auditor ("Check ok"): el total de la tabla de apertura es el total de
+    agroquímicos, y la suma de los productos Syngenta SI es el total Syngenta."""
+    alertas = []
+    suma_agro = round(sum(float(f.get("Total") or 0) for f in tabla), 2)
+    suma_syn = round(sum(float(f.get("Total") or 0) for f in tabla if f.get("syngenta") == "SI"), 2)
+    for nombre, tabla_v, total_v in (("agroquímicos", suma_agro, totales.get("total_agro_usd") or 0),
+                                     ("Syngenta", suma_syn, totales.get("total_syngenta_usd") or 0)):
+        if abs(tabla_v - total_v) > 1:
+            alertas.append({
+                "nivel": "error",
+                "titulo": f"La tabla de apertura no cuadra con el total de {nombre}",
+                "detalle": (f"La tabla suma USD {tabla_v:,.2f} y el total de {nombre} es USD {total_v:,.2f} "
+                            f"(diferencia USD {tabla_v - total_v:,.2f})."),
+                "sugerencia": "Volvé a ejecutar la Tabla de Apertura. Si sigue sin cuadrar, avisá a soporte.",
+            })
+    return alertas
 
 
 def _guarda_sin_clasificar(reporte: list) -> list:

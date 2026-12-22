@@ -28,7 +28,8 @@ CAMPOS_GESTION = [
     {"clave": "cuit_cliente", "label": "CUIT del cliente (si falta, se completa desde ARCA)", "obligatorio": False},
     {"clave": "articulo", "label": "Producto (si el archivo lo trae; las notas de ajuste pueden no tenerlo)", "obligatorio": False},
     {"clave": "cantidad", "label": "Unidades (si el archivo las trae)", "obligatorio": False},
-    {"clave": "monto_neto", "label": "Importe neto gravado", "obligatorio": True},
+    {"clave": "monto_neto", "label": "Importe neto sin IVA (gravado, o gravado + no gravado si viene sumado)", "obligatorio": True},
+    {"clave": "monto_no_gravado", "label": "Importe no gravado / exento (solo si viene en otra columna; se suma al neto)", "obligatorio": False},
     {"clave": "tipo_cambio", "label": "Cotización del comprobante (pasa a pesos las filas en dólares)", "obligatorio": False},
     {"clave": "moneda", "label": "Moneda (si el importe viene mezclado)", "obligatorio": False},
 ]

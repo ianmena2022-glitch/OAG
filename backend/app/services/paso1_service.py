@@ -5,6 +5,7 @@ Salida: conciliación por comprobante con diferencias.
 """
 import os
 import re
+from collections import defaultdict
 from datetime import date
 import pandas as pd
 import numpy as np
@@ -1039,6 +1040,16 @@ def ejecutar_paso1(
         diag_gestion["cuit_desde_arca"] = completados
 
     all_registros_gestion = _clasificar_tipos_con_arca(all_registros_gestion, registros_arca, diag_gestion)
+    if diag_gestion.get("_registros_excluidos") and db is not None:
+        try:
+            from ..models.competidor import Competidor
+            comp = operaciones_con_competencia(diag_gestion["_registros_excluidos"],
+                                               [c.nombre for c in db.query(Competidor).all()])
+            if comp:
+                diag_gestion["excluidos_competencia"] = comp
+        except Exception as e:
+            print(f"[GESTION] control de competencia en documentos excluidos: {e}")
+    diag_gestion.pop("_registros_excluidos", None)
     all_registros_gestion = _calibrar_moneda_con_arca(all_registros_gestion, registros_arca, diag_gestion)
     all_registros_gestion = _normalizar_signos(all_registros_gestion)
 
@@ -1175,6 +1186,44 @@ def ejecutar_paso1(
     }
 
 
+def _clase_documento(codigo: str) -> str:
+    """Qué tipo de documento no fiscal parece ser, por su código en el ERP (solo para describirlo)."""
+    c = re.sub(r"[^A-Z]", " ", str(codigo or "").upper())
+    if re.search(r"\bLIQ|LPG|\bLIQUID", c):
+        return "liquidaciones de granos / hacienda"
+    if re.search(r"\bOP\b|ORDEN|\bOPP\b|PAGO", c):
+        return "órdenes de pago"
+    if re.search(r"\bREC|\bRCD|\bRC\b|RECIBO|COBR", c):
+        return "recibos / cobranzas"
+    if re.search(r"COMPR|\bFCC|\bFCP|PROV", c):
+        return "compras"
+    if re.search(r"ASIENT|\bAS\b|AJUST", c):
+        return "asientos / ajustes"
+    return "documentos no fiscales"
+
+
+def operaciones_con_competencia(registros: list, competidores: list) -> list:
+    """Documentos excluidos del cruce cuya contraparte es un proveedor de la competencia (lista de
+    Administración): por ejemplo un canje de cereal con otra marca de agroquímicos. No se descartan:
+    quedan a la vista como posible hallazgo de exclusividad."""
+    from .marcas import compilar_marcas, contiene_marca
+    genericas = {"AGRO", "QUIMICA", "QUÍMICA", "ARGENTINA", "COMPANIA", "COMPAÑIA", "CIA", "SOCIEDAD",
+                 "ANONIMA", "LA", "EL", "LOS", "LAS", "DE", "DEL", "SA", "SRL", "SAS"}
+    nombres = set()
+    for n in competidores or []:
+        base = re.sub(r"\b(S\.?\s?A\.?|S\.?\s?R\.?\s?L\.?|S\.?A\.?S\.?|SOCIEDAD ANONIMA)\s*$", "",
+                      str(n or "").upper()).strip(" .,")
+        if base:
+            nombres.add(base)
+            primera = base.split()[0]
+            if len(primera) >= 3 and primera not in genericas:
+                nombres.add(primera)
+    patron = compilar_marcas(nombres)
+    if not patron:
+        return []
+    return [x for x in registros if x.get("cliente") and contiene_marca(str(x["cliente"]), patron)]
+
+
 def _clasificar_tipos_con_arca(registros: list, registros_arca: list, diag: dict) -> list:
     """
     Cada ERP usa sus propios códigos de documento ("FVD8", "CVD8", "OPP",
@@ -1233,12 +1282,20 @@ def _clasificar_tipos_con_arca(registros: list, registros_arca: list, diag: dict
                 r["key"] = clave_comprobante(tipo_arca, r.get("letra"), r["numero"])
             resultado.extend(regs)
         else:
+            por_cli = defaultdict(float)
+            for x in regs:
+                por_cli[(x.get("cliente") or "").strip()] += x.get("monto_usd") or 0
             excluidos.append({
                 "codigo": codigo,
+                "clase": _clase_documento(codigo),
                 "renglones": len(regs),
                 "comprobantes": len(numeros),
                 "monto_usd": round(sum(r["monto_usd"] for r in regs), 2),
+                "clientes": [c for c, _ in sorted(por_cli.items(), key=lambda kv: -abs(kv[1])) if c][:5],
             })
+            diag.setdefault("_registros_excluidos", []).extend(
+                {"codigo": codigo, "numero": x.get("numero"), "fecha": x.get("fecha"), "cliente": x.get("cliente"),
+                 "articulo": x.get("articulo"), "monto_usd": x.get("monto_usd")} for x in regs)
     if excluidos:
         excluidos.sort(key=lambda x: -x["renglones"])
         diag["tipos_excluidos"] = excluidos
@@ -1529,21 +1586,46 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict, conciliacion: 
     # 5. Documentos del ERP excluidos por no ser comprobantes de venta
     excluidos = diag.get("tipos_excluidos") or []
     if excluidos:
-        lista = ", ".join(
-            f"{e['codigo']} ({e['renglones']:,} renglones)" for e in excluidos[:8]
+        lista = "; ".join(
+            f"{e['codigo']} = {e.get('clase') or 'documentos no fiscales'} ({e['renglones']:,} renglones, "
+            f"USD {e.get('monto_usd', 0):,.2f}"
+            + (f", ej. {', '.join(e['clientes'][:3])}" if e.get("clientes") else "") + ")"
+            for e in excluidos[:8]
         ) + ("…" if len(excluidos) > 8 else "")
         revision.append({
             "nivel": "info",
             "titulo": f"Se excluyeron {len(excluidos)} tipo(s) de documento que no son ventas",
             "detalle": (
-                f"El archivo de gestión trae documentos cuyos números no aparecen en ARCA "
-                f"(órdenes de pago, recibos, compras, asientos, etc.): {lista}. "
+                f"El archivo de gestión trae documentos cuyos números no aparecen en ARCA: {lista}. "
                 f"No se usan en el cruce ni en el análisis de ventas."
             ),
             "sugerencia": (
                 "Revisá la lista: si algún código SÍ es una factura o nota de venta, puede ser "
                 "una venta no declarada en ARCA. Avisá a soporte para incluirlo."
             ),
+        })
+
+    comp = diag.get("excluidos_competencia") or []
+    if comp:
+        por_cli = defaultdict(lambda: [0, 0.0])
+        for x in comp:
+            por_cli[x.get("cliente") or ""][0] += 1
+            por_cli[x.get("cliente") or ""][1] += x.get("monto_usd") or 0
+        ejemplos = "; ".join(
+            f"{x.get('codigo')} {x.get('numero')} {str(x.get('fecha') or '')[:10]} {x.get('cliente')}"
+            + (f" — {str(x.get('articulo'))[:50]}" if x.get("articulo") else "")
+            + f" (USD {x.get('monto_usd') or 0:,.2f})"
+            for x in sorted(comp, key=lambda x: -abs(x.get("monto_usd") or 0))[:5])
+        revision.append({
+            "nivel": "warning",
+            "titulo": f"Hay {len(comp)} documento(s) excluidos con proveedores de la competencia",
+            "detalle": (
+                "Entre los documentos que no son ventas hay operaciones con "
+                + ", ".join(f"{c} ({n} doc., USD {m:,.2f})" for c, (n, m) in
+                            sorted(por_cli.items(), key=lambda kv: -abs(kv[1][1])))
+                + f". Ejemplos: {ejemplos}. Puede ser un canje o una compra a otra marca de agroquímicos."
+            ),
+            "sugerencia": "Revisalos como posible hallazgo de exclusividad: pedile al DS el detalle de la operación.",
         })
 
     return {"criticas": criticas, "revision": revision}
@@ -1744,6 +1826,15 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
 
     # Renglones desalineados una columna (descripción partida, saltos de página)
     df = _reparar_filas_corridas(df, {**mapping, "articulo": col_articulo}, diag)
+
+    # Neto en dos columnas (gravado + no gravado/exento): se suman en una sola, sin IVA.
+    col_no_grav = mapping.get("monto_no_gravado")
+    if col_neto and col_no_grav and col_no_grav in df.columns and col_no_grav != col_neto:
+        df = df.copy()
+        df["__neto_total__"] = [normalizar_monto(a) + normalizar_monto(b)
+                                for a, b in zip(df[col_neto], df[col_no_grav])]
+        print(f"[GESTION] Neto = '{col_neto}' + '{col_no_grav}' (no gravado / exento)")
+        col_neto = "__neto_total__"
 
     # Columna de monto a usar: neto > total > total_usd
     # Neto es la base de comparación correcta para auditoría (excluye IVA)
@@ -1994,6 +2085,8 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
     col_total = mapping.get("monto_total")
     col_otros_trib = next((c for c in df.columns
                            if "otros tributos" in str(c).lower().replace("_", " ")), None)
+    cols_exento = [c for c in df.columns
+                   if any(k in str(c).lower().replace("_", " ") for k in ("exent", "no gravado", "no grav"))]
 
     # Neto > total — misma lógica que gestión para comparación consistente
     col_monto_base = col_neto or col_total
@@ -2021,10 +2114,20 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
             # Criterio de O&G (2026-12-21): también las ND que son solo "Otros Tributos"
             # (percepciones de IVA/IIBB) se suman con su total, como en el reproceso manual.
             solo_percepciones = False
+            # De qué está compuesto el importe tomado (lo usan las posibles causas de la IA)
+            composicion = "neto gravado" if monto_base else ""
             if monto_base == 0 and col_total and col_neto:
                 total = normalizar_monto(row.get(col_total, 0))
                 otros = normalizar_monto(row.get(col_otros_trib, 0)) if col_otros_trib else 0
+                exento = sum(normalizar_monto(row.get(c, 0)) for c in cols_exento)
                 solo_percepciones = bool(otros and abs(abs(total) - abs(otros)) < 0.01)
+                if solo_percepciones:
+                    composicion = "solo percepciones (Otros Tributos), sin neto gravado"
+                elif exento and abs(abs(total) - abs(exento)) < 0.01:
+                    composicion = "solo exento / no gravado, sin neto gravado"
+                elif total:
+                    composicion = "sin neto gravado: se toma el total" + (
+                        f" (exento/no gravado {exento:,.2f}, otros tributos {otros:,.2f})" if (exento or otros) else "")
                 monto_base = total
 
             monto_usd, usd_sin_tc = a_usd_bcra(monto_base, moneda, tc, fecha, tc_map)
@@ -2044,6 +2147,7 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
                 "monto_original": monto_base,
                 "monto_usd_arca": round(monto_usd, 2),
                 "solo_percepciones": solo_percepciones,
+                "composicion_arca": composicion,
                 "letra": letra_arca(row.get(col_tipo)),
                 "cuit_cliente": re.sub(r"\D", "", str(row.get(mapping.get("cuit_cliente")) or ""))
                                 if mapping.get("cuit_cliente") else "",
@@ -2197,6 +2301,7 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
                 "fecha": r_arca["fecha"],
                 "cliente": r_gest.get("cliente", ""),
                 "monto_usd_arca": r_arca["monto_usd_arca"],
+                "composicion_arca": r_arca.get("composicion_arca", ""),
                 "monto_usd_gestion": r_gest["monto_usd"],
                 "diferencia_usd": diff,
                 "estado": estado,
@@ -2226,6 +2331,7 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
             "fecha": r_arca["fecha"],
             "cliente": r_gest.get("cliente", ""),
             "monto_usd_arca": r_arca["monto_usd_arca"],
+            "composicion_arca": r_arca.get("composicion_arca", ""),
             "monto_usd_gestion": r_gest["monto_usd"],
             "diferencia_usd": diff,
             "estado": "OK" if abs(diff) <= 1.0 else "DIFERENCIA",
@@ -2274,6 +2380,7 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
                 "fecha": r_arca["fecha"],
                 "cliente": r_gest.get("cliente", ""),
                 "monto_usd_arca": r_arca["monto_usd_arca"],
+                "composicion_arca": r_arca.get("composicion_arca", ""),
                 "monto_usd_gestion": r_gest["monto_usd"],
                 "diferencia_usd": diff,
                 "estado": estado,
@@ -2297,6 +2404,7 @@ def _cruzar_comprobantes(gestion: list, arca: list) -> list:
                 "fecha": r_arca["fecha"],
                 "cliente": "",
                 "monto_usd_arca": monto,
+                "composicion_arca": r_arca.get("composicion_arca", ""),
                 "monto_usd_gestion": 0.0,
                 "diferencia_usd": round(monto, 2),   # arca - gestion = arca - 0
                 "estado": "SOLO_ARCA",

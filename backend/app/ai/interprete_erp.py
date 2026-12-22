@@ -47,7 +47,10 @@ Datos clave (claves del JSON):
   Si el ERP separa "Gravado" y "No gravado"/"Exento" y trae una columna con la suma de los dos (ej. "Importe",
   "Neto", "Subtotal"), usá ESA: el neto sin IVA completo. Del lado de ARCA los comprobantes sin neto gravado
   (exentos, percepciones) se toman con su importe, así que si se usa solo "Gravado" esos quedan en 0 y aparecen
-  diferencias que no existen. Si no hay columna con la suma, usá "Gravado" y avisalo en advertencias.
+  diferencias que no existen. Si no hay columna con la suma, poné "Gravado" en monto_neto y la columna de no
+  gravado/exento en monto_no_gravado (el sistema las suma). Nunca pongas en monto_no_gravado el IVA, las
+  percepciones ni el total.
+- monto_no_gravado: importe no gravado / exento SOLO si viene en una columna aparte del neto (opcional).
 - tipo_cambio: cotización del comprobante, si el archivo la trae (opcional).
 - moneda: columna que dice la moneda del importe (solo si el importe viene mezclado).
 
@@ -74,7 +77,7 @@ Respondé SOLO un JSON:
 {"header_row": int,
  "mapping": {"fecha": str|null, "tipo_comprobante": str|null, "numero_comprobante": str|null, "punto_venta": str|null,
              "cliente": str|null, "cuit_cliente": str|null, "articulo": str|null, "cantidad": str|null,
-             "monto_neto": str|null, "tipo_cambio": str|null, "moneda": str|null},
+             "monto_neto": str|null, "monto_no_gravado": str|null, "tipo_cambio": str|null, "moneda": str|null},
  "moneda_modo": "ARS"|"USD"|"COLUMNA",
  "valores_usd": [str],
  "explicacion_moneda": str,
