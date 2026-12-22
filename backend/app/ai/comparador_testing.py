@@ -54,6 +54,25 @@ procesó los mismos datos de entrada. Tu trabajo:
    En "diferencias" van SOLO las diferencias reales entre (A) y (B). Lo que coincide pero vale la pena comentar
    (hallazgos de la auditoría, datos que no se pueden validar, aclaraciones) va en "observaciones", no en diferencias.
 
+QUÉ ES UNA DIFERENCIA (cada diferencia se guarda como un problema a corregir: no generes ruido):
+- Solo es diferencia lo que cambia un RESULTADO: un comprobante o renglón que está en un lado y no en el otro, un monto
+  distinto por encima de la tolerancia del paso, un producto clasificado distinto que cambia la tabla, una
+  justificación del Cruce CRM distinta. Cuantificá siempre el impacto (USD y cantidad de comprobantes o renglones).
+- NO son diferencias (van en "observaciones" o se omiten):
+  · Lo que se llama o se presenta distinto con el mismo resultado. Ej.: el auditor escribe una justificación
+    ("EN GESTION EL IMPORTE ES 0", "ND por percepciones") y el sistema deja el estado DIFERENCIA explicado por la
+    misma causa y con el mismo monto: COINCIDEN. Que el sistema no tenga un estado o grupo con ese nombre no es error.
+  · Lo que queda dentro de la tolerancia del sistema (USD 1 por comprobante en el Cruce de Base de Datos, 5% en el
+    Cruce CRM) o es redondeo. Ej.: comprobantes de centavos que el auditor etiqueta y el sistema da OK.
+  · Conteos distintos que no cambian montos, cuando la causa es la tolerancia, el redondeo o filas de totales.
+  · Pedidos de mejora de presentación (agrupar, etiquetar, mostrar más datos): observaciones.
+  · Hallazgos de la auditoría que los dos lados tratan igual: observaciones.
+- Los criterios ya definidos del sistema (las reglas de más abajo y la descripción del paso) no son errores del
+  sistema. Si el auditor aplicó otro criterio, clasificalo "criterio" y decí cuál regla del sistema difiere.
+- Una diferencia por CAUSA, no una por síntoma: si una causa explica varios números (total, conteo, estados),
+  es una sola diferencia con todos sus efectos.
+- coincide = true cuando no queda ninguna diferencia con impacto en un resultado.
+
 Respondé SOLO un JSON:
 {"entendimiento": "explicación extensa en castellano (podés usar listas con - y saltos de línea)",
  "coincide": true|false,

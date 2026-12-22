@@ -43,7 +43,11 @@ Datos clave (claves del JSON):
 - cuit_cliente: CUIT del cliente (opcional).
 - articulo: producto/artículo (opcional; las notas de ajuste pueden no tenerlo).
 - cantidad: unidades (opcional).
-- monto_neto: importe NETO GRAVADO, sin IVA (no el total). Si hay neto por renglón y total del comprobante, el neto por renglón.
+- monto_neto: importe NETO sin IVA (no el total con IVA). Si hay neto por renglón y total del comprobante, el neto por renglón.
+  Si el ERP separa "Gravado" y "No gravado"/"Exento" y trae una columna con la suma de los dos (ej. "Importe",
+  "Neto", "Subtotal"), usá ESA: el neto sin IVA completo. Del lado de ARCA los comprobantes sin neto gravado
+  (exentos, percepciones) se toman con su importe, así que si se usa solo "Gravado" esos quedan en 0 y aparecen
+  diferencias que no existen. Si no hay columna con la suma, usá "Gravado" y avisalo en advertencias.
 - tipo_cambio: cotización del comprobante, si el archivo la trae (opcional).
 - moneda: columna que dice la moneda del importe (solo si el importe viene mezclado).
 
