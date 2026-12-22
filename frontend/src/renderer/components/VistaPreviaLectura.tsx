@@ -57,9 +57,11 @@ export default function VistaPreviaLectura({ expId, archivoId, cerrar }: { expId
     return m
   }, [mapping, data])
   const faltan = campos.filter((c) => c.obligatorio && !mapping[c.clave]).map(etiqueta)
+  // Pueden compartir columna: tipo/punto de venta/número, y moneda/cotización (1 = pesos, mayor a 1 = dólares)
+  const GRUPOS = [COMPROBANTE, ['moneda', 'tipo_cambio']]
   const usadas = [
-    ...Object.entries(mapping).filter(([k, v]) => v && !COMPROBANTE.includes(k)).map(([, v]) => v as string),
-    ...new Set(Object.entries(mapping).filter(([k, v]) => v && COMPROBANTE.includes(k)).map(([, v]) => v as string)),
+    ...Object.entries(mapping).filter(([k, v]) => v && !GRUPOS.some((g) => g.includes(k))).map(([, v]) => v as string),
+    ...GRUPOS.flatMap((g) => [...new Set(Object.entries(mapping).filter(([k, v]) => v && g.includes(k)).map(([, v]) => v as string))]),
   ]
   const repetidas = usadas.filter((v, i) => usadas.indexOf(v) !== i)
   const esCotizacion = valoresMoneda.length > 0

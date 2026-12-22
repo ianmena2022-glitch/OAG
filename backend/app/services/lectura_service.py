@@ -168,11 +168,12 @@ def validar(config: dict, path: str) -> dict:
             raise ValueError(f"La columna '{col}' no está en el archivo")
         if c["obligatorio"] and not col:
             raise ValueError(f"Falta elegir la columna de: {c['label']}")
-    usadas = [v for v in mapping.values() if v]
-    # Tipo, punto de venta y número pueden venir juntos en una columna ("FC A 3-395"):
-    # se permite elegir la misma columna para esos tres datos; el resto no se repite.
-    usadas = [v for k, v in mapping.items() if v and k not in CAMPOS_COMPROBANTE] + \
-             list({v for k, v in mapping.items() if v and k in CAMPOS_COMPROBANTE})
+    # Datos que pueden salir de una misma columna: tipo, punto de venta y número juntos ("FC A 3-395"),
+    # y moneda y cotización (una columna de cotización: 1 = pesos, mayor a 1 = dólares). El resto no se repite.
+    grupos = [set(CAMPOS_COMPROBANTE), {"moneda", "tipo_cambio"}]
+    usadas = [v for k, v in mapping.items() if v and not any(k in g for g in grupos)]
+    for g in grupos:
+        usadas += list({v for k, v in mapping.items() if v and k in g})
     repetidas = {v for v in usadas if usadas.count(v) > 1}
     if repetidas:
         raise ValueError(f"La misma columna está elegida para dos datos: {', '.join(sorted(repetidas))}")
