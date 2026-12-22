@@ -73,9 +73,18 @@ def _num(s: pd.Series) -> pd.Series:
     return pd.to_numeric(t, errors="coerce")
 
 
+def _unicos(cols) -> list[str]:
+    """Títulos de columna sin repetir: el segundo "Total" pasa a "Total (2)" (las planillas a mano los repiten)."""
+    vistos, out = {}, []
+    for c in (str(x) for x in cols):
+        vistos[c] = vistos.get(c, 0) + 1
+        out.append(c if vistos[c] == 1 else f"{c} ({vistos[c]})")
+    return out
+
+
 def resumen_tabla(df: pd.DataFrame, nombre: str, lim: int = LIM_TABLA) -> str:
     df = df.dropna(how="all").dropna(axis=1, how="all")
-    df.columns = [str(c) for c in df.columns]
+    df.columns = _unicos(df.columns)
     partes = [f"### {nombre} — {len(df)} filas × {len(df.columns)} columnas", f"Columnas: {list(df.columns)}"]
     tot, cats = [], []
     for c in df.columns:
