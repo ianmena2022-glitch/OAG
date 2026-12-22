@@ -21,7 +21,10 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 @router.get("")
 def dashboard(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
-    from ...core.permisos import filtrar_anio
+    from ...core.permisos import filtrar_anio, rol
+    if rol(u) != "ADMIN":
+        from fastapi import HTTPException
+        raise HTTPException(403, "El dashboard es solo para el administrador")
     exps = filtrar_anio(_expedientes_visibles(db, u), u).all()
     usuarios = _nombres_usuarios(db)
     ids = [e.id for e in exps] or [-1]

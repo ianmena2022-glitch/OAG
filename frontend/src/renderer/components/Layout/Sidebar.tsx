@@ -54,7 +54,7 @@ export default function Sidebar() {
 
       {/* Nav */}
       <nav className="flex-1 px-3 py-4 space-y-0.5">
-        <NavLink
+        {(admin || esSyngenta(user?.role)) && <NavLink
           to={esSyngenta(user?.role) ? '/syngenta' : '/panel'}
           className={({ isActive }) =>
             cn(
@@ -67,7 +67,7 @@ export default function Sidebar() {
         >
           <BarChart3 size={15} />
           Dashboard
-        </NavLink>
+        </NavLink>}
 
         {!esSyngenta(user?.role) && esFront && (
           <NavLink

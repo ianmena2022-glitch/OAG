@@ -69,7 +69,7 @@ export default function App() {
           <Route path="mails" element={<SoloEquipo><MailsPage /></SoloEquipo>} />
           <Route path="en-supervision" element={<SoloEquipo><RevisionesPage /></SoloEquipo>} />
           <Route path="revisiones" element={<Navigate to="/en-supervision" replace />} />
-          <Route path="panel" element={<SoloEquipo><PanelPage /></SoloEquipo>} />
+          <Route path="panel" element={<AdminRoute><PanelPage /></AdminRoute>} />
           <Route path="syngenta" element={<SoloSyngentaOAdmin><SyngentaPage /></SoloSyngentaOAdmin>} />
           <Route
             path="admin"
