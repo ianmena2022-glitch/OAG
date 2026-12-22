@@ -38,3 +38,26 @@ export const ETAPAS_FRONT: Record<string, string> = {
   MUESTREO_INICIADO: 'Recibir los documentos de muestreo',
   MUESTREO_FINALIZADO: 'Validar el muestreo y finalizar',
 }
+
+/** Qué se espera en cada estado, visto desde el front office. */
+export const EN_QUE_ESTA: Record<string, string> = {
+  NO_INICIADO: 'Mandar el mail de reunión inicial (Mails → Para aprobar)',
+  CONTACTADO: 'Esperando que el DS responda la reunión inicial',
+  BAJADA_PENDIENTE: 'Programar la reunión de bajada con el DS',
+  BAJADA_PROGRAMADA: 'Reunión de bajada programada; después, que el DS mande la información',
+  IPSS_EN_PROCESO: 'El back office trabaja en el informe preliminar',
+  IPSS_INFO_FALTANTE: 'Pedirle al DS la información que falta',
+  IPSS_EN_SUPERVISION: 'El IPSS está en supervisión',
+  IPSS_REPORTADO: 'IPSS publicado; el back office arranca el informe final',
+  IF_EN_PROCESO: 'El back office trabaja en el informe final',
+  IF_INFO_FALTANTE: 'Pedirle al DS la información que falta',
+  IF_EN_SUPERVISION: 'El informe final está en supervisión',
+  PENDIENTE_CIERRE: 'Proponer la reunión de cierre al DS',
+  CIERRE_PROPUESTO: 'Esperando que el DS confirme la reunión de cierre',
+  CIERRE_PROGRAMADO: 'Reunión de cierre programada',
+  PENDIENTE_VALIDACION: 'Esperando que el DS valide el informe',
+  IF_REPORTADO: 'Informe final publicado',
+  MUESTREO_INICIADO: 'Esperando los documentos de muestreo del DS',
+  MUESTREO_FINALIZADO: 'Validar el muestreo y finalizar el proceso',
+  PROCESO_FINALIZADO: 'Proceso finalizado',
+}

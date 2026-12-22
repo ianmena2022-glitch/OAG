@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { refrescarTodo } from './queryClient'
 import { useAnioStore } from '../store'
 
 // URL del backend
@@ -30,7 +31,11 @@ api.interceptors.request.use((config) => {
 
 // Interceptor para errores
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const m = (response.config.method || 'get').toLowerCase()
+    if (m !== 'get' && !(response.config.url || '').includes('/api/auth/')) refrescarTodo()
+    return response
+  },
   (error) => {
     if (error.response?.status === 401) {
       localStorage.removeItem('oag_token')

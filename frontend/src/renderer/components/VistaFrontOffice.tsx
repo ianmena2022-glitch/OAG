@@ -7,7 +7,7 @@ import { crmAPI, mailAPI, driveAPI } from '../lib/api'
 import { useNotificationStore } from '../store'
 import { cn, formatDate, downloadBlob } from '../lib/utils'
 import FlujoAcciones from './FlujoAcciones'
-import { ACCIONES_FRONT } from '../lib/frontOffice'
+import { ACCIONES_FRONT, EN_QUE_ESTA } from '../lib/frontOffice'
 import { ComunicacionMail } from '../pages/CRM'
 
 function Bloque({ titulo, icon, accion, children }: { titulo: string; icon: React.ReactNode; accion?: React.ReactNode; children: React.ReactNode }) {
@@ -33,8 +33,6 @@ export default function VistaFrontOffice({ expediente }: { expediente: any }) {
   const expId = expediente.id
   const dsId = expediente.distribuidor_id
 
-  const { data: mis = [] } = useQuery<any[]>({ queryKey: ['mis-distribuidores'], queryFn: () => crmAPI.misDistribuidores().then((r) => r.data) })
-  const yo = mis.find((d) => d.id === expId)
   const { data: acciones = [] } = useQuery<any[]>({ queryKey: ['flujo-acciones', expId], queryFn: () => crmAPI.acciones(expId).then((r) => r.data) })
   const teToca = acciones.some((a) => !a.bloqueada && ACCIONES_FRONT.includes(a.accion) && a.accion !== 'mail_liquido')
 
@@ -79,7 +77,7 @@ export default function VistaFrontOffice({ expediente }: { expediente: any }) {
           </div>
         ) : (
           <p className="mt-2 text-sm text-oag-text flex items-center gap-2"><Hourglass size={14} className="text-oag-muted" />
-            {yo?.en_que_esta || 'Por ahora no hay nada para hacer con el DS.'}</p>
+            {EN_QUE_ESTA[expediente.etapa] || 'Por ahora no hay nada para hacer con el DS.'}</p>
         )}
         <div className="mt-3 pt-3 border-t border-oag-border flex items-center gap-2 flex-wrap">
           <span className="text-xs text-oag-muted">Cuando haga falta:</span>
