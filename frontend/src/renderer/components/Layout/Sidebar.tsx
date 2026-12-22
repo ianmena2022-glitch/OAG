@@ -23,6 +23,14 @@ export default function Sidebar() {
     enabled: !esSyngenta(user?.role), refetchInterval: 60_000,
   })
   const misUrgentes = misDS.filter((d) => d.urgencia === 0).length
+  // El menú muestra solo lo que usa cada uno según su función en los distribuidores (el admin ve todo)
+  const { data: fn } = useQuery<{ front: number; back: number; supervisor: number }>({
+    queryKey: ['mis-funciones'], queryFn: () => crmAPI.misFunciones().then((r) => r.data),
+    enabled: !esSyngenta(user?.role), staleTime: 60_000,
+  })
+  const admin = isAdminRole(user?.role)
+  const esFront = admin || (fn?.front ?? 0) > 0
+  const esSupervisor = admin || (fn?.supervisor ?? 0) > 0
   const navigate = useNavigate()
 
   const handleLogout = () => {
@@ -61,7 +69,7 @@ export default function Sidebar() {
           Dashboard
         </NavLink>
 
-        {!esSyngenta(user?.role) && (
+        {!esSyngenta(user?.role) && esFront && (
           <NavLink
             to="/mis-distribuidores"
             className={({ isActive }) =>
@@ -92,7 +100,7 @@ export default function Sidebar() {
           </NavLink>
         )}
 
-        {!esSyngenta(user?.role) && (<>
+        {admin && (<>
         <NavLink
           to="/syngenta"
           className={({ isActive }) =>
@@ -109,7 +117,7 @@ export default function Sidebar() {
         </NavLink>
         </>)}
 
-        {!esSyngenta(user?.role) && (
+        {!esSyngenta(user?.role) && esFront && (
           <NavLink
             to="/agenda"
             className={({ isActive }) =>
@@ -138,7 +146,7 @@ export default function Sidebar() {
           </NavLink>
         )}
 
-        {!esSyngenta(user?.role) && (
+        {!esSyngenta(user?.role) && esFront && (
           <NavLink
             to="/mails"
             className={({ isActive }) =>
@@ -158,7 +166,7 @@ export default function Sidebar() {
           </NavLink>
         )}
 
-        {esEquipo(user?.role) && (
+        {esEquipo(user?.role) && esSupervisor && (
           <NavLink
             to="/en-supervision"
             className={({ isActive }) =>

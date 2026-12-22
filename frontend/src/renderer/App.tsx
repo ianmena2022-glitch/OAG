@@ -31,6 +31,13 @@ function SoloEquipo({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+/** Portal Syngenta: la cuenta de Syngenta y el admin; el equipo no lo ve. */
+function SoloSyngentaOAdmin({ children }: { children: React.ReactNode }) {
+  const { user } = useAuthStore()
+  if (user?.role !== 'SYNGENTA' && !isAdminRole(user?.role)) return <Navigate to="/" replace />
+  return <>{children}</>
+}
+
 function AdminRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAuthStore()
   if (!user || !isAdminRole(user.role)) return <Navigate to="/" replace />
@@ -63,7 +70,7 @@ export default function App() {
           <Route path="en-supervision" element={<SoloEquipo><RevisionesPage /></SoloEquipo>} />
           <Route path="revisiones" element={<Navigate to="/en-supervision" replace />} />
           <Route path="panel" element={<SoloEquipo><PanelPage /></SoloEquipo>} />
-          <Route path="syngenta" element={<SyngentaPage />} />
+          <Route path="syngenta" element={<SoloSyngentaOAdmin><SyngentaPage /></SoloSyngentaOAdmin>} />
           <Route
             path="admin"
             element={

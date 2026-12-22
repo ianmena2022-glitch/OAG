@@ -109,6 +109,19 @@ _ESPERA_FRONT = {
 }
 
 
+@router.get("/mis-funciones")
+def mis_funciones(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    """En cuántos distribuidores (de todos los años) el usuario es front, back o supervisor: arma el menú."""
+    from sqlalchemy import func, or_ as _or
+    from ...models.expediente import ExpedienteEquipo
+    filas = db.query(ExpedienteEquipo.funcion, func.count()).join(Expediente, Expediente.id == ExpedienteEquipo.expediente_id).filter(
+        ExpedienteEquipo.user_id == u.id, _or(Expediente.es_prueba.is_(None), Expediente.es_prueba == False)  # noqa: E712
+    ).group_by(ExpedienteEquipo.funcion).all()
+    d = {"front": 0, "back": 0, "supervisor": 0}
+    d.update({f: n for f, n in filas})
+    return d
+
+
 @router.get("/mis-distribuidores")
 def mis_distribuidores(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     """Distribuidores donde el usuario es front office, con lo que le toca hacer, ordenados por urgencia."""
