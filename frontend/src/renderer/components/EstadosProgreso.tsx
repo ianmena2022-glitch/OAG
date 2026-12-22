@@ -5,6 +5,7 @@ import { Check } from 'lucide-react'
 import { useEtapas } from '../pages/CRM'
 import { crmAPI } from '../lib/api'
 import { cn } from '../lib/utils'
+import { ETAPAS_FRONT } from '../lib/frontOffice'
 
 // Desvíos del recorrido: solo se tildan si el DS pasó por ahí, y nunca son "el siguiente" por defecto
 const esDesvio = (codigo: string) => codigo.includes('INFO_FALTANTE')
@@ -29,6 +30,7 @@ export default function EstadosProgreso({ expId, etapa }: { expId: number; etapa
     .sort((x, y) => x - y)[0]
   const idxSig = idxAccion ?? etapas.findIndex((e, k) => k > actual && !esDesvio(e.codigo))
   return (
+    <>
     <ol className="space-y-0">
       {etapas.map((e, k) => {
         const pasado = actual >= 0 && k < actual && (!esDesvio(e.codigo) || visitados.has(e.codigo))
@@ -60,10 +62,19 @@ export default function EstadosProgreso({ expId, etapa }: { expId: number; etapa
               </span>
               {esActual && <span className="ml-1 text-[9px] uppercase font-bold tracking-wide bg-oag-blue text-white rounded px-1 py-px align-middle">Actual</span>}
               {siguiente && <span className="ml-1 text-[9px] uppercase font-bold tracking-wide text-oag-blue border border-oag-blue rounded px-1 align-middle">Siguiente</span>}
+              {ETAPAS_FRONT[e.codigo] && (
+                <span title={`Front office: ${ETAPAS_FRONT[e.codigo]}`}
+                  className={cn('ml-1 text-[9px] font-bold rounded px-1 align-middle cursor-help',
+                    esActual || siguiente ? 'bg-sky-100 text-sky-800' : 'bg-sky-50 text-sky-600')}>FO</span>
+              )}
             </div>
           </li>
         )
       })}
     </ol>
+    <p className="mt-2 text-[10px] text-oag-muted flex items-center gap-1">
+      <span className="text-[9px] font-bold rounded px-1 bg-sky-100 text-sky-800">FO</span> le toca al front office (pasá el mouse para ver qué)
+    </p>
+    </>
   )
 }
