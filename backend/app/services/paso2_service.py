@@ -181,6 +181,18 @@ def ejecutar_tabla_apertura(
         "cant_productos_agro": len(productos_agro),
         "cant_productos_syngenta": len(productos_syngenta),
     }
+    # Cuadre de punta a punta (lo que mira el auditor): Total ERP = no productos + no agroquímicos
+    # + agroquímicos; agroquímicos = no Syngenta + Syngenta.
+    total_erp = round(float(df_completo["monto_usd"].sum()), 2) if not df_completo.empty else 0.0
+    total_productos = round(float(df["monto_usd"].sum()), 2) if not df.empty else 0.0
+    totales["cuadre"] = {
+        "total_erp_usd": total_erp,
+        "no_productos_usd": round(total_erp - total_productos, 2),
+        "no_agro_usd": round(total_productos - totales["total_agro_usd"], 2),
+        "agro_usd": totales["total_agro_usd"],
+        "no_syngenta_usd": round(totales["total_agro_usd"] - totales["total_syngenta_usd"], 2),
+        "syngenta_usd": totales["total_syngenta_usd"],
+    }
     return {
         "clasificacion": reporte_clasificacion,
         "tabla_apertura": tabla_apertura,

@@ -233,6 +233,8 @@ export const testingAPI = {
   casos: () => api.get('/api/testing/casos'),
   crearCaso: (data: { nombre_distribuidor: string; cuit_distribuidor: string; anio_analisis: number }) => api.post('/api/testing/casos', data),
   borrarCaso: (id: number) => api.delete(`/api/testing/casos/${id}`),
+  existentes: () => api.get('/api/testing/existentes'),
+  agregarExistente: (expediente_id: number) => api.post('/api/testing/casos/existente', { expediente_id }),
   subirResuelto: (id: number, paso: number, file: File) => {
     const fd = new FormData(); fd.append('paso', String(paso)); fd.append('file', file)
     return api.post(`/api/testing/casos/${id}/resueltos`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })

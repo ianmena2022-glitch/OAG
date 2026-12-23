@@ -61,6 +61,20 @@ function Casos() {
   const [nuevo, setNuevo] = useState({ nombre_distribuidor: '', cuit_distribuidor: '', anio_analisis: new Date().getFullYear() - 1 })
   const [creando, setCreando] = useState(false)
   const caso = casos.find((c) => c.id === sel) || casos[0]
+  const { data: existentes = [] } = useQuery<any[]>({ queryKey: ['testing-existentes'], queryFn: () => testingAPI.existentes().then((r) => r.data) })
+  const [existente, setExistente] = useState('')
+
+  const agregar = async () => {
+    setCreando(true)
+    try {
+      const r = await testingAPI.agregarExistente(Number(existente))
+      setExistente('')
+      await qc.invalidateQueries({ queryKey: ['testing-casos'] })
+      qc.invalidateQueries({ queryKey: ['testing-existentes'] })
+      setSel(r.data.id)
+      push('success', 'Distribuidor agregado a Testing')
+    } catch (e) { push('error', err(e, 'No se pudo agregar')) } finally { setCreando(false) }
+  }
 
   const crear = async () => {
     setCreando(true)
@@ -88,13 +102,25 @@ function Casos() {
             {creando ? <Loader size={13} className="animate-spin" /> : <Plus size={13} />} Crear caso
           </button>
         </div>
+        <div className="card p-3 space-y-2">
+          <p className="text-xs font-semibold uppercase">Agregar un distribuidor existente</p>
+          <p className="text-[11px] text-oag-muted">Para comparar un DS que ya se trabaja en Distribuidores. Sigue siendo un distribuidor normal.</p>
+          <select className="input-field" value={existente} onChange={(e) => setExistente(e.target.value)}>
+            <option value="">Elegí un distribuidor…</option>
+            {existentes.map((d) => <option key={d.id} value={d.id}>{d.ds} · {d.anio}</option>)}
+          </select>
+          <button className="btn-secondary w-full flex items-center justify-center gap-1" disabled={!existente || creando} onClick={agregar}>
+            <Plus size={13} /> Agregar a Testing
+          </button>
+        </div>
         <div className="card p-2 space-y-1">
           {isLoading && <p className="text-xs text-oag-muted p-2">Cargando…</p>}
           {!isLoading && !casos.length && <p className="text-xs text-oag-muted p-2">Todavía no hay casos de prueba.</p>}
           {casos.map((c) => (
             <button key={c.id} onClick={() => setSel(c.id)}
               className={cn('w-full text-left rounded px-2 py-1.5 text-sm hover:bg-oag-zebra', caso?.id === c.id && 'bg-oag-zebra ring-1 ring-oag-blue')}>
-              <div className="font-medium truncate">{c.ds} <span className="text-oag-muted font-normal">{c.anio}</span></div>
+              <div className="font-medium truncate">{c.ds} <span className="text-oag-muted font-normal">{c.anio}</span>
+                {c.existente && <span className="ml-1 text-[10px] uppercase text-oag-blue">real</span>}</div>
               <div className="text-[11px] text-oag-muted flex gap-2">
                 <span>{c.pasos_completados.length}/5 pasos</span>
                 <span>{Object.keys(c.comparaciones).length} comparados</span>
@@ -125,8 +151,11 @@ function DetalleCaso({ caso }: { caso: any }) {
   }, [comps])
 
   const borrar = async () => {
-    if (!window.confirm(`¿Borrar el caso de prueba ${caso.ds} ${caso.anio}? Se borran sus archivos y comparaciones (los problemas guardados quedan).`)) return
-    try { await testingAPI.borrarCaso(caso.id); qc.invalidateQueries({ queryKey: ['testing-casos'] }) }
+    const msg = caso.existente
+      ? `¿Sacar ${caso.ds} ${caso.anio} de Testing? El distribuidor no se toca, y sus archivos resueltos y comparaciones se conservan.`
+      : `¿Borrar el caso de prueba ${caso.ds} ${caso.anio}? Se borran sus archivos y comparaciones (los problemas guardados quedan).`
+    if (!window.confirm(msg)) return
+    try { await testingAPI.borrarCaso(caso.id); qc.invalidateQueries({ queryKey: ['testing-casos'] }); qc.invalidateQueries({ queryKey: ['testing-existentes'] }) }
     catch (e) { push('error', err(e, 'No se pudo borrar')) }
   }
 
@@ -140,8 +169,10 @@ function DetalleCaso({ caso }: { caso: any }) {
         <button className="btn-primary !text-xs flex items-center gap-1" onClick={() => navigate(`/expediente/${caso.id}`)}>
           <ExternalLink size={12} /> Abrir distribuidor
         </button>
-        {(isAdminRole(user?.role) || caso.creado_por === user?.nombre) &&
-          <button className="btn-secondary !text-xs text-red-700 flex items-center gap-1" onClick={borrar}><Trash2 size={12} />Borrar</button>}
+        {caso.existente
+          ? <button className="btn-secondary !text-xs flex items-center gap-1" onClick={borrar}><Trash2 size={12} />Sacar de Testing</button>
+          : (isAdminRole(user?.role) || caso.creado_por === user?.nombre) &&
+            <button className="btn-secondary !text-xs text-red-700 flex items-center gap-1" onClick={borrar}><Trash2 size={12} />Borrar</button>}
       </div>
       <div className="text-xs rounded bg-blue-50 text-blue-900 px-3 py-2">
         <b>Cómo se usa:</b> 1) abrí el distribuidor, subí los archivos de entrada (ERP, ARCA, CRM…) y ejecutá los pasos;

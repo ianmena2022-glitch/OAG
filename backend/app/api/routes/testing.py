@@ -29,7 +29,7 @@ def _equipo(u: User):
 def _caso(db: Session, u: User, exp_id: int) -> Expediente:
     from ...core.permisos import es_miembro, ve_todos
     e = db.get(Expediente, exp_id)
-    if not e or not e.es_prueba:
+    if not e or not (e.es_prueba or e.en_testing):
         raise HTTPException(404, "Caso de prueba no encontrado")
     if not (ve_todos(u) or es_miembro(db, u, e)):
         raise HTTPException(403, "Sin acceso a este caso")
@@ -63,7 +63,8 @@ class CasoIn(BaseModel):
 def listar_casos(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     _equipo(u)
     from ...core.permisos import filtro_visibles, ve_todos
-    q = db.query(Expediente).filter(Expediente.es_prueba == True)  # noqa: E712
+    from sqlalchemy import or_
+    q = db.query(Expediente).filter(or_(Expediente.es_prueba == True, Expediente.en_testing == True))  # noqa: E712
     if not ve_todos(u):
         q = q.filter(filtro_visibles(db, u))
     exps = q.order_by(Expediente.created_at.desc()).all()
@@ -84,8 +85,42 @@ def listar_casos(db: Session = Depends(get_db), u: User = Depends(get_current_us
     return [{"id": e.id, "ds": e.nombre_distribuidor, "cuit": e.cuit_distribuidor, "anio": e.anio_analisis,
              "creado_por": nombres.get(e.user_id), "created_at": e.created_at.isoformat() if e.created_at else None,
              "pasos_completados": [p for p in (e.pasos_completados or []) if p in PASOS_ACTIVOS],
-             "resueltos": res.get(e.id, {}), "comparaciones": comps.get(e.id, {}), "problemas_abiertos": probs.get(e.id, 0)}
+             "resueltos": res.get(e.id, {}), "comparaciones": comps.get(e.id, {}), "problemas_abiertos": probs.get(e.id, 0),
+             "existente": not e.es_prueba}
             for e in exps]
+
+
+class ExistenteIn(BaseModel):
+    expediente_id: int
+
+
+@router.get("/existentes")
+def distribuidores_existentes(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    """Distribuidores reales que el usuario puede ver y que todavía no están en Testing."""
+    _equipo(u)
+    from sqlalchemy import or_
+    from ...core.permisos import filtro_visibles, ve_todos
+    q = db.query(Expediente).filter(or_(Expediente.es_prueba.is_(None), Expediente.es_prueba == False),  # noqa: E712
+                                    or_(Expediente.en_testing.is_(None), Expediente.en_testing == False))  # noqa: E712
+    if not ve_todos(u):
+        q = q.filter(filtro_visibles(db, u))
+    return [{"id": e.id, "ds": e.nombre_distribuidor, "cuit": e.cuit_distribuidor, "anio": e.anio_analisis}
+            for e in q.order_by(Expediente.nombre_distribuidor, Expediente.anio_analisis.desc()).all()]
+
+
+@router.post("/casos/existente")
+def agregar_existente(data: ExistenteIn, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    """Suma un DS real a Testing para comparar sus pasos con archivos resueltos. No lo oculta ni cambia su recorrido."""
+    _equipo(u)
+    from ...core.permisos import es_miembro, ve_todos
+    e = db.get(Expediente, data.expediente_id)
+    if not e or e.es_prueba:
+        raise HTTPException(404, "Distribuidor no encontrado")
+    if not (ve_todos(u) or es_miembro(db, u, e)):
+        raise HTTPException(403, "Sin acceso a este distribuidor")
+    e.en_testing = True
+    db.commit()
+    return {"id": e.id}
 
 
 @router.post("/casos")
@@ -106,6 +141,12 @@ def crear_caso(data: CasoIn, db: Session = Depends(get_db), u: User = Depends(ge
 @router.delete("/casos/{exp_id}")
 def borrar_caso(exp_id: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     e = _caso(db, u, exp_id)
+    if not e.es_prueba:
+        # DS real: solo sale de Testing. El distribuidor, sus pasos, los archivos resueltos,
+        # las comparaciones y los problemas se conservan (si se vuelve a sumar, reaparecen).
+        e.en_testing = False
+        db.commit()
+        return {"ok": True, "quitado": True}
     if u.role.value != "ADMIN" and e.user_id != u.id:
         raise HTTPException(403, "Lo borra quien lo creó o el admin")
     for a in db.query(ArchivoResuelto).filter(ArchivoResuelto.expediente_id == e.id).all():

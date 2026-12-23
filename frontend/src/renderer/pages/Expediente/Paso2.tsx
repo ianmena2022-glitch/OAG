@@ -137,6 +137,8 @@ export default function Paso2({ expediente }: Props) {
             ))}
           </div>
 
+          {resultado.totales?.cuadre && <CuadreApertura c={resultado.totales.cuadre} />}
+
           {validacion && <PasoFeedback validacion={validacion} />}
 
           <div className="card overflow-hidden">
@@ -201,6 +203,38 @@ export default function Paso2({ expediente }: Props) {
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+
+/** Cuadre de punta a punta: Total ERP → no productos + no agroquímicos + agroquímicos → no Syngenta + Syngenta. */
+function CuadreApertura({ c }: { c: any }) {
+  const n = (v: any) => Number(v) || 0
+  const pct = (v: any, base: any) => (n(base) ? `${((100 * n(v)) / n(base)).toFixed(1)}%` : '—')
+  const ok1 = Math.abs(n(c.no_productos_usd) + n(c.no_agro_usd) + n(c.agro_usd) - n(c.total_erp_usd)) <= 1
+  const ok2 = Math.abs(n(c.no_syngenta_usd) + n(c.syngenta_usd) - n(c.agro_usd)) <= 1
+  const Fila = ({ label, v, base, nivel = 0, fuerte = false }: { label: string; v: any; base?: any; nivel?: number; fuerte?: boolean }) => (
+    <div className={cn('flex items-center gap-3 py-1 text-sm', fuerte && 'font-semibold')} style={{ paddingLeft: nivel * 20 }}>
+      <span className="flex-1">{nivel > 0 && <span className="text-oag-muted mr-1">└</span>}{label}</span>
+      <span className="w-36 text-right tabular-nums">{formatUSD(n(v))}</span>
+      <span className="w-16 text-right text-xs text-oag-muted">{base !== undefined ? pct(v, base) : ''}</span>
+    </div>
+  )
+  return (
+    <div className="card p-4">
+      <div className="flex items-center gap-2 mb-2">
+        <p className="text-xs font-semibold uppercase flex-1">Cuadre de la venta</p>
+        <span className={cn('flex items-center gap-1 text-xs', ok1 && ok2 ? 'text-green-700' : 'text-red-700')}>
+          {ok1 && ok2 ? <CheckCircle size={13} /> : <AlertTriangle size={13} />}{ok1 && ok2 ? 'Cruza' : 'No cruza'}
+        </span>
+      </div>
+      <Fila label="Total ERP (venta neta de la bajada de gestión)" v={c.total_erp_usd} fuerte />
+      <Fila label="Conceptos que no son productos (ajustes, intereses, fletes…)" v={c.no_productos_usd} base={c.total_erp_usd} nivel={1} />
+      <Fila label="No agroquímicos" v={c.no_agro_usd} base={c.total_erp_usd} nivel={1} />
+      <Fila label="Agroquímicos" v={c.agro_usd} base={c.total_erp_usd} nivel={1} fuerte />
+      <Fila label="No Syngenta" v={c.no_syngenta_usd} base={c.agro_usd} nivel={2} />
+      <Fila label="Syngenta" v={c.syngenta_usd} base={c.agro_usd} nivel={2} fuerte />
     </div>
   )
 }

@@ -59,6 +59,7 @@ def _ensure_columnas_crm():
         ("supervisor_id", "INTEGER"),
         ("ipss", "JSON" if pg else "TEXT"),
         ("es_prueba", "BOOLEAN DEFAULT FALSE" if pg else "BOOLEAN DEFAULT 0"),
+        ("en_testing", "BOOLEAN DEFAULT FALSE" if pg else "BOOLEAN DEFAULT 0"),
     ]
     cols = [("expedientes", c, t) for c, t in cols] + [
         ("archivos", "config_lectura", "JSON" if pg else "TEXT"),

@@ -62,6 +62,8 @@ class Expediente(Base):
     revision1_aprobada = Column(Boolean, default=False)   # supervisión aprobó el IPSS (falta publicarlo)
     # IPSS publicado a Syngenta, congelado: {fecha, user_id, publicacion_id, pasos: {"1": resultado, "2": resultado}}
     es_prueba = Column(Boolean, default=False)   # caso de Testing: no aparece en listados ni manda mails
+    # DS real sumado a Testing para comparar con archivos resueltos: sigue siendo un DS normal
+    en_testing = Column(Boolean, default=False)
     ipss = Column(JSON, nullable=True)
     # Equipo del distribuidor (lo asigna el admin): sin límite por función
     equipo = relationship("ExpedienteEquipo", cascade="all, delete-orphan", lazy="selectin")
