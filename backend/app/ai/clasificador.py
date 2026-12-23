@@ -80,6 +80,8 @@ Algunos productos traen "rubro_erp": cómo los agrupa el sistema del distribuido
 Usalo para saber qué es cuando el nombre no alcanza o engaña. Ej: "+ FERTIL P1" con
 rubro "ANALISIS DE SUELO" es un servicio (CONCEPTO), no un fertilizante. Si el nombre
 identifica bien al producto, manda el nombre: un rubro mal cargado no cambia qué es.
+Si trae "se_vende_en_fracciones", se facturó en cantidades como 1,5 unidades: no puede ser una
+máquina ni una herramienta aunque el nombre lo parezca.
 
 ADEMÁS, decidí si el renglón es un PRODUCTO o un CONCEPTO:
   - CONCEPTO = no es una mercadería vendida sino un ajuste financiero o
@@ -104,6 +106,7 @@ Responde ÚNICAMENTE un JSON array. Para cada producto:
     "id": número recibido,
     "agroquimico": "SI" | "NO",
     "concepto": true | false,
+    "maquina": true | false,   (true = maquinaria, herramienta o repuesto)
     "justificacion": "breve explicación (máx 100 chars)"
   },
   ...
@@ -148,29 +151,9 @@ Talete, Kiem, Top Set, Sumitec.
 
 Otros: Rainbow (cuando es Syngenta), Heliosulf, Inscalis.
 
-Productos detectados en distribuidores argentinos 2025 (agregados por
-validación contra archivos de auditores):
-  - Bice Pack (paquete Syngenta — Bice es insecticida+fungicida Syngenta)
-  - Verdavis (herbicida Syngenta, principio activo aclonifen+oxifluorfén)
-  - Prime+ / Prime Plus (herbicida Syngenta graminicida, pinoxaden+cletodim)
-  - Virantra (insecticida Syngenta, tiametoxam+lambda-cihalotrina)
-  - Topas (fungicida Syngenta, penconazol)
-  - Nogred (herbicida Syngenta, nicosulfurón)
-  - Tekarium (fungicida Syngenta, isofetamida)
-  - Norbiza Extra (fungicida Syngenta, azoxystrobin+tebuconazol)
-  - Oderis (fungicida Syngenta, benzovindiflupyr)
-  - Perdure (fungicida Syngenta)
-  - Zavobia (fungicida Syngenta)
-  - Onduty Plus (herbicida Syngenta, oxasulfurón)
-  - Imatron (herbicida Syngenta, imazapic+glifosato)
-  - Dash MSO Max (coadyuvante Syngenta)
-
-Principios activos asociados a Syngenta: azoxystrobin (Amistar), benzovindiflupyr
-(Elatus/Oderis), pydiflumetofen (Miravis), mefentrifluconazol, isofetamida (Tekarium),
-fluindapyr, tiametoxam (Actara/Engeo/Virantra), lambda-cihalotrina (Karate/Virantra),
-clorantraniliprol + abamectina (Voliam Targo), mesotrione (Callisto), pinoxaden (Axial/Prime+),
-S-metolaclor (Dual Gold), bicyclopirona + s-metolaclor + atrazina (Acuron),
-aclonifen (Verdavis), penconazol (Topas), nicosulfurón (Nogred).
+Productos detectados en distribuidores argentinos 2025: Bice Pack, Verdavis, Prime+ / Prime Plus,
+Virantra, Topas, Nogred, Tekarium, Norbiza Extra, Oderis, Perdure, Zavobia, Onduty Plus, Imatron,
+Dash MSO Max.
 
 Regla práctica: Si el nombre contiene una de las marcas listadas como
 subcadena (case-insensitive), es Syngenta. Ej: "AXIAL PLUS 4X5 L ARA" → SI.
@@ -180,6 +163,12 @@ CRITERIO DE O&G (manda sobre la regla práctica):
 - Syngenta = SI solo si el producto corresponde a un producto del MAESTRO de Syngenta (descripciones
   homogéneas del CRM, la lista que te paso), en cualquier presentación o envase. Es lo que después se
   cruza contra el CRM.
+- Decidí por el NOMBRE COMERCIAL, nunca por el principio activo: lo que recuerdes de la composición de un
+  producto puede estar mal y no es motivo para decir NO. Si la descripción trae el principio activo y la
+  marca, manda la marca: el principio activo no es "otra marca", aunque no coincida con el que vos recordás.
+  Ej: "DICLOSULAN - NOGRED X 0.5 KG." corresponde a "NOGRED 5 KG ARA" → SI.
+- El ERP suele abreviar: la marca sin la versión (PLUS, XTRA, GOLD...) o con un error de tipeo igual corresponde
+  al producto del maestro → SI, y en "maestro" poné cuál es.
 - PACKS / KITS / COMBOS: si el pack está en el maestro (ej. "ACURON PACK", "ONDUTY PLUS PACK"), o si TODOS
   sus componentes son productos del maestro, es SI. Si el pack incluye AL MENOS UN producto que no es de
   Syngenta, es NO aunque traiga un componente Syngenta.
@@ -195,6 +184,7 @@ Responde ÚNICAMENTE un JSON array. Para cada producto:
     "id": número recibido,
     "syngenta": "SI" | "NO",
     "maestro": "producto del maestro que le corresponde" | null,
+    "otra_marca": "marca comercial o empresa ajena a Syngenta que nombra la descripción" | null,   (nunca un principio activo ni un genérico)
     "justificacion": "breve explicación (máx 100 chars)"
   },
   ...
@@ -234,7 +224,7 @@ def _llamar_tanda(system: str, user_msg: str, intentos: int = 2) -> list:
     raise ultimo
 
 
-def _tanda_por_id(system: str, consigna: str, productos: List[str], rubros: Dict[str, str] = None) -> Dict[str, Dict]:
+def _tanda_por_id(system: str, consigna: str, productos: List[str], contexto: Dict[str, Dict] = None) -> Dict[str, Dict]:
     """
     Clasifica una tanda identificando cada producto por número, no por el nombre que devuelve la
     IA: un espacio especial o una letra cambiada lo dejaba afuera del análisis sin aviso. Los que
@@ -246,7 +236,7 @@ def _tanda_por_id(system: str, consigna: str, productos: List[str], rubros: Dict
         if not faltan:
             break
         items = [{"id": n, "producto": " ".join(str(p).split()),
-                  **({"rubro_erp": rubros[p]} if rubros and rubros.get(p) else {})} for n, p in faltan]
+                  **((contexto or {}).get(p) or {})} for n, p in faltan]
         respuesta = _llamar_tanda(system, f"{consigna.format(n=len(items))}\n\n{json.dumps(items, ensure_ascii=False)}")
         por_id = dict(faltan)
         for r in respuesta:
@@ -259,17 +249,31 @@ def _tanda_por_id(system: str, consigna: str, productos: List[str], rubros: Dict
     return hechos
 
 
+# Una máquina no se vende de a 1,5 unidades: si la IA la tomó por máquina, fue por cómo suena el nombre.
+_REPREGUNTA_MAQUINA = (
+    "A estos {n} productos los tomaste por máquinas, herramientas o repuestos, pero se facturaron en "
+    "cantidades fraccionadas (como 1,5 unidades), así que no son un equipo. El nombre puede ser la marca "
+    "comercial de un agroquímico (un PACK, KIT o COMBO en un distribuidor de agroquímicos suele serlo). "
+    "Si es un material que se vende por metro, kilo o litro (cable, manguera, cadena), mantené NO. "
+    "Clasificalos de nuevo:")
+
+
 _SIN_RESPUESTA = "La IA no devolvió este producto: revisarlo a mano"
 
 
 def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50,
-                             rubros: Dict[str, str] = None) -> List[Dict]:
-    """Etapa 1: clasifica cada producto como agroquímico SI/NO."""
+                             contexto: Dict[str, Dict] = None) -> List[Dict]:
+    """Etapa 1: clasifica cada producto como agroquímico SI/NO. contexto: lo que se sabe de cada
+    producto por la facturación ({producto: {"rubro_erp", "se_vende_en_fracciones"}})."""
     resultados = []
     for i in range(0, len(productos), batch_size):
         batch = productos[i: i + batch_size]
         try:
-            hechos = _tanda_por_id(SYSTEM_AGROQUIMICO, "Clasificá los siguientes {n} productos:", batch, rubros)
+            hechos = _tanda_por_id(SYSTEM_AGROQUIMICO, "Clasificá los siguientes {n} productos:", batch, contexto)
+            dudosos = [p for p in batch if hechos.get(p, {}).get("maquina") is True
+                       and (contexto or {}).get(p, {}).get("se_vende_en_fracciones")]
+            if dudosos:
+                hechos.update(_tanda_por_id(SYSTEM_AGROQUIMICO, _REPREGUNTA_MAQUINA, dudosos, contexto))
             resultados.extend({**hechos[p], "producto": p} if p in hechos else
                               {"producto": p, "agroquimico": "REVISAR", "justificacion": _SIN_RESPUESTA}
                               for p in batch)
@@ -319,7 +323,8 @@ def _clasificar_syngenta(productos_agro: List[str], maestro_syngenta: List[str] 
                                                     "({n} productos):" + contexto, batch)
             for p in batch:
                 item = hechos.get(p) or {"justificacion": _SIN_RESPUESTA}
-                mapa[p] = {"syngenta": item.get("syngenta", "REVISAR"),
+                mapa[p] = {"syngenta": item.get("syngenta", "REVISAR"), "maestro": item.get("maestro"),
+                           "otra_marca": item.get("otra_marca"),
                            "justificacion": item.get("justificacion", "")}
         except Exception as e:
             print(f"[CLASIFICADOR] Etapa2 (Syngenta) batch {i}-{i+len(batch)} fallo "
@@ -354,7 +359,7 @@ def _con_marca_syngenta(productos: List[str], maestro: List[str] = None) -> List
 
 
 def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = None,
-                         aprendizajes_texto: str = "", rubros: Dict[str, str] = None) -> List[Dict]:
+                         aprendizajes_texto: str = "", contexto: Dict[str, Dict] = None) -> List[Dict]:
     """
     Clasifica una lista de productos en dos etapas:
       1. agroquímico SI/NO sobre TODOS los productos
@@ -370,7 +375,7 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
         return []
 
     # Etapa 1: ¿agroquímico?
-    etapa1 = _clasificar_agroquimicos(productos, rubros=rubros)
+    etapa1 = _clasificar_agroquimicos(productos, contexto=contexto)
 
     # Etapa 2: los agroquímicos, y también los que la etapa 1 dio NO pero nombran una marca del maestro
     # Syngenta (ej. "ALFALFA ... CON CRUISER"): la etapa 2, con el maestro completo, decide si de verdad
@@ -382,6 +387,20 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
                                     maestro_syngenta)
     mapa_syngenta = _clasificar_syngenta(productos_agro + con_marca, maestro_syngenta,
                                           aprendizajes_texto=aprendizajes_texto)
+    # Un agroquímico que nombra una marca de la DH solo puede ser NO si también nombra una marca ajena
+    # (un pack con Biofilm). Si no hay ninguna, la IA lo descartó por el principio activo que recordaba.
+    for p in _con_marca_syngenta(productos_agro, maestro_syngenta):
+        m = mapa_syngenta.get(p) or {}
+        if m.get("syngenta") == "NO" and not str(m.get("otra_marca") or "").strip():
+            m.update(syngenta="SI", justificacion="Nombra una marca de la DH y ninguna otra marca comercial")
+    # Y al revés: solo puede ser SI si el nombre incluye la marca del producto de la DH que le asignó
+    # ("ACEITE MSO MAX" no es "DASH MSO MAX").
+    from ..services.marcas import nombra_marca_de
+    for p, m in mapa_syngenta.items():
+        if m.get("syngenta") == "SI" and m.get("maestro") and "SYNG" not in str(p).upper() \
+                and not nombra_marca_de(p, m["maestro"]):
+            m.update(syngenta="NO", a_confirmar=m["maestro"], maestro=None,
+                     justificacion=f"Se parece a {m['maestro']} de la DH, pero no nombra la marca")
     for r in etapa1:
         if r.get("producto") in con_marca and mapa_syngenta.get(r["producto"], {}).get("syngenta") == "SI":
             r["agroquimico"] = "SI"     # producto Syngenta del maestro: es agroquímico
@@ -402,6 +421,8 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
                 "producto": nombre,
                 "agroquimico": "SI",
                 "syngenta": syng.get("syngenta", "REVISAR"),
+                "maestro": syng.get("maestro") if syng.get("syngenta") == "SI" else None,
+                "a_confirmar": syng.get("a_confirmar"),
                 # Para agroquímicos la justificación que importa es la de Syngenta
                 "justificacion": syng.get("justificacion") or r.get("justificacion", ""),
             })

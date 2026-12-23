@@ -82,7 +82,7 @@ def ejecutar_tabla_apertura(
             print(f"[Análisis Producto Ventas] Inyectando {len(items)} aprendizajes al clasificador IA")
     clasificaciones = clasificar_productos(productos_unicos, maestro_syngenta,
                                             aprendizajes_texto=aprendizajes_texto,
-                                            rubros=_rubros_por_articulo(df))
+                                            contexto=_contexto_por_articulo(df))
 
     # Conceptos detectados por la IA → fuera del análisis por producto.
     # Se guardan por expediente para que el Cruce CRM los reconozca también.
@@ -200,7 +200,8 @@ def ejecutar_tabla_apertura(
         "agroquimicos_path": path_agro,
         "syngenta_path": path_syngenta,
         "totales": totales,
-        "guardas": _guarda_sin_clasificar(reporte_clasificacion) + _control_apertura(tabla_apertura, totales),
+        "guardas": _guarda_sin_clasificar(reporte_clasificacion)
+                   + _guarda_syngenta_a_confirmar(reporte_clasificacion, clasificaciones, maestro_syngenta) + _control_apertura(tabla_apertura, totales),
     }
 
 
@@ -460,6 +461,46 @@ def _rubros_por_articulo(df: pd.DataFrame) -> dict:
         return {}
     r = df.loc[df["rubro"].notna() & (df["rubro"].astype(str).str.strip() != ""), ["articulo", "rubro"]]
     return r.groupby("articulo")["rubro"].agg(lambda s: s.value_counts().index[0]).to_dict()
+
+
+def _contexto_por_articulo(df: pd.DataFrame) -> dict:
+    """Lo que la facturación dice de cada producto, para la IA: el rubro del ERP y si se vende
+    en fracciones de unidad (1,5): eso descarta que sea una máquina o herramienta."""
+    ctx = {p: {"rubro_erp": r} for p, r in _rubros_por_articulo(df).items()}
+    if not df.empty and "cantidad" in df.columns:
+        cant = pd.to_numeric(df["cantidad"], errors="coerce").fillna(0).abs()
+        for p in df.loc[(cant % 1).between(0.01, 0.99), "articulo"].dropna().unique():
+            ctx.setdefault(p, {})["se_vende_en_fracciones"] = True
+    return ctx
+
+
+def _guarda_syngenta_a_confirmar(reporte: list, clasificaciones: list, maestro: list) -> list:
+    """Productos en los que el nombre no alcanza para asegurar si son Syngenta: a la vista, para que
+    los confirme el auditor. No cambia la clasificación."""
+    from .marcas import es_agro_no_syngenta, match_maestro, solo_otra_version
+    syn = {r["articulo"]: r.get("syngenta") for r in reporte if r.get("agroquimico") == "SI"}
+    no = match_maestro([p for p, v in syn.items() if v == "NO" and not es_agro_no_syngenta(p)], maestro or [])
+    otra = {c["producto"]: c["maestro"] for c in clasificaciones
+            if syn.get(c["producto"]) == "SI" and c.get("maestro") and solo_otra_version(c["producto"], c["maestro"], maestro)}
+    alertas = []
+    for casos, titulo, sugerencia in (
+        ({**{p: m["producto_maestro"] for p, m in no.items()},
+          **{c["producto"]: c["a_confirmar"] for c in clasificaciones
+             if c.get("a_confirmar") and syn.get(c["producto"]) == "NO"}},
+         "nombran una marca de la DH o se parecen a uno, y quedaron Syngenta NO",
+         "Suelen ser packs con otra marca o productos con nombre parecido. Si alguno es Syngenta, corregilo en la Clasificación."),
+        (otra, "quedaron Syngenta SI, pero en la DH esa marca solo figura con otra versión",
+         "Puede ser el nombre abreviado o un producto distinto. Si no es Syngenta, corregilo en la Clasificación."),
+    ):
+        if casos:
+            alertas.append({
+                "nivel": "info",
+                "titulo": f"Para confirmar: {len(casos)} producto(s) {titulo}",
+                "detalle": "; ".join(f"{p} (en la DH: {m})" for p, m in list(casos.items())[:8])
+                           + ("…" if len(casos) > 8 else "."),
+                "sugerencia": sugerencia,
+            })
+    return alertas
 
 
 def _guarda_sin_clasificar(reporte: list) -> list:

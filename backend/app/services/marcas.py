@@ -33,6 +33,31 @@ def es_agro_no_syngenta(producto) -> bool:
     return contiene_marca(producto, compilar_marcas(AGRO_NO_SYNGENTA))
 
 
+def nombra_marca_de(producto, producto_maestro) -> bool:
+    """El nombre facturado incluye la marca (primera palabra) del producto de la DH, también pegada
+    a otra palabra o con un error de tipeo ("ONDUTTY" por "ONDUTY")."""
+    from difflib import SequenceMatcher
+    palabras = lambda t: re.findall(r"[A-Z0-9]+", str(t or "").upper())
+    marca = (palabras(producto_maestro) or [""])[0]
+    return (marca in "".join(palabras(producto))
+            or any(len(marca) > 4 and SequenceMatcher(None, w, marca).ratio() >= 0.85 for w in palabras(producto)))
+
+
+_VERSIONES = {"PLUS", "XTRA", "EXTRA", "TOP", "GOLD", "MAX", "MAXX", "DUO", "ULTRA", "PRO", "NEO", "ACE",
+              "TRIPLE", "EVOLUTION", "INTEGRAL", "ADVANCED"}
+
+
+def solo_otra_version(producto, producto_maestro, maestro) -> bool:
+    """True si la DH solo tiene esa marca con un apellido (PLUS, XTRA, GOLD...) que el producto facturado
+    no nombra: puede ser una abreviatura del ERP u otro producto. No decide nada, es para avisar."""
+    palabras = lambda t: re.findall(r"[A-Z]+", str(t or "").upper())
+    marca = (palabras(producto_maestro) or [""])[0]
+    if not marca or "SYNG" in str(producto).upper():
+        return False
+    versiones = [set(palabras(m)[1:]) & _VERSIONES for m in maestro or [] if (palabras(m) or [""])[0] == marca]
+    return bool(versiones) and all(versiones) and not set().union(*versiones) & set(palabras(producto))
+
+
 def match_maestro(productos: Iterable[str], maestro: Iterable[str]) -> dict:
     """{producto facturado: {"producto_maestro", "criterio"}} para los que matchean.
 
