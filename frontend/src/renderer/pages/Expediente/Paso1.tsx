@@ -355,9 +355,12 @@ export default function Paso1({ expediente }: Props) {
         </div>
 
         {sinConfirmar.length > 0 && (
-          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 mb-3">
-            Antes de ejecutar, revisá y aprobá la interpretación de la IA de: {sinConfirmar.map((a: any) => a.nombre_original).join(', ')}.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded px-3 py-2 mb-3">
+            <p className="text-xs text-amber-800">
+              Antes de ejecutar, revisá y aprobá la interpretación de la IA de: {sinConfirmar.map((a: any) => a.nombre_original).join(', ')}.
+            </p>
+            <button type="button" className="btn-primary !text-xs" onClick={() => setPrevia(sinConfirmar[0].id)}>Revisar y aprobar</button>
+          </div>
         )}
 
         {/* ARCA — Tipos de Cambio se gestionan globalmente en Administración */}

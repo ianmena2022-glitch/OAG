@@ -78,15 +78,41 @@ def emails_ds(db: Session, ds_id: Optional[int]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def casilla_para(db: Session, exp: Optional[Expediente], user_id: Optional[int] = None) -> Optional[CasillaMail]:
-    """Casilla del auditor del expediente (o del usuario) y si no, la de uso general."""
+def casilla_general(db: Session) -> Optional[CasillaMail]:
+    """La casilla de uso general del sistema (nunca la personal de alguien, salvo que sea la marcada como general)."""
     q = db.query(CasillaMail).filter(CasillaMail.activa == True)  # noqa: E712
-    for uid in [exp.user_id if exp else None, user_id]:
-        if uid:
-            c = q.filter(CasillaMail.user_id == uid).first()
-            if c:
-                return c
-    return q.filter(CasillaMail.es_default == True).first() or q.first()  # noqa: E712
+    return (q.filter(CasillaMail.es_default == True).first()  # noqa: E712
+            or q.filter(CasillaMail.user_id.is_(None)).order_by(CasillaMail.id).first())
+
+
+def casilla_para(db: Session, exp: Optional[Expediente], user_id: Optional[int] = None) -> Optional[CasillaMail]:
+    """La casilla de quien manda el mail; si no conectó la suya, la general. Nunca la de otra persona."""
+    if user_id:
+        c = db.query(CasillaMail).filter(CasillaMail.activa == True,  # noqa: E712
+                                         CasillaMail.user_id == user_id).first()
+        if c:
+            return c
+    return casilla_general(db)
+
+
+def asignar_remitente(db: Session, m: EmailMensaje, user_id: int) -> bool:
+    """Un borrador sale desde la casilla de quien lo manda, no de quien lo armó (cambia también la firma)."""
+    if m.direccion != "out" or m.estado not in ("pendiente", "error"):
+        return False
+    nueva = casilla_para(db, None, user_id)
+    if not nueva or nueva.id == m.casilla_id:
+        return False
+    vieja = db.get(CasillaMail, m.casilla_id) if m.casilla_id else None
+    cuerpo = (m.cuerpo or "").rstrip()
+    firma_vieja = (vieja.firma or "").strip() if vieja else ""
+    firma_nueva = (nueva.firma or "").strip()
+    quitada = bool(firma_vieja) and cuerpo.endswith(f"\n{firma_vieja}")
+    if quitada:
+        cuerpo = cuerpo[:-len(firma_vieja)].rstrip()
+    if firma_nueva and (quitada or not firma_vieja) and not cuerpo.endswith(firma_nueva):
+        cuerpo = f"{cuerpo}\n\n{firma_nueva}"
+    m.casilla_id, m.de, m.cuerpo = nueva.id, nueva.email, cuerpo
+    return True
 
 
 def con_referencia(asunto: str, exp_id: Optional[int]) -> str:

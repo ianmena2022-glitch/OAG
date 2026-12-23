@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from ...core.database import get_db
@@ -50,6 +50,74 @@ def _casilla_json(c: CasillaMail, usuarios: dict) -> dict:
 
 def _usuarios(db: Session) -> dict:
     return {u.id: u.nombre for u in db.query(User.id, User.nombre).all()}
+
+
+# ── Mi correo: cada persona conecta su casilla para que sus mails salgan desde ahí ──────────
+def _rol(u: User) -> str:
+    return u.role.value if hasattr(u.role, "value") else str(u.role)
+
+
+_SIN_CASILLA = ("SYNGENTA", "LECTOR")   # no mandan mails: no se les pide
+
+
+def _mia(db: Session, u: User) -> Optional[CasillaMail]:
+    return db.query(CasillaMail).filter(CasillaMail.activa == True,  # noqa: E712
+                                        CasillaMail.user_id == u.id).first()
+
+
+class MiCasillaIn(BaseModel):
+    email: str
+    password: str
+
+
+@router.get("/mi-casilla")
+def mi_casilla(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    base = ms.casilla_general(db)
+    if _rol(u) in _SIN_CASILLA or not base:
+        return {"falta": False}
+    c = _mia(db, u)
+    rota = bool(c and c.ultimo_error and "auth" in c.ultimo_error.lower())   # cambió la contraseña
+    dominio = base.email.split("@")[-1].lower()
+    email = c.email if c else (u.email if u.email.lower().endswith("@" + dominio) else "")
+    return {"falta": not c or rota, "rota": rota, "dominio": dominio, "email": email}
+
+
+@router.post("/mi-casilla")
+def conectar_mi_casilla(data: MiCasillaIn, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    base = ms.casilla_general(db)
+    if _rol(u) in _SIN_CASILLA or not base:
+        raise HTTPException(400, "No hay una casilla general configurada")
+    email, dominio = data.email.strip().lower(), base.email.split("@")[-1].lower()
+    if not email.endswith("@" + dominio):
+        raise HTTPException(400, f"Tiene que ser tu correo @{dominio}")
+    if not data.password:
+        raise HTTPException(400, "Falta la contraseña de tu correo")
+    c = db.query(CasillaMail).filter(func.lower(CasillaMail.email) == email) \
+        .order_by(CasillaMail.activa.desc(), CasillaMail.id).first()
+    es_general = bool(c and c.id == base.id)
+    if c and c.user_id and c.user_id != u.id:
+        raise HTTPException(400, "Ese correo ya lo conectó otra persona")
+    if es_general and _rol(u) not in ("ADMIN", "TECNICO"):
+        raise HTTPException(400, "Ese es el correo general del sistema: lo conecta el administrador")
+    # Se prueba antes de guardar: mismos servidores que la casilla general, solo cambia usuario y contraseña
+    prueba = CasillaMail(nombre=u.nombre, email=email, usuario=email, password_enc=ms.cifrar(data.password),
+                         smtp_host=base.smtp_host, smtp_port=base.smtp_port, smtp_seguridad=base.smtp_seguridad,
+                         imap_host=base.imap_host, imap_port=base.imap_port, firma=u.nombre,
+                         user_id=u.id, es_default=False, activa=True)
+    r = ms.probar_casilla(prueba)
+    if r.get("smtp") != "ok" or r.get("imap") != "ok":
+        fallo = next(v for v in (r.get("smtp"), r.get("imap")) if v != "ok")
+        motivo = "la contraseña o el correo no son correctos" if "auth" in fallo.lower() else fallo[:200]
+        raise HTTPException(400, f"No se pudo conectar: {motivo}")
+    db.query(CasillaMail).filter(CasillaMail.user_id == u.id, func.lower(CasillaMail.email) != email) \
+        .update({"activa": False}, synchronize_session=False)
+    if c:
+        c.usuario, c.password_enc, c.user_id, c.activa, c.ultimo_error = email, prueba.password_enc, u.id, True, None
+        c.es_default = c.es_default or es_general   # la general sigue siendo la general
+    else:
+        db.add(prueba)
+    db.commit()
+    return {"ok": True, "email": email}
 
 
 @router.get("/casillas")
@@ -230,7 +298,8 @@ def mensajes(carpeta: str = "entrada", expediente_id: Optional[int] = None, q: O
 @router.get("/mensajes/{mid}")
 def mensaje(mid: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     m = _msg(db, u, mid)
-    if ms.completar_destinatario(db, m):   # contactos cargados después de armar el borrador
+    # contactos cargados después de armar el borrador, y remitente = quien lo está revisando
+    if any([ms.completar_destinatario(db, m), ms.asignar_remitente(db, m, u.id)]):
         db.commit()
     exps = {m.expediente_id: db.get(Expediente, m.expediente_id)} if m.expediente_id else {}
     return _msg_json(m, exps, completo=True)
@@ -333,6 +402,7 @@ def enviar(mid: int, db: Session = Depends(get_db), u: User = Depends(get_curren
             if f:
                 archivos.append((f.nombre, drive.leer(f)))
     try:
+        ms.asignar_remitente(db, m, u.id)
         ms.enviar(db, m, archivos)
         m.user_id = m.user_id or u.id
         db.commit()

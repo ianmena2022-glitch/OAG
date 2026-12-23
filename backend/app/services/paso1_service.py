@@ -262,6 +262,30 @@ def clave_comprobante(tipo: str, letra: str, numero: str) -> str:
     return f"{tipo}{letra or ''}-{numero}"
 
 
+def _completar_cuit_desde_arca(gestion: list, arca: list) -> int:
+    """El ERP sin CUIT de cliente (algunos lo dan aparte) se completa con el que informa ARCA para
+    el mismo comprobante. Si el ERP no informa la letra, vale si todas las letras de ese número
+    son del mismo cliente. Devuelve cuántos renglones completó."""
+    por_key, sin_letra = {}, {}
+    for r in arca:
+        if r.get("cuit_cliente"):
+            por_key[r["key"]] = r["cuit_cliente"]
+            sin_letra.setdefault((r["tipo"], r["numero"]), set()).add(r["cuit_cliente"])
+    completados = 0
+    for r in gestion:
+        actual = str(r.get("cuit_cliente") or "").strip()
+        if actual and actual.lower() != "nan":
+            continue
+        cuit = por_key.get(r.get("key"))
+        if not cuit and r.get("key") == clave_comprobante(r.get("tipo"), "", r.get("numero")):
+            posibles = sin_letra.get((r.get("tipo"), r.get("numero"))) or set()
+            cuit = next(iter(posibles)) if len(posibles) == 1 else None
+        if cuit:
+            r["cuit_cliente"] = cuit
+            completados += 1
+    return completados
+
+
 def normalizar_tipo_comprobante(tipo) -> str:
     if tipo is None or (isinstance(tipo, float) and pd.isna(tipo)):
         return "FC"
@@ -1028,14 +1052,7 @@ def ejecutar_paso1(
 
     # CUIT del cliente: si el listado del DS no lo trae, se completa desde ARCA
     # por número de comprobante (más seguro que buscarlo por nombre)
-    cuit_arca = {r["key"]: r.get("cuit_cliente") for r in registros_arca if r.get("cuit_cliente")}
-    completados = 0
-    for r in all_registros_gestion:
-        if not str(r.get("cuit_cliente") or "").strip() or str(r.get("cuit_cliente")).lower() == "nan":
-            c = cuit_arca.get(r.get("key"))
-            if c:
-                r["cuit_cliente"] = c
-                completados += 1
+    completados = _completar_cuit_desde_arca(all_registros_gestion, registros_arca)
     if completados:
         diag_gestion["cuit_desde_arca"] = completados
 

@@ -322,6 +322,8 @@ export const tablasAPI = {
 
 export const mailAPI = {
   estado: () => api.get('/api/mail/estado'),
+  miCasilla: () => api.get('/api/mail/mi-casilla'),
+  conectarMiCasilla: (d: { email: string; password: string }) => api.post('/api/mail/mi-casilla', d),
   casillas: () => api.get('/api/mail/casillas'),
   crearCasilla: (d: any) => api.post('/api/mail/casillas', d),
   editarCasilla: (id: number, d: any) => api.put(`/api/mail/casillas/${id}`, d),
