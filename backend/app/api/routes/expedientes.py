@@ -305,6 +305,17 @@ def _verificar_subida(upload_dir: str, nombre: str, content: bytes):
             os.remove(tmp)
 
 
+def _mismo_archivo(db: Session, exp_id: int, tipo, content: bytes):
+    """El archivo ya cargado con el mismo contenido (aunque tenga otro nombre), o None."""
+    for a in db.query(Archivo).filter(Archivo.expediente_id == exp_id, Archivo.tipo == tipo,
+                                      Archivo.size_bytes == len(content)):
+        if os.path.exists(a.path):
+            with open(a.path, "rb") as f:
+                if f.read() == content:
+                    return a
+    return None
+
+
 @router.post("/{exp_id}/archivos")
 def subir_archivo(
     exp_id: int,
@@ -336,6 +347,14 @@ def subir_archivo(
             if os.path.exists(old.path):
                 os.remove(old.path)
             db.delete(old)
+
+    # El mismo archivo del ERP subido dos veces se cargaría dos veces: se reconoce por su contenido
+    if tipo == TipoArchivo.BAJADA_GESTION:
+        ya = _mismo_archivo(db, exp_id, tipo, content)
+        if ya:
+            if tabla_pdf and os.path.exists(tabla_pdf):
+                os.remove(tabla_pdf)
+            return {"id": ya.id, "tipo": tipo, "nombre": ya.nombre_original, "size": ya.size_bytes, "ya_estaba": True}
 
     path = os.path.join(upload_dir, filename)
     with open(path, "wb") as f:

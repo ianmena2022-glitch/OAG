@@ -80,6 +80,10 @@ export default function Paso1({ expediente }: Props) {
     try {
       const r = await expedientesAPI.subirArchivo(expediente.id, 'BAJADA_GESTION', file)
       qc.invalidateQueries({ queryKey: ['expediente', String(expediente.id)] })
+      if (r.data?.ya_estaba) {
+        push('success', `"${file.name}" ya estaba cargado: no se subió de nuevo`)
+        return
+      }
       push('success', `"${file.name}" cargado: confirmá sus columnas`)
       if (r.data?.id) setPrevia(r.data.id)   // abre la vista previa apenas se sube
     } catch (err: any) {
@@ -321,13 +325,21 @@ export default function Paso1({ expediente }: Props) {
                   className="flex items-center gap-2 px-3 py-2 rounded-lg border border-green-200 bg-green-50/50"
                 >
                   <FileText size={13} className="text-green-700 flex-shrink-0" />
-                  <span className="text-xs font-medium text-oag-text flex-1 truncate" title={a.nombre_original}>
-                    {a.nombre_original}
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-xs font-medium text-oag-text truncate" title={a.nombre_original}>
+                      {a.nombre_original}
+                    </span>
+                    {aprobadaArchivo(a) && <VerificadoPor conf={a.config_lectura} diag={diagPorArchivo(a.nombre_original)} />}
                   </span>
                   {a.size_bytes && (
                     <span className="text-xs text-oag-muted flex-shrink-0">{formatSize(a.size_bytes)}</span>
                   )}
-                  {aprobadaArchivo(a) ? null : (
+                  {aprobadaArchivo(a) ? (
+                    <button type="button" onClick={() => setPrevia(a.id)} title={`Ver o cambiar. ${resumenLectura(a.config_lectura)}`}
+                      className="text-[11px] px-1.5 py-0.5 rounded bg-green-600 text-white font-medium flex-shrink-0 flex items-center gap-1 hover:bg-green-700">
+                      <CheckCircle size={11} /> verificado
+                    </button>
+                  ) : (
                     <button type="button" onClick={() => setPrevia(a.id)}
                       className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium flex-shrink-0">revisar interpretación de la IA</button>
                   )}
@@ -345,9 +357,7 @@ export default function Paso1({ expediente }: Props) {
                     )}
                   </button>}
                 </div>
-                {aprobadaArchivo(a)
-                  ? <LecturaConfirmada conf={a.config_lectura} diag={diagPorArchivo(a.nombre_original)} onVer={() => setPrevia(a.id)} />
-                  : <DiagnosticoArchivo item={diagPorArchivo(a.nombre_original)} />}
+                {!aprobadaArchivo(a) && <DiagnosticoArchivo item={diagPorArchivo(a.nombre_original)} />}
                 </div>
               ))}
             </div>
@@ -517,22 +527,20 @@ export default function Paso1({ expediente }: Props) {
 const MONEDA_TXT: Record<string, string> = { ARS: 'todo en pesos', USD: 'todo en dólares', COLUMNA: 'según columna (moneda o cotización)' }
 
 /** Resumen corto de un archivo de gestión con la lectura confirmada por el auditor. */
-function LecturaConfirmada({ conf, diag, onVer }: { conf: any; diag?: any; onVer: () => void }) {
+function resumenLectura(conf: any) {
+  const usd = conf.moneda_modo === 'COLUMNA' && conf.valores_usd?.length ? ` (USD: ${conf.valores_usd.join(', ')})` : ''
+  return `${conf.hoja ? `Hoja: ${conf.hoja}. ` : ''}Moneda: ${MONEDA_TXT[conf.moneda_modo] || conf.moneda_modo}${usd}.`
+}
+
+/** Quién aprobó la interpretación del archivo, en chico debajo del nombre. */
+function VerificadoPor({ conf, diag }: { conf: any; diag?: any }) {
   const fecha = conf.confirmado_en ? new Date(conf.confirmado_en + (conf.confirmado_en.endsWith('Z') ? '' : 'Z')).toLocaleDateString('es-AR') : ''
-  // El diagnóstico es de la última corrida: si fue antes de confirmar, todavía no aplica
-  const aplicado = diag?.metodo === 'confirmado'
+  // El diagnóstico es de la última corrida: si fue antes de aprobar, todavía no aplica
+  const filas = diag?.metodo === 'confirmado'
+    ? ` · ${Number(diag.registros_procesados).toLocaleString('es-AR')} de ${Number(diag.filas_en_archivo).toLocaleString('es-AR')} filas leídas` : ''
   return (
-    <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs px-3 py-1.5 rounded border border-green-200 bg-green-50/40 text-green-900">
-      <CheckCircle size={12} className="text-green-700 flex-shrink-0" />
-      <span>Interpretación de la IA aprobada{conf.corregido ? ' (con correcciones)' : ''}{conf.confirmado_por_nombre ? ` por ${conf.confirmado_por_nombre}` : ''}{fecha ? ` el ${fecha}` : ''}</span>
-      {conf.hoja && <span className="text-oag-muted">· hoja: {conf.hoja}</span>}
-      <span className="text-oag-muted">· moneda: {MONEDA_TXT[conf.moneda_modo] || conf.moneda_modo}{conf.moneda_modo === 'COLUMNA' && conf.valores_usd?.length ? ` (USD: ${conf.valores_usd.join(', ')})` : ''}</span>
-      {aplicado ? (
-        <span className="text-oag-muted">· {Number(diag.registros_procesados).toLocaleString('es-AR')} de {Number(diag.filas_en_archivo).toLocaleString('es-AR')} filas leídas</span>
-      ) : (
-        <span className="text-amber-800">· ejecutá el paso para aplicarlas</span>
-      )}
-      <button type="button" onClick={onVer} className="ml-auto text-oag-blue hover:underline">ver o cambiar</button>
-    </div>
+    <span className="block text-[10px] text-oag-muted truncate">
+      Verificado{conf.confirmado_por_nombre ? ` por ${conf.confirmado_por_nombre}` : ''}{fecha ? ` el ${fecha}` : ''}{conf.corregido ? ' (con correcciones)' : ''}{filas}
+    </span>
   )
 }

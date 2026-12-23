@@ -925,6 +925,40 @@ def _deduplicar_gestion(registros: list) -> list:
     return resultado
 
 
+def _quitar_repetidos_entre_archivos(registros: list, diag: dict) -> list:
+    """
+    El DS manda después lo que faltaba, y a veces ese archivo repite comprobantes del original.
+    Si un comprobante viene igual en dos archivos (mismo total, o los renglones de uno están
+    todos en el otro) se cuenta una sola vez; si viene con importes distintos se suman (pueden
+    ser renglones partidos). Los dos casos quedan anotados: nada se saca sin avisar.
+    """
+    from collections import Counter, defaultdict
+    grupos = defaultdict(lambda: defaultdict(list))
+    for r in registros:
+        cuit = "".join(c for c in str(r.get("cuit_cliente") or "") if c.isdigit())
+        grupos[(r["key"], cuit or str(r.get("cliente") or "").strip().upper())][r.get("archivo")].append(r)
+
+    sacar = set()
+    for (key, _cli), por_archivo in grupos.items():
+        if len(por_archivo) < 2:
+            continue
+        quedan, repetido, distinto = [], False, False
+        for filas in sorted(por_archivo.values(), key=len, reverse=True):   # primero el más detallado
+            montos = Counter(round(abs(f["monto_original"]), 2) for f in filas)
+            total = sum(abs(f["monto_original"]) for f in filas)
+            if any(abs(total - t) <= 1.0 or not (montos - m) for m, t in quedan):
+                sacar.update(id(f) for f in filas)
+                repetido = True
+            else:
+                distinto = distinto or bool(quedan)
+                quedan.append((montos, total))
+        if repetido:
+            diag.setdefault("repetidos_entre_archivos", []).append(key)
+        if distinto:
+            diag.setdefault("sumados_entre_archivos", []).append(key)
+    return [r for r in registros if id(r) not in sacar]
+
+
 def _agregar_por_comprobante(registros: list) -> list:
     """
     Agrupa registros de Gestión por clave (tipo+numero+CUIT) y suma los montos.
@@ -1085,6 +1119,7 @@ def ejecutar_paso1(
 
     # Deduplicar registros inter-archivo (mismo comprobante en Facturas + NC/ND separados)
     all_registros_gestion = _deduplicar_gestion(all_registros_gestion)
+    all_registros_gestion = _quitar_repetidos_entre_archivos(all_registros_gestion, diag_gestion)
 
     # Agregar líneas de producto → un registro por comprobante
     filas_gestion_raw = len(all_registros_gestion)
@@ -1387,7 +1422,7 @@ def _calibrar_moneda_con_arca(registros: list, registros_arca: list, diag: dict)
         acc[1] += alt if alt is not None else r["monto_usd"]
         acc[2] = acc[2] or alt is not None
 
-    usar_alt = set()
+    votos = {}
     for archivo, comps in por_archivo.items():
         votos_def = votos_alt = 0
         for key, (v_def, v_alt, ambiguo) in comps.items():
@@ -1403,7 +1438,17 @@ def _calibrar_moneda_con_arca(registros: list, registros_arca: list, diag: dict)
                 votos_alt += 1
             elif e_def < e_alt:
                 votos_def += 1
-        if votos_alt >= 5 and votos_alt > 2 * votos_def:
+        votos[archivo] = (votos_alt, votos_def)
+
+    # Un archivo chico (lo que faltaba, mandado después) no junta comprobantes para decidir
+    # solo: toma lo que dicen todos los archivos del DS juntos.
+    def _alcanza(alt_, def_):
+        return alt_ >= 5 and alt_ > 2 * def_
+
+    juntos = (sum(v[0] for v in votos.values()), sum(v[1] for v in votos.values()))
+    usar_alt = set()
+    for archivo, (votos_alt, votos_def) in votos.items():
+        if _alcanza(votos_alt, votos_def) or (votos_alt + votos_def < 5 and votos_alt >= votos_def and _alcanza(*juntos)):
             usar_alt.add(archivo)
             print(f"[GESTION] '{archivo}': los montos en U$S ya están en dólares "
                   f"(coincide con ARCA en {votos_alt} comprobantes vs {votos_def})")
@@ -1644,6 +1689,21 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict, conciliacion: 
             ),
             "sugerencia": "Revisalos como posible hallazgo de exclusividad: pedile al DS el detalle de la operación.",
         })
+
+    for clave, titulo, sugerencia in (
+        ("repetidos_entre_archivos", "comprobante(s) venían repetidos en más de un archivo del ERP: se contaron una sola vez",
+         "Si no eran repetidos sino renglones distintos, subí los renglones juntos en un solo archivo."),
+        ("sumados_entre_archivos", "comprobante(s) están en más de un archivo con importes distintos: se sumaron",
+         "Si el segundo archivo es una corrección y no un agregado, sacá esos comprobantes del primero y volvé a ejecutar."),
+    ):
+        keys = sorted(set(diag.get(clave) or []))
+        if keys:
+            revision.append({
+                "nivel": "warning",
+                "titulo": f"{len(keys)} {titulo}",
+                "detalle": ", ".join(keys[:30]) + (f" y {len(keys) - 30} más." if len(keys) > 30 else "."),
+                "sugerencia": sugerencia,
+            })
 
     return {"criticas": criticas, "revision": revision}
 
