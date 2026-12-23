@@ -263,6 +263,8 @@ function Editor({ m, onCambio }: { m: any; onCambio: () => void }) {
     setF({ para: m.para || '', cc: m.cc || '', asunto: m.asunto || '', cuerpo: m.cuerpo || '' })
     setAdj((m.adjuntos || []).map((a: any) => a.drive_id).filter(Boolean))
   }, [m.id])
+  // Si se cargan los contactos del DS con el borrador abierto, se completa el destinatario
+  useEffect(() => { if (m.para) setF((x) => (x.para.trim() ? x : { ...x, para: m.para })) }, [m.para])
 
   const guardar = () => mailAPI.editar(m.id, { ...f, asunto: completar(f.asunto, vals), cuerpo: completar(f.cuerpo, vals), adjuntos_drive: adj, ...(reunionDe(vals) ? { reunion: reunionDe(vals) } : {}) })
   const accion = async (tipo: 'guardar' | 'enviar' | 'descartar') => {

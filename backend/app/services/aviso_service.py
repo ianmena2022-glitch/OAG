@@ -1,4 +1,5 @@
-"""Avisos al auditor y al supervisor: en la plataforma y, si hay casilla, por mail."""
+"""Avisos al equipo: solo dentro de la plataforma. No se mandan mails internos a la gente de O&G:
+eso se maneja por fuera del sistema."""
 from sqlalchemy.orm import Session
 
 from ..models.notificacion import Notificacion
@@ -21,24 +22,3 @@ def avisar(db: Session, user_ids: list[int], exp: Expediente, texto: str, actor:
     for uid in ids:
         db.add(Notificacion(user_id=uid, expediente_id=exp.id, texto=texto))
     db.flush()
-    # Mail (best effort): sale de la casilla de quien hace la acción
-    try:
-        from . import mail_service as ms
-        from ..models.mail import EmailMensaje
-        casilla = ms.casilla_para(db, exp, actor.id if actor else None)
-        if not casilla:
-            return
-        for uid in ids:
-            dest = db.get(User, uid)
-            if not dest or not dest.email:
-                continue
-            m = EmailMensaje(direccion="out", estado="pendiente", expediente_id=exp.id,
-                             distribuidor_id=exp.distribuidor_id, casilla_id=casilla.id, de=casilla.email,
-                             para=dest.email, cc="", asunto=f"[O&G] {exp.nombre_distribuidor} {exp.anio_analisis}: aviso",
-                             cuerpo=f"Hola {dest.nombre},\n\n{texto}\n\nO&G Auditorías", etapa=exp.etapa,
-                             user_id=actor.id if actor else None, adjuntos=[])
-            db.add(m)
-            db.flush()
-            ms.enviar(db, m)
-    except Exception as e:
-        print(f"[aviso] mail: {e}")

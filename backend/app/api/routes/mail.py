@@ -230,6 +230,8 @@ def mensajes(carpeta: str = "entrada", expediente_id: Optional[int] = None, q: O
 @router.get("/mensajes/{mid}")
 def mensaje(mid: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
     m = _msg(db, u, mid)
+    if ms.completar_destinatario(db, m):   # contactos cargados después de armar el borrador
+        db.commit()
     exps = {m.expediente_id: db.get(Expediente, m.expediente_id)} if m.expediente_id else {}
     return _msg_json(m, exps, completo=True)
 

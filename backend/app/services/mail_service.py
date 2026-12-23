@@ -234,6 +234,28 @@ def armar_desde_plantilla(db: Session, exp: Expediente, pl: PlantillaMail, user_
     return m
 
 
+def completar_destinatario(db: Session, m: EmailMensaje) -> bool:
+    """Un borrador armado antes de cargar los contactos del DS se completa solo: destinatario y saludo.
+    Solo toca lo que sigue vacío, así no pisa lo que ya escribió quien lo revisa."""
+    if m.direccion != "out" or m.estado not in ("pendiente", "error") or not (m.expediente_id and m.plantilla_id):
+        return False
+    pl = db.get(PlantillaMail, m.plantilla_id)
+    exp = db.get(Expediente, m.expediente_id)
+    if not pl or not exp or pl.destinatario != "ds":
+        return False
+    cambio = False
+    if not (m.para or "").strip():
+        para = ", ".join(emails_ds(db, exp.distribuidor_id))
+        if para:
+            m.para, cambio = para, True
+    if "{{contactos}}" in (pl.cuerpo or "").replace(" ", ""):
+        nombres = variables(db, exp)["contactos"]
+        nuevo = re.sub(r"(?m)^(Estimad[oa]s),", lambda g: f"{g.group(1)} {nombres},", m.cuerpo or "", count=1)
+        if nombres and nuevo != m.cuerpo:
+            m.cuerpo, cambio = nuevo, True
+    return cambio
+
+
 def borrador_por_etapa(db: Session, exp: Expediente, user_id: Optional[int],
                        etapa: Optional[str] = None) -> list[EmailMensaje]:
     """Deja listo (para aprobar) el mail de la plantilla de una etapa."""

@@ -14,8 +14,16 @@ export const fechaTexto = (v: string) => {
   const d = new Date(+m[1], +m[2] - 1, +m[3])
   return `${DIAS[d.getDay()]} ${+m[3]} de ${MESES[+m[2] - 1]} a las ${m[4]}.${m[5]} hs.`
 }
+/** Los datos que son fechas se eligen en un calendario. Cuando son varias ("fechas_…") se guardan separadas por "|". */
+const esFecha = (k: string) => k.startsWith('fecha')
+const esVarias = (k: string) => k.startsWith('fechas')
+const vacio = (v?: string) => !(v || '').replace(/\|/g, '').trim()
+export const valorTexto = (k: string, v: string) => {
+  if (!esFecha(k)) return v.trim()
+  return v.split('|').filter(Boolean).map(fechaTexto).join(' o ')
+}
 export const completar = (t: string, v: Record<string, string>) =>
-  (t || '').replace(RE, (m, k) => (v[k]?.trim() ? (k === 'fecha_reunion' ? fechaTexto(v[k]) : v[k].trim()) : m))
+  (t || '').replace(RE, (m, k) => (vacio(v[k]) ? m : valorTexto(k, v[k])))
 /** Datos de la reunión para la invitación de calendario y la Agenda */
 export const reunionDe = (v: Record<string, string>) =>
   v.fecha_reunion ? { inicio: v.fecha_reunion, link: v.link_reunion || '' } : undefined
@@ -25,13 +33,36 @@ const MEET = /^https?:\/\/meet\.google\.com\/\S+$/i
 export const campoInvalido = (k: string, v?: string) => k === 'link_reunion' && !!v?.trim() && !MEET.test(v.trim())
 /** Falta completar algún dato o alguno es inválido (no deja enviar el mail) */
 export const faltanCampos = (campos: string[], v: Record<string, string>) =>
-  campos.some((k) => !v[k]?.trim() || campoInvalido(k, v[k]))
+  campos.some((k) => vacio(v[k]) || campoInvalido(k, v[k]))
 
 const ETIQUETA: Record<string, [string, string]> = {
-  fecha_propuesta: ['Fecha propuesta', 'Lunes 5 de Enero a las 14.00 hs.'],
+  fecha_propuesta: ['Fecha propuesta', ''],
   fecha_reunion: ['Fecha y hora de la reunión (se manda la invitación de calendario y queda en la Agenda)', ''],
   link_reunion: ['Link de Meet (obligatorio)', 'https://meet.google.com/abc-defg-hij'],
-  fechas_propuestas: ['Fechas propuestas', 'Martes 11 de Agosto a las 11.00 hs. o Viernes 14 de Agosto a las 14.00 hs.'],
+  fechas_propuestas: ['Fechas propuestas', ''],
+}
+
+/** Una o varias fechas con calendario; abajo se ve cómo queda escrito en el mail. */
+function Fechas({ campo, valor, onChange }: { campo: string; valor: string; onChange: (v: string) => void }) {
+  const fechas = esVarias(campo) ? (valor || '|').split('|') : [valor]
+  const poner = (i: number, x: string) => onChange(fechas.map((f, j) => (j === i ? x : f)).join('|'))
+  return (
+    <div className="space-y-1">
+      {fechas.map((f, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <input className="input-field" type="datetime-local" value={f} onChange={(e) => poner(i, e.target.value)} />
+          {fechas.length > 2 && (
+            <button type="button" className="text-xs text-oag-muted hover:text-red-700"
+              onClick={() => onChange(fechas.filter((_, j) => j !== i).join('|'))}>Quitar</button>
+          )}
+        </div>
+      ))}
+      {esVarias(campo) && (
+        <button type="button" className="text-[11px] text-oag-blue underline" onClick={() => onChange([...fechas, ''].join('|'))}>+ Agregar otra fecha</button>
+      )}
+      {!vacio(valor) && <p className="text-[11px] text-oag-muted">En el mail: {valorTexto(campo, valor)}</p>}
+    </div>
+  )
 }
 
 export default function CamposMail({ campos, valores, onChange }: {
@@ -46,9 +77,10 @@ export default function CamposMail({ campos, valores, onChange }: {
         return (
           <div key={k}>
             <label className="label">{label}</label>
-            <input className="input-field" type={k === 'fecha_reunion' ? 'datetime-local' : 'text'} value={valores[k] || ''}
-              placeholder={ej ? `Ej.: ${ej}` : ''} onChange={(e) => onChange({ ...valores, [k]: e.target.value })} />
-            {k === 'fecha_reunion' && valores[k] && <p className="text-[11px] text-oag-muted mt-0.5">En el mail: {fechaTexto(valores[k])}</p>}
+            {esFecha(k)
+              ? <Fechas campo={k} valor={valores[k] || ''} onChange={(x) => onChange({ ...valores, [k]: x })} />
+              : <input className="input-field" type="text" value={valores[k] || ''}
+                  placeholder={ej ? `Ej.: ${ej}` : ''} onChange={(e) => onChange({ ...valores, [k]: e.target.value })} />}
             {k === 'link_reunion' && (
               <p className={`text-[11px] mt-0.5 ${campoInvalido(k, valores[k]) ? 'text-red-700' : 'text-oag-muted'}`}>
                 {campoInvalido(k, valores[k]) ? 'Tiene que ser un link de Google Meet (https://meet.google.com/…). ' : 'Creá la reunión en Meet y pegá el link acá. '}
