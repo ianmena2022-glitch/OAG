@@ -23,7 +23,7 @@ from email.message import EmailMessage
 from email.utils import getaddresses, make_msgid, parsedate_to_datetime, formataddr
 from typing import Optional
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from ..core.config import settings
@@ -85,14 +85,19 @@ def casilla_general(db: Session) -> Optional[CasillaMail]:
             or q.filter(CasillaMail.user_id.is_(None)).order_by(CasillaMail.id).first())
 
 
+def casilla_propia(db: Session, user_id: int) -> Optional[CasillaMail]:
+    """La casilla de una persona: la que tiene asignada o la del correo con el que se creó su cuenta."""
+    q = db.query(CasillaMail).filter(CasillaMail.activa == True)  # noqa: E712
+    c = q.filter(CasillaMail.user_id == user_id).first()
+    u = None if c else db.get(User, user_id)
+    if u and u.email:
+        c = q.filter(func.lower(CasillaMail.email) == u.email.strip().lower()).first()
+    return c
+
+
 def casilla_para(db: Session, exp: Optional[Expediente], user_id: Optional[int] = None) -> Optional[CasillaMail]:
     """La casilla de quien manda el mail; si no conectó la suya, la general. Nunca la de otra persona."""
-    if user_id:
-        c = db.query(CasillaMail).filter(CasillaMail.activa == True,  # noqa: E712
-                                         CasillaMail.user_id == user_id).first()
-        if c:
-            return c
-    return casilla_general(db)
+    return (casilla_propia(db, user_id) if user_id else None) or casilla_general(db)
 
 
 def asignar_remitente(db: Session, m: EmailMensaje, user_id: int) -> bool:

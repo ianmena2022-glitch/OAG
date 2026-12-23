@@ -60,45 +60,39 @@ def _rol(u: User) -> str:
 _SIN_CASILLA = ("SYNGENTA", "LECTOR")   # no mandan mails: no se les pide
 
 
-def _mia(db: Session, u: User) -> Optional[CasillaMail]:
-    return db.query(CasillaMail).filter(CasillaMail.activa == True,  # noqa: E712
-                                        CasillaMail.user_id == u.id).first()
+def _correo_de_cuenta(db: Session, u: User):
+    """(casilla general, correo de la cuenta) si esta persona tiene un correo propio para conectar."""
+    base = ms.casilla_general(db)
+    email = (u.email or "").strip().lower()
+    if _rol(u) in _SIN_CASILLA or not base or not email.endswith("@" + base.email.split("@")[-1].lower()):
+        return base, None
+    return base, email
 
 
 class MiCasillaIn(BaseModel):
-    email: str
     password: str
 
 
 @router.get("/mi-casilla")
 def mi_casilla(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
-    base = ms.casilla_general(db)
-    if _rol(u) in _SIN_CASILLA or not base:
+    _base, email = _correo_de_cuenta(db, u)
+    if not email:
         return {"falta": False}
-    c = _mia(db, u)
+    c = ms.casilla_propia(db, u.id)
     rota = bool(c and c.ultimo_error and "auth" in c.ultimo_error.lower())   # cambió la contraseña
-    dominio = base.email.split("@")[-1].lower()
-    email = c.email if c else (u.email if u.email.lower().endswith("@" + dominio) else "")
-    return {"falta": not c or rota, "rota": rota, "dominio": dominio, "email": email}
+    return {"falta": not c or rota, "rota": rota, "email": email}
 
 
 @router.post("/mi-casilla")
 def conectar_mi_casilla(data: MiCasillaIn, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
-    base = ms.casilla_general(db)
-    if _rol(u) in _SIN_CASILLA or not base:
-        raise HTTPException(400, "No hay una casilla general configurada")
-    email, dominio = data.email.strip().lower(), base.email.split("@")[-1].lower()
-    if not email.endswith("@" + dominio):
-        raise HTTPException(400, f"Tiene que ser tu correo @{dominio}")
+    base, email = _correo_de_cuenta(db, u)
+    if not email:
+        raise HTTPException(400, "Tu cuenta no está creada con un correo del dominio de la empresa")
     if not data.password:
         raise HTTPException(400, "Falta la contraseña de tu correo")
     c = db.query(CasillaMail).filter(func.lower(CasillaMail.email) == email) \
         .order_by(CasillaMail.activa.desc(), CasillaMail.id).first()
     es_general = bool(c and c.id == base.id)
-    if c and c.user_id and c.user_id != u.id:
-        raise HTTPException(400, "Ese correo ya lo conectó otra persona")
-    if es_general and _rol(u) not in ("ADMIN", "TECNICO"):
-        raise HTTPException(400, "Ese es el correo general del sistema: lo conecta el administrador")
     # Se prueba antes de guardar: mismos servidores que la casilla general, solo cambia usuario y contraseña
     prueba = CasillaMail(nombre=u.nombre, email=email, usuario=email, password_enc=ms.cifrar(data.password),
                          smtp_host=base.smtp_host, smtp_port=base.smtp_port, smtp_seguridad=base.smtp_seguridad,
@@ -107,7 +101,7 @@ def conectar_mi_casilla(data: MiCasillaIn, db: Session = Depends(get_db), u: Use
     r = ms.probar_casilla(prueba)
     if r.get("smtp") != "ok" or r.get("imap") != "ok":
         fallo = next(v for v in (r.get("smtp"), r.get("imap")) if v != "ok")
-        motivo = "la contraseña o el correo no son correctos" if "auth" in fallo.lower() else fallo[:200]
+        motivo = "la contraseña no es correcta" if "auth" in fallo.lower() else fallo[:200]
         raise HTTPException(400, f"No se pudo conectar: {motivo}")
     db.query(CasillaMail).filter(CasillaMail.user_id == u.id, func.lower(CasillaMail.email) != email) \
         .update({"activa": False}, synchronize_session=False)
