@@ -10,6 +10,7 @@ import DrivePicker from '../../components/DrivePicker'
 import VistaPreviaLectura from '../../components/VistaPreviaLectura'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
+import { anclaCelda } from '../../lib/anclas'
 import { Loader, Info, Plus, Trash2, FileText, AlertTriangle, Pencil, CheckCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback, { DiagnosticoArchivo, itemsDiagnostico } from '../../components/PasoFeedback'
@@ -246,6 +247,7 @@ export default function Paso1({ expediente }: Props) {
         <EditAnotacionModal
           expedienteId={expediente.id}
           row={editingRow}
+          ancla={anclaCelda('p1_conciliacion', conciliacion.findIndex((r: any) => r.key === editingRow.key), '_edit')}
           onClose={() => setEditingRow(null)}
         />
       )}

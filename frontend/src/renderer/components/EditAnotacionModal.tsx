@@ -28,9 +28,11 @@ interface Props {
     anotacion?: Anotacion
   }
   onClose: () => void
+  /** Fila de la tabla: los demás ven ahí que se está editando */
+  ancla?: string
 }
 
-export default function EditAnotacionModal({ expedienteId, row, onClose }: Props) {
+export default function EditAnotacionModal({ expedienteId, row, onClose, ancla }: Props) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
 
@@ -94,7 +96,7 @@ export default function EditAnotacionModal({ expedienteId, row, onClose }: Props
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+    <div data-ancla={ancla} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 overflow-hidden">
 
         {/* Header */}

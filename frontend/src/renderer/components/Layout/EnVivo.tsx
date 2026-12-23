@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Loader, WifiOff } from 'lucide-react'
 import { alCambiarConexion, iniciarEnVivo } from '../../lib/enVivo'
+import { iniciarSala } from '../../lib/sala'
+import { BarraPersonas } from '../Colaboracion/Personas'
 import { esperadas, useEjecuciones, useReloj, type Ejecucion } from '../../lib/ejecuciones'
 import { esSyngenta, useAuthStore, useNotificationStore } from '../../store'
 
@@ -15,6 +17,7 @@ export default function EnVivo() {
   const { data } = useEjecuciones(equipo)
 
   useEffect(() => (token ? iniciarEnVivo() : undefined), [token])
+  useEffect(() => (token && equipo ? iniciarSala() : undefined), [token, equipo])
   useEffect(() => {
     let huboConexion = false
     return alCambiarConexion((c) => { huboConexion = huboConexion || c; setCortado(huboConexion && !c) })
@@ -43,6 +46,7 @@ export default function EnVivo() {
           <WifiOff size={12} /> Reconectando…
         </span>
       )}
+      {equipo && <BarraPersonas />}
     </div>
   )
 }

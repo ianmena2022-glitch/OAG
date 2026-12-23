@@ -66,8 +66,8 @@ export default function IpssCongelado({ expediente, paso }: { expediente: any; p
       {abierto && (
         <div className="px-4 pb-4">
           {paso === 1
-            ? <DataTable columns={colsConciliacion} data={r.conciliacion || []} searchable searchKeys={['numero', 'cliente', 'estado']} maxHeight="320px" />
-            : <DataTable columns={colsApertura} data={r.tabla_apertura || []} searchable searchKeys={['articulo']} maxHeight="320px" />}
+            ? <DataTable columns={colsConciliacion} data={r.conciliacion || []} searchable searchKeys={['numero', 'cliente', 'estado']} maxHeight="320px" vista="ipss_conciliacion" />
+            : <DataTable columns={colsApertura} data={r.tabla_apertura || []} searchable searchKeys={['articulo']} maxHeight="320px" vista="ipss_apertura" />}
         </div>
       )}
     </div>

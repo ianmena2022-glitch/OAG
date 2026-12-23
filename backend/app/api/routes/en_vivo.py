@@ -1,12 +1,14 @@
 """Novedades en vivo y ejecuciones en curso (ver core/cambios.py y core/trabajos.py)."""
+import asyncio
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+import orjson
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from ...core import cambios
+from ...core import cambios, sala
 from ...core.auth import decode_token
 from ...core.database import SessionLocal, get_db
 from ...core.deps import get_current_user
@@ -49,6 +51,85 @@ async def en_vivo(request: Request, response: Response):
     if rol == "SYNGENTA":           # el cliente solo necesita saber que su portal cambió
         lista = [("portal", None)] if any(t in _PORTAL for t, _ in lista) else []
     return {"arranque": cambios.ARRANQUE, "n": n, "cambios": lista, "completo": completo}
+
+
+def _quien(token: str):
+    """(id, nombre, distribuidores que ve) de quien se conecta; None si no puede. None en los DS = todos."""
+    from ...core.permisos import filtro_visibles, ve_todos
+    p = decode_token(token) if isinstance(token, str) else None
+    if not p or not p.get("sub"):
+        return None
+    db = SessionLocal()
+    try:
+        u = db.get(User, int(p["sub"]))
+        if not u or not u.is_active or u.role.value == "SYNGENTA":     # el trabajo interno no lo ve el cliente
+            return None
+        return u.id, u.nombre or u.email, None if ve_todos(u) else {i for (i,) in db.query(Expediente.id).filter(filtro_visibles(db, u))}
+    finally:
+        db.close()
+
+
+REVISAR_CADA = 60       # segundos: vuelve a mirar los permisos de quien está conectado
+
+
+@router.websocket("/en-vivo/sala")
+async def en_sala(ws: WebSocket):
+    """Quién está en cada distribuidor, cursores y vista compartida (ver core/sala.py)."""
+    await ws.accept()
+    try:
+        hola = orjson.loads(await asyncio.wait_for(ws.receive_text(), 10))
+        token = hola.get("token")
+    except (asyncio.TimeoutError, WebSocketDisconnect, ValueError, AttributeError):
+        return await _cerrar(ws, 4400)
+    quien = await run_in_threadpool(_quien, token)
+    if not quien:
+        return await _cerrar(ws, 4401)
+    c = sala.Conexion(ws, *quien)
+    c.mandar({"t": "hola", "yo": c.id, "color": c.color, "arranque": cambios.ARRANQUE})
+
+    async def permisos() -> bool:
+        q = await run_in_threadpool(_quien, token)
+        if q:
+            c.visibles = q[2]
+        return bool(q)
+
+    async def escuchar():
+        while True:
+            m = orjson.loads(await ws.receive_text())
+            if not isinstance(m, dict):
+                continue
+            if m.get("t") == "estoy":
+                exp = m.get("exp") if isinstance(m.get("exp"), int) else None
+                if exp is not None and not c.ve(exp):       # quizás se lo acaban de asignar
+                    await permisos()
+                sala.ubicar(c, {**m, "exp": exp}, c.ve(exp))
+            else:
+                sala.recibir(c, m)
+
+    async def vigilar():
+        while await asyncio.sleep(REVISAR_CADA, True):
+            if not await permisos():
+                return
+            if not c.ve(c.exp):
+                sala.ubicar(c, {}, False)
+
+    sala.entrar(c)
+    tareas = [asyncio.create_task(f) for f in (escuchar(), sala.repartir(c), vigilar())]
+    try:
+        await asyncio.wait(tareas, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        sala.salir(c)
+        for t in tareas:
+            t.cancel()
+        await asyncio.gather(*tareas, return_exceptions=True)
+        await _cerrar(ws, 1000)
+
+
+async def _cerrar(ws: WebSocket, codigo: int):
+    try:
+        await ws.close(codigo)
+    except RuntimeError:
+        pass            # ya se había cerrado del otro lado
 
 
 def _visibles(db: Session, u: User):

@@ -6,6 +6,7 @@ import BotonEjecutar from '../../components/BotonEjecutar'
 import { useNotificationStore } from '../../store'
 import { formatUSD } from '../../lib/utils'
 import DataTable, { Column } from '../../components/DataTable'
+import { useTabEnSala } from '../../lib/sala'
 import { Loader, Info, AlertTriangle, CheckCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback from '../../components/PasoFeedback'
@@ -20,7 +21,7 @@ const MESES_FULL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Juli
 export default function Paso2({ expediente }: Props) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
-  const [tab, setTab] = useState<'clasificacion' | 'apertura'>('apertura')
+  const [tab, setTab] = useTabEnSala<'clasificacion' | 'apertura'>(2, 'apertura')
   const [ran, setRan] = useState(false)
   const [validacion, setValidacion] = useState<any>(null)
 
@@ -187,7 +188,7 @@ export default function Paso2({ expediente }: Props) {
                 <div className="mt-5">
                   <p className="text-xs font-semibold text-oag-text mb-1">Stock de productos de la competencia (informado por Syngenta)</p>
                   {(resultado.stock_competencia || []).length ? (
-                    <DataTable columns={colsStock} data={resultado.stock_competencia} searchable searchKeys={['empresa', 'producto', 'activo']} maxHeight="300px" />
+                    <DataTable columns={colsStock} data={resultado.stock_competencia} searchable searchKeys={['empresa', 'producto', 'activo']} maxHeight="300px" vista="p2_stock" />
                   ) : (
                     <p className="text-xs text-oag-muted">No aplica: este distribuidor no figura en el archivo de stock de terceros de {expediente.anio_analisis} (Administración → Stock de terceros).</p>
                   )}

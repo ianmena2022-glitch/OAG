@@ -6,6 +6,7 @@ import { useNotificationStore } from '../../store'
 import { formatUSD, formatPercent } from '../../lib/utils'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
+import { useTabEnSala } from '../../lib/sala'
 import { Loader, Info, AlertTriangle, CheckCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback from '../../components/PasoFeedback'
@@ -19,7 +20,7 @@ const MESES_FULL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Juli
 export default function Paso3({ expediente }: Props) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
-  const [tab, setTab] = useState<'ranking_c' | 'ranking_p' | 'muestreo' | 'excluidos' | 'facturas'>('ranking_c')
+  const [tab, setTab] = useTabEnSala<'ranking_c' | 'ranking_p' | 'muestreo' | 'excluidos' | 'facturas'>(3, 'ranking_c')
   const [uploading, setUploading] = useState<Record<string, boolean>>({})
   // ran: true después de ejecutar por primera vez en esta sesión,
   // para que el query se dispare aunque pasos_completados aún no esté actualizado
@@ -272,7 +273,7 @@ export default function Paso3({ expediente }: Props) {
                     Arriba, los que cruzan las dos señales.
                   </p>
                   <DataTable columns={colsFacturas} data={resultado.totales?.facturas_revisar || []} searchable
-                    searchKeys={['numero', 'cliente', 'renglones', 'motivo']} maxHeight="400px"
+                    searchKeys={['numero', 'cliente', 'renglones', 'motivo']} maxHeight="400px" vista="p3_facturas_revisar"
                     rowClassName={(row: any) => (row.competidor ? '!bg-red-50' : '')} />
                 </>
               )}

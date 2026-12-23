@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { EnEsteDS } from '../components/Colaboracion/Personas'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, FolderOpen, Trash2, Calendar, Building2, Loader, Pencil, X, Search, FileSpreadsheet } from 'lucide-react'
@@ -202,6 +203,7 @@ export default function Dashboard() {
                   </div>
                 </div>
 
+                <EnEsteDS exp={exp.id} />
                 {/* Progreso de pasos */}
                 <div className="flex items-center gap-1 ml-4">
                   {PASOS_ACTIVOS.map((p, i) => {

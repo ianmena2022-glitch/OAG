@@ -1,5 +1,5 @@
 import { PASO_LABELS } from '../../lib/utils'
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useDeferredValue, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Search, FileSpreadsheet, Maximize2, Loader } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn, formatUSD, formatNumber, downloadBlob } from '../../lib/utils'
@@ -9,7 +9,9 @@ import { useNotificationStore } from '../../store'
 import GrillaEditable from './GrillaEditable'
 import { useSoloLectura } from '../../lib/soloLectura'
 import FiltroColumna from './FiltroColumna'
-import { Filtros, Orden, filtroActivo, indicesFiltrados, ordenar } from '../../lib/filtros'
+import { filtroActivo, indicesFiltrados, ordenar } from '../../lib/filtros'
+import { useVista } from '../../lib/sala'
+import { anclaCelda } from '../../lib/anclas'
 
 export interface Column<T> {
   key: keyof T | string
@@ -33,6 +35,8 @@ interface DataTableProps<T> {
   /** Tabla de resultados del expediente: habilita "Abrir en Excel" y la
    *  edición en pantalla completa (con registro de cambios). */
   editable?: { expId: number; tabla: string; ds: string }
+  /** Nombre de la tabla dentro del distribuidor si no es editable: comparte la vista con los demás. */
+  vista?: string
 }
 
 export default function DataTable<T extends Record<string, any>>({
@@ -45,6 +49,7 @@ export default function DataTable<T extends Record<string, any>>({
   rowClassName,
   pageSize = 200,
   editable,
+  vista,
 }: DataTableProps<T>) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
@@ -108,10 +113,10 @@ export default function DataTable<T extends Record<string, any>>({
     }
     setGrilla(false)
   }
-  const [search, setSearch] = useState('')
-  const [filtros, setFiltros] = useState<Filtros>({})
-  const [orden, setOrden] = useState<Orden>(null)
-  const [page, setPage] = useState(0)
+  // Dentro de un distribuidor, los filtros, el orden, la búsqueda y la página son los mismos para todos (lib/sala.ts)
+  const tabla = editable?.tabla ?? vista
+  const [{ filtros, orden, buscar: search, pagina: page }, setVista] = useVista(tabla)
+  const buscado = useDeferredValue(search)   // se puede seguir escribiendo mientras filtra
   const numericas = useMemo(
     () => new Set(columns.filter((c) => c.type === 'usd' || c.type === 'number' || c.type === 'percent').map((c) => String(c.key))),
     [columns])
@@ -119,34 +124,33 @@ export default function DataTable<T extends Record<string, any>>({
     () => new Set(columns.map((c) => String(c.key)).filter((k) => data.some((r) => Object.prototype.hasOwnProperty.call(r, k)))),
     [columns, data])
   const nFiltros = Object.values(filtros).filter(filtroActivo).length
-  const setFiltroCol = (k: string, f?: any) => setFiltros((fs) => {
-    const n = { ...fs }
+  const setFiltroCol = (k: string, f?: any) => {
+    const n = { ...filtros }
     if (f) n[k] = f; else delete n[k]
-    return n
-  })
+    setVista({ filtros: n, pagina: 0 })
+  }
+  const setOrden = (o: typeof orden) => setVista({ orden: o, pagina: 0 })
 
-  const filtered = useMemo(() => {
+  // Posiciones dentro de `data` de las filas que pasan los filtros, ya ordenadas
+  const filtradas = useMemo(() => {
     let idx = indicesFiltrados(data, filtros, numericas)
-    if (search && searchKeys.length > 0) {
-      const q = search.toLowerCase()
+    if (buscado && searchKeys.length > 0) {
+      const q = buscado.toLowerCase()
       idx = idx.filter((i) => searchKeys.some((k) => String(data[i][k] ?? '').toLowerCase().includes(q)))
     }
-    return ordenar(idx, data, orden).map((i) => data[i])
+    return ordenar(idx, data, orden)
     // searchKeys suele venir como literal nuevo en cada render: se compara por contenido
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, search, filtros, orden, numericas, searchKeys.join('|')])
-
-  // Volver a la primera página cuando cambia el filtro, el orden o los datos
-  useEffect(() => setPage(0), [data, search, filtros, orden])
+  }, [data, buscado, filtros, orden, numericas, searchKeys.join('|')])
 
   const formatoCol = (c: Column<T>) =>
     c.type === 'usd' ? (v: any) => formatUSD(v) : c.type === 'number' ? (v: any) => formatNumber(v)
       : c.type === 'percent' ? (v: any) => `${Number(v).toFixed(1)}%` : undefined
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const totalPages = Math.max(1, Math.ceil(filtradas.length / pageSize))
   const currentPage = Math.min(page, totalPages - 1)
   const offset = currentPage * pageSize
-  const visibles = filtered.slice(offset, offset + pageSize)
+  const visibles = filtradas.slice(offset, offset + pageSize)
 
   const renderCell = (col: Column<T>, row: T) => {
     const val = row[col.key as string]
@@ -173,7 +177,8 @@ export default function DataTable<T extends Record<string, any>>({
     <div className="flex flex-col gap-2">
       {grilla && editable && (
         <GrillaEditable titulo={titulo} tabla={editable.tabla} columns={columns as any} data={data}
-          claves={claves} editadasServidor={editadas} onCerrar={guardarGrilla} soloLectura={!!soloLectura} />
+          claves={claves} editadasServidor={editadas} filtros={filtros} orden={orden}
+          onFiltros={(f) => setVista({ filtros: f, pagina: 0 })} onOrden={setOrden} onCerrar={guardarGrilla} soloLectura={!!soloLectura} />
       )}
       {editable && (
         <div className="flex items-center justify-end gap-2 -mb-1">
@@ -198,7 +203,7 @@ export default function DataTable<T extends Record<string, any>>({
             type="text"
             placeholder="Buscar..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => setVista({ buscar: e.target.value, pagina: 0 })}
             className="input-field pl-8 py-1.5 text-xs"
           />
         </div>
@@ -206,9 +211,9 @@ export default function DataTable<T extends Record<string, any>>({
       {(nFiltros > 0 || orden) && (
         <div className="flex items-center gap-3 text-xs text-oag-muted -mb-1">
           <span>
-            {nFiltros > 0 && <>Mostrando {filtered.length.toLocaleString('es-AR')} de {data.length.toLocaleString('es-AR')} filas · {nFiltros} filtro(s)</>}
+            {nFiltros > 0 && <>Mostrando {filtradas.length.toLocaleString('es-AR')} de {data.length.toLocaleString('es-AR')} filas · {nFiltros} filtro(s)</>}
           </span>
-          <button type="button" className="text-oag-blue hover:underline" onClick={() => { setFiltros({}); setOrden(null) }}>
+          <button type="button" className="text-oag-blue hover:underline" onClick={() => setVista({ filtros: {}, orden: null, pagina: 0 })}>
             Quitar todos los filtros
           </button>
         </div>
@@ -243,14 +248,15 @@ export default function DataTable<T extends Record<string, any>>({
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {filtradas.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="table-cell text-center text-oag-muted py-8">
                   {emptyMessage}
                 </td>
               </tr>
             ) : (
-              visibles.map((row, j) => {
+              visibles.map((n, j) => {
+                const row = data[n]
                 const i = offset + j
                 return (
                 <tr
@@ -266,6 +272,7 @@ export default function DataTable<T extends Record<string, any>>({
                     return (
                     <td
                       key={String(col.key)}
+                      data-ancla={tabla && anclaCelda(tabla, n, String(col.key))}
                       title={ed ? `Editado por ${ed.usuario ?? '—'} · original: ${ed.valor_original ?? '(vacío)'}` : undefined}
                       className={cn(
                         'table-cell',
@@ -291,7 +298,7 @@ export default function DataTable<T extends Record<string, any>>({
             <button
               type="button"
               className="p-1 rounded hover:bg-oag-zebra disabled:opacity-30"
-              onClick={() => setPage(currentPage - 1)}
+              onClick={() => setVista({ pagina: currentPage - 1 })}
               disabled={currentPage === 0}
               title="Página anterior"
             >
@@ -300,12 +307,12 @@ export default function DataTable<T extends Record<string, any>>({
             <span>
               Página {currentPage + 1} de {totalPages.toLocaleString('es-AR')}
               {' '}({(offset + 1).toLocaleString('es-AR')}–
-              {Math.min(offset + pageSize, filtered.length).toLocaleString('es-AR')})
+              {Math.min(offset + pageSize, filtradas.length).toLocaleString('es-AR')})
             </span>
             <button
               type="button"
               className="p-1 rounded hover:bg-oag-zebra disabled:opacity-30"
-              onClick={() => setPage(currentPage + 1)}
+              onClick={() => setVista({ pagina: currentPage + 1 })}
               disabled={currentPage >= totalPages - 1}
               title="Página siguiente"
             >
@@ -314,8 +321,8 @@ export default function DataTable<T extends Record<string, any>>({
           </div>
         ) : <span />}
         <p>
-          {filtered.length.toLocaleString('es-AR')} {filtered.length === 1 ? 'registro' : 'registros'}
-          {search && data.length !== filtered.length && ` de ${data.length.toLocaleString('es-AR')}`}
+          {filtradas.length.toLocaleString('es-AR')} {filtradas.length === 1 ? 'registro' : 'registros'}
+          {search && data.length !== filtradas.length && ` de ${data.length.toLocaleString('es-AR')}`}
         </p>
       </div>
     </div>

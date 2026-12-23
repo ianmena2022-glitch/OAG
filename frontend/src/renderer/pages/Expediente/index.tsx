@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
@@ -23,6 +23,10 @@ import RevisionPanel from '../../components/RevisionPanel'
 import EstadosProgreso from '../../components/EstadosProgreso'
 import VistaFrontOffice from '../../components/VistaFrontOffice'
 import { funcionesEn } from '../../lib/frontOffice'
+import { cursores, entrarAlDS, estoyEn, marcas, useSala } from '../../lib/sala'
+import { elementoDe } from '../../lib/anclas'
+import { EnEstePaso } from '../../components/Colaboracion/Personas'
+import Cursores from '../../components/Colaboracion/Cursores'
 
 function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
@@ -99,6 +103,29 @@ export default function ExpedientePage() {
     queryFn: () => expedientesAPI.obtener(Number(id)).then((r) => r.data),
   })
 
+  // ── Trabajo en conjunto (lib/sala.ts) ──
+  useEffect(() => { entrarAlDS(Number(id)); return () => entrarAlDS(null) }, [id])
+  const fnMias = expediente ? funcionesEn(expediente as any, currentUser?.id) : null
+  const enFront = !!fnMias && !(expediente as any).es_prueba && tabFront === 'front' && (vistaElegida
+    ? vistaElegida === 'front' : fnMias.front && !fnMias.back && !fnMias.supervisor && currentUser?.role !== 'ADMIN')
+  useEffect(() => {
+    if (!expediente) return
+    if (enFront) estoyEn(null, null)
+    else if (pasoActivo !== 2 && pasoActivo !== 3) estoyEn(pasoActivo, null)     // esos dos avisan con su pestaña
+  }, [!!expediente, enFront, pasoActivo, id])
+  // Clic en el círculo de alguien: ir a su paso y a la fila donde está
+  const ir = useSala((s) => s.ir)
+  useEffect(() => {
+    if (!ir) return
+    if (ir.paso) { setPasoActivo(ir.paso); setTabFront('pasos') } else if (fnMias?.front) { setVistaElegida('front'); setTabFront('front') }
+    const t = setTimeout(() => {
+      const a = marcas.get(ir.de)?.a || cursores.get(ir.de)?.p?.[0]
+      if (a) elementoDe(a)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      useSala.setState({ ir: null })
+    }, 700)
+    return () => clearTimeout(t)
+  }, [ir])
+
   // Colaborador = invitado al expediente (no el dueño). Admin, revisor y lector lo ven por su rol.
   const esColaborador =
     expediente && currentUser && expediente.user_id !== currentUser.id && currentUser.role === 'AUDITOR'
@@ -127,7 +154,8 @@ export default function ExpedientePage() {
   return (
     <div className="flex gap-6 h-full">
       {/* Sidebar de pasos */}
-      <div className="w-60 flex-shrink-0">
+      <Cursores />
+      <div className="w-60 flex-shrink-0" data-colab="lateral">
         <div className="card p-4 mb-4">
           {/* Encabezado */}
           <h2 className="font-semibold text-sm text-oag-text leading-snug break-words">{expediente.nombre_distribuidor}</h2>
@@ -239,6 +267,7 @@ export default function ExpedientePage() {
                 <div className="min-w-0">
                   <div className="text-xs font-medium">{PASO_LABELS[p]}</div>
                 </div>
+                <EnEstePaso paso={p} />
               </button>
             )
           })}
@@ -246,7 +275,7 @@ export default function ExpedientePage() {
       </div>
 
       {/* Contenido del paso (o logs si el técnico los pidió) */}
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0" data-colab={vistaFront && tabFront === 'front' ? 'front' : `paso${pasoActivo}`}>
         {vistaFront && (
           <div className="flex gap-1 mb-4 border-b border-oag-border">
             {([['front', 'Front office'], ['pasos', 'Pasos (consulta)']] as const).map(([t, l]) => (

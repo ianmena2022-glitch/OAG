@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { marcar } from '../../lib/sala'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader, Building2, X, Plus, Trash2, Search, ExternalLink, Clock, Mail, Sparkles } from 'lucide-react'
@@ -136,7 +137,10 @@ export function ComentarioEstado({ exp }: { exp: { id: number; etapa?: string | 
   const [verHist, setVerHist] = useState(false)
   const editar = async (ev: React.MouseEvent) => {
     ev.stopPropagation()
+    const zona = (ev.currentTarget as Element).closest('[data-colab]')?.getAttribute('data-colab')
+    if (zona) marcar({ a: `${zona}>comentario-estado`, e: true })     // la ventana está fuera del panel: se marca a mano
     const t = await pedirTexto({ titulo: 'Comentario del estado actual', valor: exp.etapa_comentario || '', aceptar: 'Guardar' })
+    marcar(null)
     if (t === null) return
     try {
       await crmAPI.comentarioEstado(exp.id, t)
@@ -151,7 +155,7 @@ export function ComentarioEstado({ exp }: { exp: { id: number; etapa?: string | 
         Desde {exp.etapa_desde ? formatDate(exp.etapa_desde) : '—'}
       </span>
       {(exp.etapa_comentario || !esSoloLectura(user?.role)) && (
-        <button type="button" disabled={esSoloLectura(user?.role)} onClick={editar}
+        <button type="button" data-ancla="comentario-estado" disabled={esSoloLectura(user?.role)} onClick={editar}
           className={cn('block w-full text-left mt-0.5 rounded px-1.5 py-0.5 border-l-2 border-oag-accent bg-oag-zebra',
             !exp.etapa_comentario && 'text-oag-muted')}>
           {exp.etapa_comentario || 'Comentario del estado…'}
@@ -194,7 +198,8 @@ export function Observaciones({ expId, valor, compacto }: { expId: number; valor
   const { user } = useAuthStore()
   const [texto, setTexto] = useState(valor || '')
   const [editando, setEditando] = useState(false)
-  useEffect(() => setTexto(valor || ''), [valor])
+  // Si otra persona las cambia mientras escribo, no pisa lo que estoy escribiendo
+  useEffect(() => { if (!editando) setTexto(valor || '') }, [valor, editando])
   const guardar = async () => {
     try {
       await crmAPI.observaciones(expId, texto)
@@ -208,7 +213,7 @@ export function Observaciones({ expId, valor, compacto }: { expId: number; valor
   }
   if (!editando) {
     return (
-      <button type="button" disabled={esSoloLectura(user?.role)} onClick={(e) => { e.stopPropagation(); setEditando(true) }}
+      <button type="button" data-ancla="observaciones" disabled={esSoloLectura(user?.role)} onClick={(e) => { e.stopPropagation(); setEditando(true) }}
         className={cn('w-full text-left text-xs rounded px-2 py-1 border border-dashed border-oag-border hover:bg-oag-zebra',
           !valor && 'text-oag-muted', compacto && 'line-clamp-2')} title={valor || undefined}>
         {valor || 'Agregar observaciones…'}
@@ -216,7 +221,7 @@ export function Observaciones({ expId, valor, compacto }: { expId: number; valor
     )
   }
   return (
-    <div className="space-y-1" onClick={(e) => e.stopPropagation()}>
+    <div className="space-y-1" onClick={(e) => e.stopPropagation()} data-ancla="observaciones">
       <textarea autoFocus className="input-field !text-xs h-16" value={texto} onChange={(e) => setTexto(e.target.value)} />
       <div className="flex gap-1 justify-end">
         <button className="btn-secondary !text-xs !py-0.5" onClick={() => { setTexto(valor || ''); setEditando(false) }}>Cancelar</button>
