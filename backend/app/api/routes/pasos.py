@@ -924,7 +924,7 @@ def resultado_paso2(
     # facturado (para que el auditor revise el criterio). Si el auditor ya lo
     # editó, se respeta lo guardado.
     if isinstance(datos.get("clasificacion"), list):
-        from ...services.marcas import match_maestro
+        from ...services.marcas import NOTA_NO_SYNGENTA, es_agro_no_syngenta, match_maestro
         maestro = [m.nombre_estandar for m in db.query(MaestroSyngenta).filter(MaestroSyngenta.is_active == True).all()]  # noqa: E712
         matches = match_maestro([c.get("articulo") for c in datos["clasificacion"]], maestro)
         filas = []
@@ -937,6 +937,8 @@ def resultado_paso2(
                 f["producto_maestro"] = mt["producto_maestro"] if mt else ""
                 f["criterio_match"] = (mt["criterio"] if mt else
                                        ("solo IA (no está en el maestro)" if f.get("syngenta") == "SI" else "sin match"))
+                if f.get("syngenta") == "NO" and es_agro_no_syngenta(f.get("articulo")):
+                    f["criterio_match"] = NOTA_NO_SYNGENTA
             filas.append(f)
         datos["clasificacion"] = filas
         datos["sin_match_maestro"] = {

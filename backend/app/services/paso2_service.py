@@ -81,7 +81,8 @@ def ejecutar_tabla_apertura(
             aprendizajes_texto = "\n".join(lineas)
             print(f"[Análisis Producto Ventas] Inyectando {len(items)} aprendizajes al clasificador IA")
     clasificaciones = clasificar_productos(productos_unicos, maestro_syngenta,
-                                            aprendizajes_texto=aprendizajes_texto)
+                                            aprendizajes_texto=aprendizajes_texto,
+                                            rubros=_rubros_por_articulo(df))
 
     # Conceptos detectados por la IA → fuera del análisis por producto.
     # Se guardan por expediente para que el Cruce CRM los reconozca también.
@@ -450,6 +451,15 @@ def _control_apertura(tabla: list, totales: dict) -> list:
                 "sugerencia": "Volvé a ejecutar la Tabla de Apertura. Si sigue sin cuadrar, avisá a soporte.",
             })
     return alertas
+
+
+def _rubros_por_articulo(df: pd.DataFrame) -> dict:
+    """{articulo: rubro del ERP más frecuente}. Vacío si el ERP no trae rubro o la bajada
+    normalizada es anterior a que se guardara."""
+    if df.empty or "rubro" not in df.columns:
+        return {}
+    r = df.loc[df["rubro"].notna() & (df["rubro"].astype(str).str.strip() != ""), ["articulo", "rubro"]]
+    return r.groupby("articulo")["rubro"].agg(lambda s: s.value_counts().index[0]).to_dict()
 
 
 def _guarda_sin_clasificar(reporte: list) -> list:

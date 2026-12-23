@@ -23,6 +23,16 @@ def compilar_marcas(marcas: Iterable[str]) -> Optional[re.Pattern]:
     return re.compile(rf"(?<![A-Z0-9])(?:{alternativas})S?(?![A-Z0-9])")
 
 
+# Criterio O&G: químicos que figuran en la DH pero NO cuentan como Syngenta (siempre
+# agroquímico SI, Syngenta NO). Manda sobre el maestro y la IA; el auditor puede corregirlo a mano.
+AGRO_NO_SYNGENTA = ("ACTELLIC", "ACTELIC")
+NOTA_NO_SYNGENTA = "Criterio O&G: es agroquímico pero no cuenta como Syngenta, aunque figure en la DH"
+
+
+def es_agro_no_syngenta(producto) -> bool:
+    return contiene_marca(producto, compilar_marcas(AGRO_NO_SYNGENTA))
+
+
 def match_maestro(productos: Iterable[str], maestro: Iterable[str]) -> dict:
     """{producto facturado: {"producto_maestro", "criterio"}} para los que matchean.
 

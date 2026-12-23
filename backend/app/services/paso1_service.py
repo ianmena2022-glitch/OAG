@@ -1028,6 +1028,19 @@ def _percepciones_en_gestion(registros: list, arca: list, diag: dict) -> dict:
     return out
 
 
+_RE_COL_RUBRO = re.compile(r"(?<![A-Z])(?:SUB\s*)?(?:RUBRO|FAMILIA)S?(?![A-Z])"
+                           r"|(?:GRUPO|LINEA|TIPO|CATEGORIA)\s+(?:DE\s+)?(?:ARTICULO|PRODUCTO)S?(?![A-Z])")
+
+
+def columnas_rubro(columnas, usadas=frozenset()) -> list:
+    """Columnas del ERP que dicen a qué rubro o familia pertenece el artículo (hasta dos)."""
+    import unicodedata
+    def limpio(c):
+        t = unicodedata.normalize("NFD", str(c).upper())
+        return re.sub(r"[_.\-]+", " ", "".join(x for x in t if not unicodedata.combining(x)))
+    return [c for c in dict.fromkeys(columnas) if c not in usadas and _RE_COL_RUBRO.search(limpio(c))][:2]
+
+
 def _aplicar_percepciones(registros_gestion: list, percepciones: dict, tc_map: dict) -> float:
     """Pone el importe de la percepción en el comprobante para el cruce y devuelve cuánto sumó
     (USD). No toca los renglones de la bajada normalizada: no es venta de ningún producto."""
@@ -2062,6 +2075,9 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
         usadas = {v for v in mapping.values() if v}
         cols_importe = [c for c in dict.fromkeys(df.columns) if c not in usadas and not str(c).startswith("__")]
 
+    # Rubro con el que el ERP agrupa el artículo: contexto para clasificar los productos
+    cols_rubro = columnas_rubro(df.columns, {v for v in mapping.values() if v})
+
     # Pre-calcular moneda inferida si no hay columna de moneda ni de total USD
     moneda_global = None
     if not conf_lectura and not col_moneda and not col_total_usd and col_monto_base:
@@ -2267,6 +2283,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 "cliente": cliente_raw,
                 "cuit_cliente": str(row.get(col_cuit, "") if col_cuit else ""),
                 "articulo": str(row.get(col_articulo, "") if col_articulo else "").strip(),
+                "rubro": " / ".join(v for c in cols_rubro if (v := _texto_articulo(row.get(c)))),
                 "cantidad": normalizar_monto(row.get(col_cantidad)) if col_cantidad else 0,
                 "archivo": archivo,
                 "moneda": moneda,

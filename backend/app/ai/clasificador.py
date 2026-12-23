@@ -72,7 +72,14 @@ NO es agroquímico (categoría separada en el informe ejecutivo):
   - Combustibles, lubricantes
   - Servicios, mano de obra, fletes
   - Packaging, envases
-  - Artículos de limpieza, higiene, oficina
+  - Artículos de limpieza, higiene, oficina. Incluye los limpiadores de tanque o de
+    pulverizadora ("LIMPSHOCK (LIMPIADOR DE TANQUES)"): no se aplican al cultivo
+  - Análisis de suelo, asesoramiento, monitoreo y otros servicios técnicos
+
+Algunos productos traen "rubro_erp": cómo los agrupa el sistema del distribuidor.
+Usalo para saber qué es cuando el nombre no alcanza o engaña. Ej: "+ FERTIL P1" con
+rubro "ANALISIS DE SUELO" es un servicio (CONCEPTO), no un fertilizante. Si el nombre
+identifica bien al producto, manda el nombre: un rubro mal cargado no cambia qué es.
 
 ADEMÁS, decidí si el renglón es un PRODUCTO o un CONCEPTO:
   - CONCEPTO = no es una mercadería vendida sino un ajuste financiero o
@@ -94,7 +101,7 @@ ADEMÁS, decidí si el renglón es un PRODUCTO o un CONCEPTO:
 Responde ÚNICAMENTE un JSON array. Para cada producto:
 [
   {
-    "producto": "nombre exacto recibido",
+    "id": número recibido,
     "agroquimico": "SI" | "NO",
     "concepto": true | false,
     "justificacion": "breve explicación (máx 100 chars)"
@@ -179,12 +186,13 @@ CRITERIO DE O&G (manda sobre la regla práctica):
   Ej: "BIOFILM LEGUMBRES EVOLUTION CON APRON MAX (PACK)" → NO (Biofilm no es Syngenta).
 - Un producto de otra marca que solo NOMBRA un producto Syngenta como tratamiento o componente
   ("semilla peleteada con Cruiser", "inoculante con Apron") → NO.
+- ACTELLIC (en cualquier presentación o proveedor): siempre NO, aunque figure en el maestro.
 - En "maestro" poné el producto del maestro que le corresponde (o null si es NO).
 
 Responde ÚNICAMENTE un JSON array. Para cada producto:
 [
   {
-    "producto": "nombre exacto recibido",
+    "id": número recibido,
     "syngenta": "SI" | "NO",
     "maestro": "producto del maestro que le corresponde" | null,
     "justificacion": "breve explicación (máx 100 chars)"
@@ -226,18 +234,45 @@ def _llamar_tanda(system: str, user_msg: str, intentos: int = 2) -> list:
     raise ultimo
 
 
-def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50) -> List[Dict]:
+def _tanda_por_id(system: str, consigna: str, productos: List[str], rubros: Dict[str, str] = None) -> Dict[str, Dict]:
+    """
+    Clasifica una tanda identificando cada producto por número, no por el nombre que devuelve la
+    IA: un espacio especial o una letra cambiada lo dejaba afuera del análisis sin aviso. Los que
+    la IA se saltea se piden una vez más; el que igual falte no está en el resultado.
+    """
+    hechos: Dict[str, Dict] = {}
+    for _ in range(2):
+        faltan = [(n, p) for n, p in enumerate(productos, 1) if p not in hechos]
+        if not faltan:
+            break
+        items = [{"id": n, "producto": " ".join(str(p).split()),
+                  **({"rubro_erp": rubros[p]} if rubros and rubros.get(p) else {})} for n, p in faltan]
+        respuesta = _llamar_tanda(system, f"{consigna.format(n=len(items))}\n\n{json.dumps(items, ensure_ascii=False)}")
+        por_id = dict(faltan)
+        for r in respuesta:
+            try:
+                p = por_id.get(int(r.get("id")))
+            except (AttributeError, TypeError, ValueError):
+                continue
+            if p is not None:
+                hechos[p] = r
+    return hechos
+
+
+_SIN_RESPUESTA = "La IA no devolvió este producto: revisarlo a mano"
+
+
+def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50,
+                             rubros: Dict[str, str] = None) -> List[Dict]:
     """Etapa 1: clasifica cada producto como agroquímico SI/NO."""
     resultados = []
     for i in range(0, len(productos), batch_size):
         batch = productos[i: i + batch_size]
-        user_msg = (
-            f"Clasificá los siguientes {len(batch)} productos:\n\n"
-            f"{json.dumps(batch, ensure_ascii=False)}"
-        )
         try:
-            batch_results = _llamar_tanda(SYSTEM_AGROQUIMICO, user_msg)
-            resultados.extend(batch_results)
+            hechos = _tanda_por_id(SYSTEM_AGROQUIMICO, "Clasificá los siguientes {n} productos:", batch, rubros)
+            resultados.extend({**hechos[p], "producto": p} if p in hechos else
+                              {"producto": p, "agroquimico": "REVISAR", "justificacion": _SIN_RESPUESTA}
+                              for p in batch)
         except Exception as e:
             print(f"[CLASIFICADOR] Etapa1 batch {i}-{i+len(batch)} fallo "
                   f"({type(e).__name__}: {e}). Productos quedan en REVISAR.")
@@ -278,20 +313,14 @@ def _clasificar_syngenta(productos_agro: List[str], maestro_syngenta: List[str] 
     mapa: Dict[str, Dict] = {}
     for i in range(0, len(productos_agro), batch_size):
         batch = productos_agro[i: i + batch_size]
-        user_msg = (
-            f"Decidí si cada uno pertenece a la cartera de Syngenta "
-            f"({len(batch)} productos):{maestro_context}{aprendizajes_ctx}\n\n"
-            f"{json.dumps(batch, ensure_ascii=False)}"
-        )
+        contexto = f"{maestro_context}{aprendizajes_ctx}".replace("{", "{{").replace("}", "}}")
         try:
-            batch_results = _llamar_tanda(SYSTEM_SYNGENTA, user_msg)
-            for item in batch_results:
-                nombre = item.get("producto")
-                if nombre:
-                    mapa[nombre] = {
-                        "syngenta": item.get("syngenta", "REVISAR"),
-                        "justificacion": item.get("justificacion", ""),
-                    }
+            hechos = _tanda_por_id(SYSTEM_SYNGENTA, "Decidí si cada uno pertenece a la cartera de Syngenta "
+                                                    "({n} productos):" + contexto, batch)
+            for p in batch:
+                item = hechos.get(p) or {"justificacion": _SIN_RESPUESTA}
+                mapa[p] = {"syngenta": item.get("syngenta", "REVISAR"),
+                           "justificacion": item.get("justificacion", "")}
         except Exception as e:
             print(f"[CLASIFICADOR] Etapa2 (Syngenta) batch {i}-{i+len(batch)} fallo "
                   f"({type(e).__name__}: {e}). Productos quedan en REVISAR.")
@@ -325,7 +354,7 @@ def _con_marca_syngenta(productos: List[str], maestro: List[str] = None) -> List
 
 
 def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = None,
-                         aprendizajes_texto: str = "") -> List[Dict]:
+                         aprendizajes_texto: str = "", rubros: Dict[str, str] = None) -> List[Dict]:
     """
     Clasifica una lista de productos en dos etapas:
       1. agroquímico SI/NO sobre TODOS los productos
@@ -341,7 +370,7 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
         return []
 
     # Etapa 1: ¿agroquímico?
-    etapa1 = _clasificar_agroquimicos(productos)
+    etapa1 = _clasificar_agroquimicos(productos, rubros=rubros)
 
     # Etapa 2: los agroquímicos, y también los que la etapa 1 dio NO pero nombran una marca del maestro
     # Syngenta (ej. "ALFALFA ... CON CRUISER"): la etapa 2, con el maestro completo, decide si de verdad
@@ -358,10 +387,15 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
             r["agroquimico"] = "SI"     # producto Syngenta del maestro: es agroquímico
 
     # Mezclar y devolver con la estructura clásica
+    from ..services.marcas import NOTA_NO_SYNGENTA, es_agro_no_syngenta
     resultados: List[Dict] = []
     for r in etapa1:
         nombre = r.get("producto")
         agro = r.get("agroquimico", "REVISAR")
+        if r.get("concepto") is not True and es_agro_no_syngenta(nombre):
+            resultados.append({"producto": nombre, "agroquimico": "SI", "syngenta": "NO",
+                               "justificacion": NOTA_NO_SYNGENTA})
+            continue
         if agro == "SI":
             syng = mapa_syngenta.get(nombre, {})
             resultados.append({
