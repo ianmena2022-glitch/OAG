@@ -1,11 +1,12 @@
 import React from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
+import BotonEjecutar from '../../components/BotonEjecutar'
 import { useNotificationStore } from '../../store'
 import { formatUSD } from '../../lib/utils'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
-import { Play, Loader, Info } from 'lucide-react'
+import { Info } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { AvisoRevision, bloqueadoPorRevision } from '../../components/VistaPreviaInforme'
 import PasoFeedback, { itemsDiagnostico } from '../../components/PasoFeedback'
@@ -109,14 +110,9 @@ export default function Paso4({ expediente }: Props) {
             definiciones de O&G. Las justificaciones se pueden editar.
           </p>
         </div>
-        <button
-          className="btn-primary flex items-center gap-2 flex-shrink-0"
-          onClick={() => ejecutarMutation.mutate()}
-          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente)}
-        >
-          {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
-          {ejecutarMutation.isPending ? 'Procesando...' : 'Ejecutar Cruce CRM'}
-        </button>
+        <BotonEjecutar expId={expediente.id} paso={4} texto="Ejecutar Cruce CRM" enviando={ejecutarMutation.isPending}
+          hayResultado={expediente.pasos_completados?.includes(4)} onClick={() => ejecutarMutation.mutate()}
+          disabled={expediente.puede_editar === false || !canRun || bloqueadoPorRevision(expediente)} />
       </div>
 
       {resultado && (

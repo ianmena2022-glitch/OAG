@@ -72,11 +72,37 @@ def verificar_excel(path: str) -> None:
                          "computadora para confirmar que está bien, guardalo de nuevo y volvé a subirlo.")
 
 
+def _unificar_saltos(df) -> None:
+    """Saltos de línea dentro de una celda: siempre "\n", como los lee openpyxl."""
+    for i in range(df.shape[1]):
+        col = df.iloc[:, i]
+        if col.dtype == object:
+            vals = col.tolist()
+            if any(type(v) is str and "\r" in v for v in vals):
+                df.isetitem(i, pd.Series([v.replace("\r\n", "\n") if type(v) is str else v for v in vals],
+                                         index=df.index, dtype=object))
+
+
+def _es_xlsx(path: str) -> bool:
+    with open(path, "rb") as f:
+        return f.read(4) == b"PK\x03\x04"
+
+
 def leer_tabla(path: str, sheet_name=0, header=0, dtype=None, nrows=None, usecols=None, **kw):
     """Igual que pd.read_excel, pero también acepta CSV/TXT delimitado y PDF con texto."""
     path = legible(path)
     if not es_texto_delimitado(path):
         verificar_excel(path)
+        if nrows is None and "engine" not in kw and _es_xlsx(path):
+            # calamine (Rust) lee la hoja entera ~10 veces más rápido que openpyxl, con los mismos valores
+            try:
+                leido = pd.read_excel(path, sheet_name=sheet_name, header=header, dtype=dtype,
+                                      usecols=usecols, engine="calamine", **kw)
+                for df in (leido.values() if isinstance(leido, dict) else [leido]):
+                    _unificar_saltos(df)
+                return leido
+            except Exception as e:
+                print(f"[tabla] calamine no pudo leer el archivo ({e}); se usa openpyxl")
         return pd.read_excel(path, sheet_name=sheet_name, header=header, dtype=dtype,
                              nrows=nrows, usecols=usecols, **kw)
     texto = _texto(path)
@@ -118,3 +144,38 @@ def fila_de_titulos(path: str, hoja=0, max_filas: int = 30) -> int:
         return 0
     tope = max(llenas)
     return next(i for i, n in enumerate(llenas) if n >= 0.8 * tope)
+
+
+def filas(df):
+    """Las filas de una planilla como diccionarios {columna: valor}: igual que df.iterrows(), que
+    para leer valores con .get() es unas diez veces más lento."""
+    cols = list(df.columns)
+    if len(set(cols)) != len(cols):         # títulos repetidos: como iterrows
+        for _, fila in df.iterrows():
+            yield fila
+        return
+    for valores in zip(*(df.iloc[:, i].tolist() for i in range(len(cols)))):
+        yield dict(zip(cols, valores))
+
+
+def escribir_excel(df, path: str) -> None:
+    """df.to_excel(path, index=False) para tablas grandes: mismos valores, en menos tiempo."""
+    import xlsxwriter
+    simples = (str, bool, int, float, type(None))
+    columnas = [df.iloc[:, i].tolist() for i in range(df.shape[1])]
+    if len(df) > 1_048_575 or any(type(v) not in simples for c in columnas for v in c):
+        df.to_excel(path, index=False)      # fechas u otros tipos: los resuelve pandas
+        return
+    with xlsxwriter.Workbook(path, {"constant_memory": True}) as wb:
+        ws = wb.add_worksheet("Sheet1")
+        for j, c in enumerate(df.columns):
+            ws.write_string(0, j, str(c))
+        for i, fila in enumerate(zip(*columnas), 1):
+            for j, v in enumerate(fila):
+                if type(v) is str:
+                    if v:
+                        ws.write_string(i, j, v[:32767])
+                elif type(v) is bool:
+                    ws.write_boolean(i, j, v)
+                elif v is not None and v == v:
+                    ws.write_number(i, j, v)

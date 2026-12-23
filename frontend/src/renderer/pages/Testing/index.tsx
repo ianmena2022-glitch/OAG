@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { useEnCurso, useReloj } from '../../lib/ejecuciones'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -187,7 +188,10 @@ function PasoCaso({ caso, paso, comp }: { caso: any; paso: number; comp?: any })
   const qc = useQueryClient()
   const { push } = useNotificationStore()
   const [subiendo, setSubiendo] = useState(false)
-  const [comparando, setComparando] = useState(false)
+  const [enviando, setComparando] = useState(false)
+  const enCurso = useEnCurso(caso.id).del('comparacion', paso)
+  const reloj = useReloj(enCurso)
+  const comparando = enviando || !!enCurso
   const ejecutado = caso.pasos_completados.includes(paso)
   const resueltos: any[] = caso.resueltos[String(paso)] || caso.resueltos[paso] || []
   const refrescar = () => { qc.invalidateQueries({ queryKey: ['testing-casos'] }); qc.invalidateQueries({ queryKey: ['testing-comparaciones', caso.id] }); qc.invalidateQueries({ queryKey: ['testing-problemas'] }) }
@@ -231,7 +235,7 @@ function PasoCaso({ caso, paso, comp }: { caso: any; paso: number; comp?: any })
         <button className="btn-primary !text-xs flex items-center gap-1 ml-auto" disabled={!ejecutado || !resueltos.length || comparando} onClick={comparar}
           title={!ejecutado ? 'Primero ejecutá el paso en el distribuidor' : !resueltos.length ? 'Subí el archivo resuelto' : ''}>
           {comparando ? <Loader size={12} className="animate-spin" /> : <Sparkles size={12} />}
-          {comparando ? 'Comparando (puede tardar unos minutos)…' : comp ? 'Volver a comparar' : 'Comparar con IA'}
+          {comparando ? `Comparando… ${reloj}` : comp ? 'Volver a comparar' : 'Comparar con IA'}
         </button>
       </div>
       {comp && <Resultado comp={comp} onCambio={refrescar} />}

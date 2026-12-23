@@ -7,11 +7,14 @@ import os
 import re
 from collections import defaultdict
 from datetime import date
+from functools import lru_cache
 import pandas as pd
 import numpy as np
 
 from ..ai.smart_parser import parsear_excel
 from ..core.config import settings
+from ..core.progreso import etapa
+from ..core.tabla import escribir_excel, filas
 
 # Tipos de comprobante reconocidos
 TIPOS_FC = {"FC", "FACTURA", "FAC", "F"}
@@ -330,6 +333,12 @@ def parse_fecha(valor):
     txt = str(valor).strip()
     if not txt:
         return pd.NaT
+    return _parse_fecha_texto(txt)
+
+
+@lru_cache(maxsize=50_000)
+def _parse_fecha_texto(txt: str):
+    # Con memoria: una planilla repite las mismas fechas en miles de renglones
     es_iso = bool(_FECHA_ISO_RE.match(txt))
     return pd.to_datetime(txt, errors="coerce", dayfirst=not es_iso, yearfirst=es_iso)
 
@@ -683,7 +692,7 @@ def leer_tipos_cambio(path: str | None = None, db=None) -> dict:
           f"fecha={col_fecha} tc={col_tc} warnings={resultado['warnings']}")
 
     tc_map = {}
-    for _, row in df.iterrows():
+    for row in filas(df):
         try:
             fecha = parse_fecha(row[col_fecha])
             tc = normalizar_monto(row[col_tc])
@@ -1095,14 +1104,18 @@ def ejecutar_paso1(
     expediente_id: int,
     db=None,
     contexto: dict = None,
+    al_cruzar=None,
 ) -> dict:
     """
+    al_cruzar(parcial): se llama con el cruce ya hecho, antes del análisis de la IA, para
+    guardarlo y que se vea mientras la IA trabaja.
     Ejecuta el cruce completo del Cruce de Base de Datos.
     paths_bajada puede contener múltiples archivos ERP — cada uno se parsea
     individualmente con su propio schema/tipo_inferido y los registros se consolidan.
     Los tipos de cambio se leen del maestro global (Administración → Tipos de Cambio).
     """
     # 1. Cargar tipos de cambio desde el maestro global
+    etapa("Leyendo los comprobantes de ARCA")
     tc_map = leer_tipos_cambio(db=db)
 
     # 2. Cargar comprobantes ARCA (smart_parser) — antes que la gestión, porque se usan para
@@ -1116,8 +1129,9 @@ def ejecutar_paso1(
     parser_diagnostico = []
     diag_gestion = {"sin_fecha": [], "sin_tc": []}   # acumulador para las guardas
 
-    for item in paths_bajada:
+    for n_archivo, item in enumerate(paths_bajada, 1):
         path_bajada, nombre_archivo = item[0], item[1]
+        etapa(f"Leyendo el ERP: archivo {n_archivo} de {len(paths_bajada)}" if len(paths_bajada) > 1 else "Leyendo el ERP")
         conf = item[2] if len(item) > 2 else None
         if conf:
             # Columnas y moneda confirmadas por el auditor en la vista previa
@@ -1162,6 +1176,7 @@ def ejecutar_paso1(
         })
 
 
+    etapa(f"Cruzando {len(all_registros_gestion):,} renglones del ERP con ARCA".replace(",", "."))
     # CUIT del cliente: si el listado del DS no lo trae, se completa desde ARCA
     # por número de comprobante (más seguro que buscarlo por nombre)
     completados = _completar_cuit_desde_arca(all_registros_gestion, registros_arca)
@@ -1240,12 +1255,13 @@ def ejecutar_paso1(
     # reportes agrupados por producto), que es lo que el Análisis Producto Ventas necesita para el
     # análisis por producto. No se agrega por comprobante porque eso perdería el
     # detalle de productos — pero la SUMA es idéntica a la agregada.
+    etapa("Guardando el resultado")
     upload_dir = os.path.join(settings.UPLOAD_DIR, str(expediente_id))
     os.makedirs(upload_dir, exist_ok=True)
     path_normalizada = os.path.join(upload_dir, "bajada_gestion_normalizada.xlsx")
     if all_registros_gestion:
         df_norm = pd.DataFrame(all_registros_gestion)
-        df_norm.to_excel(path_normalizada, index=False)
+        escribir_excel(df_norm, path_normalizada)
 
     # 6. Calcular resumen
     solo_arca = [r for r in conciliacion if r["estado"] == "SOLO_ARCA"]
@@ -1291,6 +1307,10 @@ def ejecutar_paso1(
     from ..ai.hipotesis import evidencia_paso1, generar_analisis_paso1, hay_algo_que_explicar
     analisis = None
     evidencia = None
+    if al_cruzar:
+        al_cruzar({"conciliacion": conciliacion, "resumen": resumen, "parser_diagnostico": parser_diagnostico,
+                   "bajada_normalizada_path": path_normalizada, "con_ia": hay_algo_que_explicar(resumen)})
+        etapa("IA analizando las diferencias (el cruce ya se puede ver)")
     if hay_algo_que_explicar(resumen):
         try:
             evidencia = evidencia_paso1(conciliacion, resumen,
@@ -1467,11 +1487,12 @@ def _clasificar_dif_cambio(conciliacion: list, gestion: list, arca: list) -> Non
         return suma, alt, en_usd, verificable
     _, g_alt, g_usd, g_ver = _por_clave(gestion, "monto_usd")
     _, a_alt, a_usd, a_ver = _por_clave(arca, "monto_usd_arca")
+    en_usd, verificables = g_usd | a_usd, g_ver | a_ver
     for r in conciliacion:
         k = _norm(r.get("key"))
-        if r.get("estado") != "DIFERENCIA" or k not in (g_usd | a_usd):
+        if r.get("estado") != "DIFERENCIA" or k not in en_usd:
             continue
-        if k in (g_ver | a_ver):
+        if k in verificables:
             if abs(g_alt.get(k, 0) - a_alt.get(k, 0)) <= 1.0:
                 r["estado"] = "DIF_CAMBIO"
         else:
@@ -2054,7 +2075,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
         print(f"[GESTION] Moneda inferida por valor (mediana de muestra): {moneda_global}")
 
     registros = []
-    for _, row in df.iterrows():
+    for row in filas(df):
         usd_sin_tc = False
         usd_alt_tc = None
         try:
@@ -2296,7 +2317,7 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
     elif col_total:
         print(f"[ARCA] Monto neto no encontrado — usando TOTAL: '{col_total}'")
 
-    for _, row in df.iterrows():
+    for row in filas(df):
         try:
             tipo = normalizar_tipo_comprobante(row.get(col_tipo, "FC"))
             fecha_raw = row.get(col_fecha)

@@ -2,10 +2,11 @@ import IpssCongelado from '../../components/IpssCongelado'
 import React, { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { pasosAPI } from '../../lib/api'
+import BotonEjecutar from '../../components/BotonEjecutar'
 import { useNotificationStore } from '../../store'
 import { formatUSD } from '../../lib/utils'
 import DataTable, { Column } from '../../components/DataTable'
-import { Play, Loader, Info, AlertTriangle, CheckCircle } from 'lucide-react'
+import { Loader, Info, AlertTriangle, CheckCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback from '../../components/PasoFeedback'
 
@@ -103,14 +104,9 @@ export default function Paso2({ expediente }: Props) {
             excluye. Puede demorar unos minutos. Si lo volvés a ejecutar, hay que volver a correr el Análisis Producto Ventas.
           </p>
         </div>
-        <button
-          className="btn-primary flex items-center gap-2 flex-shrink-0"
-          onClick={() => ejecutarMutation.mutate()}
-          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending}
-        >
-          {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
-          {ejecutarMutation.isPending ? 'Procesando con IA...' : 'Ejecutar Tabla de Apertura'}
-        </button>
+        <BotonEjecutar expId={expediente.id} paso={2} texto="Ejecutar Tabla de Apertura" enviando={ejecutarMutation.isPending}
+          hayResultado={expediente.pasos_completados?.includes(2)} onClick={() => ejecutarMutation.mutate()}
+          disabled={expediente.puede_editar === false || !canRun} />
       </div>
 
       {!canRun && <p className="text-xs text-oag-muted">Primero ejecutá el Cruce de Base de Datos.</p>}

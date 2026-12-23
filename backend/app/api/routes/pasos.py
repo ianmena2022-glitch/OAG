@@ -26,6 +26,9 @@ from ...core.logger import log as _log
 import time
 from ...core.pasos import nombre_paso
 from ...core.tabla import leer_tabla
+from ...core.progreso import etapa
+from ...core.trabajos import en_segundo_plano
+from ...core.serial import respuesta_json
 
 router = APIRouter(prefix="/expedientes/{exp_id}/pasos", tags=["pasos"])
 
@@ -315,7 +318,7 @@ def _cross_step_checks(db: Session, exp_id: int, paso: int) -> list[dict]:
 
 # ── PASO 1 ────────────────────────────────────────────────────────────────────
 
-@router.post("/1/ejecutar")
+@en_segundo_plano(router, "/1/ejecutar", "paso", 1)
 def ejecutar_paso1(
     exp_id: int,
     db: Session = Depends(get_db),
@@ -361,25 +364,29 @@ def ejecutar_paso1(
     _t0 = time.time()
     _log_paso_inicio(db, exp_id, current_user.id, 1)
     import traceback
+
+    def _guardar_cruce(r):
+        # El cruce se guarda apenas está, sin esperar a la IA: ya se puede ver y trabajar.
+        # Marcar completado ACÁ: si después falla la IA, el paso queda igualmente cerrado.
+        _save_resultado(db, exp_id, 1, "conciliacion", datos=r["conciliacion"])
+        _save_resultado(db, exp_id, 1, "resumen", datos=r["resumen"])
+        _save_resultado(db, exp_id, 1, "bajada_normalizada", archivo_path=r["bajada_normalizada_path"])
+        _save_resultado(db, exp_id, 1, "parser_diagnostico", datos={"items": r["parser_diagnostico"]})
+        # Lo que la IA dijo del cruce anterior ya no vale
+        _save_resultado(db, exp_id, 1, "hipotesis", datos={"pendiente": True} if r["con_ia"] else None)
+        _save_resultado(db, exp_id, 1, "evidencia_ia", datos=None)
+        _marcar_paso_completado(exp, 1, db)
+
     try:
         resultado = paso1_service.ejecutar_paso1(
-            paths_bajada, path_emitidos, exp_id, db=db,
+            paths_bajada, path_emitidos, exp_id, db=db, al_cruzar=_guardar_cruce,
             contexto={"nombre_distribuidor": exp.nombre_distribuidor,
                       "anio_analisis": exp.anio_analisis})
     except Exception as e:
         _log_paso_error(db, exp_id, current_user.id, 1, _t0, e, traceback.format_exc())
         raise HTTPException(500, f"Error en Cruce de Base de Datos: {str(e)}")
 
-    _save_resultado(db, exp_id, 1, "conciliacion", datos=resultado["conciliacion"])
-    _save_resultado(db, exp_id, 1, "resumen", datos=resultado["resumen"])
-    _save_resultado(db, exp_id, 1, "bajada_normalizada",
-                    archivo_path=resultado["bajada_normalizada_path"])
-    _save_resultado(db, exp_id, 1, "parser_diagnostico",
-                    datos={"items": resultado.get("parser_diagnostico", [])})
-    # Marcar completado ANTES de guardar la validación: si la validación falla
-    # (API caída, timeout, etc.) el paso queda igualmente cerrado y se puede
-    # avanzar al siguiente.
-    _marcar_paso_completado(exp, 1, db)
+    # El cruce ya lo guardó _guardar_cruce; acá queda lo que aportó la IA
     _safe_validar(db, exp_id, 1, lambda: resultado.get("validacion"))
     _log_paso_fin(db, exp_id, current_user.id, 1, _t0, contexto={
         "resumen": resultado.get("resumen"),
@@ -544,10 +551,10 @@ def resultado_paso1(
     datos["resumen"] = _recalcular_resumen(conciliacion, datos.get("resumen") or {})
     datos["alertas"] = _recalcular_alertas(conciliacion)
 
-    return datos
+    return respuesta_json(datos)
 
 
-@router.post("/1/hipotesis")
+@en_segundo_plano(router, "/1/hipotesis", "hipotesis", 1)
 def regenerar_hipotesis_paso1(
     exp_id: int,
     db: Session = Depends(get_db),
@@ -562,6 +569,7 @@ def regenerar_hipotesis_paso1(
     conciliacion = res["conciliacion"].datos or []
     resumen = _recalcular_resumen(conciliacion, (res.get("resumen").datos if res.get("resumen") else {}) or {})
     bajada = res.get("bajada_normalizada")
+    etapa("IA analizando las diferencias")
     datos = _generar_hipotesis_paso1(db, exp, conciliacion, resumen,
                                      bajada.archivo_path if bajada else None)
     return {"hipotesis": datos}
@@ -733,7 +741,7 @@ def listar_anotaciones(
 
 # ── PASO 2 ────────────────────────────────────────────────────────────────────
 
-@router.post("/3/ejecutar")
+@en_segundo_plano(router, "/3/ejecutar", "paso", 3)
 def ejecutar_paso2(
     exp_id: int,
     db: Session = Depends(get_db),
@@ -773,6 +781,7 @@ def ejecutar_paso2(
 
     _t0 = time.time()
     _log_paso_inicio(db, exp_id, current_user.id, PASO_VENTAS)
+    etapa("Armando los rankings y el muestreo")
     import traceback
     try:
         resultado = paso2_service.ejecutar_paso2(
@@ -798,6 +807,7 @@ def ejecutar_paso2(
 
     # Marcar completado primero — la validación que sigue es best-effort
     _marcar_paso_completado(exp, PASO_VENTAS, db)
+    etapa("IA controlando el resultado (ya se puede ver)")
     validacion = _safe_validar(db, exp_id, PASO_VENTAS, lambda: combinar_validacion(
         resultado.get("guardas", []),
         validar_paso(PASO_VENTAS, resultado["totales"], muestra=resultado["ranking_clientes"][:5]),
@@ -818,7 +828,7 @@ def ejecutar_paso2(
 # ── Tabla de Apertura (número interno 7: va entre el Cruce de Base de Datos y
 # el Análisis Producto Ventas). Sus resultados se guardan junto a los del Análisis Producto
 # Ventas (paso 2), donde los leen el informe, el mail de apertura y los controles.
-@router.post("/2/ejecutar")
+@en_segundo_plano(router, "/2/ejecutar", "paso", 2)
 def ejecutar_tabla_apertura(exp_id: int, db: Session = Depends(get_db),
                             current_user: User = Depends(get_current_user)):
     exp = _get_exp(exp_id, db, current_user)
@@ -831,6 +841,7 @@ def ejecutar_tabla_apertura(exp_id: int, db: Session = Depends(get_db),
     maestro = [m.nombre_estandar for m in db.query(MaestroSyngenta).filter(MaestroSyngenta.is_active == True).all()]
     _t0 = time.time()
     _log_paso_inicio(db, exp_id, current_user.id, PASO_APERTURA)
+    etapa("IA clasificando los productos")
     import traceback
     try:
         resultado = paso2_service.ejecutar_tabla_apertura(bajada_res.archivo_path, maestro, exp_id,
@@ -951,7 +962,7 @@ def resultado_paso2(
 
 # ── PASO 3 ────────────────────────────────────────────────────────────────────
 
-@router.post("/4/ejecutar")
+@en_segundo_plano(router, "/4/ejecutar", "paso", 4)
 def ejecutar_paso3(
     exp_id: int,
     db: Session = Depends(get_db),
@@ -1020,6 +1031,7 @@ def ejecutar_paso3(
 
     _t0 = time.time()
     _log_paso_inicio(db, exp_id, current_user.id, PASO_CRM)
+    etapa("Leyendo el CRM y cruzando con la facturación")
     # Capturamos TODO con traceback completo para que el toast del frontend muestre
     # el detalle real en vez de "Internal Server Error" genérico.
     import traceback
@@ -1048,6 +1060,7 @@ def ejecutar_paso3(
 
     # Marcar completado primero — la validación que sigue es best-effort
     _marcar_paso_completado(exp, PASO_CRM, db)
+    etapa("IA controlando el resultado (ya se puede ver)")
     validacion = _safe_validar(db, exp_id, PASO_CRM, lambda: validar_paso(
         PASO_CRM, resultado["resumen"], muestra=resultado["conciliacion"][:5],
     ))
@@ -1073,12 +1086,12 @@ def resultado_paso3(
     ).all()
     if not res:
         raise HTTPException(404, "Cruce CRM no ejecutado aún")
-    return {r.subtipo: r.datos for r in res}
+    return respuesta_json({r.subtipo: r.datos for r in res})
 
 
 # ── PASO 4 ────────────────────────────────────────────────────────────────────
 
-@router.post("/5/ejecutar")
+@en_segundo_plano(router, "/5/ejecutar", "paso", 5)
 def ejecutar_paso5(
     exp_id: int,
     db: Session = Depends(get_db),
@@ -1112,6 +1125,7 @@ def ejecutar_paso5(
 
     _t0 = time.time()
     _log_paso_inicio(db, exp_id, current_user.id, 5)
+    etapa("Armando el informe")
     import traceback
     try:
         resultado = paso5_service.ejecutar_paso5(

@@ -97,7 +97,6 @@ export default function ExpedientePage() {
   const { data: expediente, isLoading, refetch } = useQuery({
     queryKey: ['expediente', id],
     queryFn: () => expedientesAPI.obtener(Number(id)).then((r) => r.data),
-    refetchInterval: 5000,
   })
 
   // Colaborador = invitado al expediente (no el dueño). Admin, revisor y lector lo ven por su rol.

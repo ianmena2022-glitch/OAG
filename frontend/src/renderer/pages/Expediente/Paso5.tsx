@@ -1,9 +1,10 @@
 ﻿import React from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { pasosAPI } from '../../lib/api'
+import BotonEjecutar from '../../components/BotonEjecutar'
 import { useNotificationStore } from '../../store'
 import { downloadBlob } from '../../lib/utils'
-import { Play, Download, Loader, FileSpreadsheet, CheckCircle } from 'lucide-react'
+import { Download, Loader, FileSpreadsheet, CheckCircle } from 'lucide-react'
 import { AvisoRevision, bloqueadoPorRevision } from '../../components/VistaPreviaInforme'
 import PasoFeedback from '../../components/PasoFeedback'
 import FlujoAcciones from '../../components/FlujoAcciones'
@@ -98,14 +99,9 @@ export default function Paso5({ expediente }: Props) {
       </div>
 
       <div className="flex gap-3">
-        <button
-          className="btn-primary flex items-center gap-2"
-          onClick={() => ejecutarMutation.mutate()}
-          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente)}
-        >
-          {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
-          {ejecutarMutation.isPending ? 'Generando informe...' : 'Generar Informe'}
-        </button>
+        <BotonEjecutar expId={expediente.id} paso={5} texto="Generar Informe" enviando={ejecutarMutation.isPending}
+          hayResultado={expediente.pasos_completados?.includes(5)} onClick={() => ejecutarMutation.mutate()}
+          disabled={expediente.puede_editar === false || !canRun || bloqueadoPorRevision(expediente)} />
 
         {expediente.pasos_completados?.includes(5) && (
           <button

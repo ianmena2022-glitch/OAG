@@ -2,13 +2,15 @@ import IpssCongelado from '../../components/IpssCongelado'
 import React, { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
+import BotonEjecutar from '../../components/BotonEjecutar'
+import { useEnCurso } from '../../lib/ejecuciones'
 import { useNotificationStore } from '../../store'
 import { formatUSD } from '../../lib/utils'
 import DrivePicker from '../../components/DrivePicker'
 import VistaPreviaLectura from '../../components/VistaPreviaLectura'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
-import { Play, Loader, Info, Plus, Trash2, FileText, AlertTriangle, Pencil, CheckCircle } from 'lucide-react'
+import { Loader, Info, Plus, Trash2, FileText, AlertTriangle, Pencil, CheckCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback, { DiagnosticoArchivo, itemsDiagnostico } from '../../components/PasoFeedback'
 import EditAnotacionModal from '../../components/EditAnotacionModal'
@@ -144,15 +146,19 @@ export default function Paso1({ expediente }: Props) {
   // diferencia, solo gestión, solo ARCA, etc.): si el resultado no lo tiene
   // (ej. se corrió cuando la IA no estaba disponible), se genera solo una vez.
   const autoAnalisis = useRef(false)
+  const enCurso = useEnCurso(expediente.id)
+  // "pendiente": el cruce ya está y la IA todavía lo está analizando (o se cortó antes de terminar)
+  const analizando = !!enCurso.ocupado && (enCurso.ocupado.tipo === 'hipotesis' || !!resultado?.hipotesis?.pendiente)
   useEffect(() => {
-    if (!resultado || resultado.hipotesis || autoAnalisis.current || hipotesisMutation.isPending) return
+    if (!enCurso.cargado || enCurso.ocupado) return
+    if (!resultado || (resultado.hipotesis && !resultado.hipotesis.pendiente) || autoAnalisis.current || hipotesisMutation.isPending) return
     const hayDiscrepancias = ['solo_arca', 'solo_gestion', 'pv_no_electronico', 'con_diferencia', 'interno']
       .some((k) => (resultado.resumen?.[k] ?? 0) > 0)
     if (hayDiscrepancias && expediente.puede_editar !== false) {
       autoAnalisis.current = true
       hipotesisMutation.mutate()
     }
-  }, [resultado])
+  }, [resultado, enCurso.cargado, enCurso.ocupado?.id])
 
   const ejecutarMutation = useMutation({
     mutationFn: () => pasosAPI.ejecutarPaso(expediente.id, 1),
@@ -398,18 +404,9 @@ export default function Paso1({ expediente }: Props) {
             La bajada de gestión normalizada queda disponible para el Análisis Producto Ventas.
           </p>
         </div>
-        <button
-          className="btn-primary flex items-center gap-2 flex-shrink-0"
-          onClick={() => ejecutarMutation.mutate()}
-          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending}
-        >
-          {ejecutarMutation.isPending ? (
-            <Loader size={14} className="animate-spin" />
-          ) : (
-            <Play size={14} />
-          )}
-          {ejecutarMutation.isPending ? 'Procesando...' : 'Ejecutar Cruce'}
-        </button>
+        <BotonEjecutar expId={expediente.id} paso={1} texto="Ejecutar Cruce" enviando={ejecutarMutation.isPending}
+          hayResultado={expediente.pasos_completados?.includes(1)} onClick={() => ejecutarMutation.mutate()}
+          disabled={expediente.puede_editar === false || !canRun} />
       </div>
 
       {/* Resultado */}
@@ -486,11 +483,11 @@ export default function Paso1({ expediente }: Props) {
           {/* Alertas del cruce, hipótesis, revisión del resultado y chat: todo en el análisis */}
           <HipotesisPanel
             expId={expediente.id}
-            datos={resultado.hipotesis}
+            datos={resultado.hipotesis?.pendiente ? undefined : resultado.hipotesis}
             hayDiferencias={['solo_arca', 'solo_gestion', 'pv_no_electronico', 'con_diferencia', 'interno']
               .some((k) => (resultado.resumen?.[k] ?? 0) > 0)}
             onGenerar={() => hipotesisMutation.mutate()}
-            generando={hipotesisMutation.isPending}
+            generando={hipotesisMutation.isPending || analizando}
             alertas={resultado.alertas || []}
             revision={resultado.validacion?.alertas || []}
           />

@@ -12,6 +12,8 @@ from ...core.config import settings
 from ...core.database import get_db
 from ...core.deps import get_current_user
 from ...core.pasos import PASOS_ACTIVOS, nombre_paso
+from ...core.progreso import etapa
+from ...core.trabajos import en_segundo_plano
 from ...models.expediente import Expediente
 from ...models.testing import ArchivoResuelto, ComparacionTesting, ProblemaTesting
 from ...models.user import User
@@ -196,11 +198,17 @@ def borrar_resuelto(rid: int, db: Session = Depends(get_db), u: User = Depends(g
 
 # ── Comparación con IA ────────────────────────────────────────────────────────
 
-@router.post("/casos/{exp_id}/comparar/{paso}")
-def comparar_paso(exp_id: int, paso: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+def _acceso_comparar(exp_id: int, db: Session, u: User):
+    return _caso(db, u, exp_id)
+
+
+@en_segundo_plano(router, "/casos/{exp_id}/comparar/{paso}", "comparacion", acceso=_acceso_comparar)
+def comparar_paso(exp_id: int, paso: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    u = current_user
     from ...ai.comparador_testing import comparar
     e = _caso(db, u, exp_id)
     resueltos = db.query(ArchivoResuelto).filter(ArchivoResuelto.expediente_id == e.id, ArchivoResuelto.paso == paso).all()
+    etapa("IA comparando con el archivo resuelto")
     try:
         out = comparar(db, e, paso, resueltos)
     except ValueError as ex:

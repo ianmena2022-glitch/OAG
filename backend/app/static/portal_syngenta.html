@@ -175,6 +175,32 @@ function cargar() {
     .then(j => { datos = j; document.getElementById('salir').style.display = ''; render(); })
     .catch(() => { sessionStorage.removeItem('ogsa_syn_token'); token = null; login('Tu sesión venció o tu usuario no tiene acceso'); });
 }
+// En vivo: el pedido queda abierto y se responde apenas O&G publica o cambia algo
+async function enVivo() {
+  let desde = '', arranque = '';
+  for (;;) {
+    if (!token) { desde = ''; await new Promise(ok => setTimeout(ok, 2000)); continue; }
+    try {
+      const h = { Authorization: 'Bearer ' + token };
+      if (desde !== '') { h['X-Desde'] = desde; h['X-Arranque'] = arranque; }
+      const r = await fetch('/api/en-vivo', { headers: h });
+      if (!r.ok) throw r.status;
+      const j = await r.json(), primera = desde === '';
+      desde = String(j.n); arranque = j.arranque;
+      if (!primera && (j.cambios.length || !j.completo)) {
+        const p = await fetch('/api/portal/syngenta', { headers: h });
+        if (p.ok) { const n = await p.json(); if (JSON.stringify(n) !== JSON.stringify(datos)) { datos = n; actualizar(); } }
+      }
+    } catch (e) { await new Promise(ok => setTimeout(ok, 8000)); }
+  }
+}
+// Vuelve a dibujar sin perder lo que se está escribiendo en el buscador
+function actualizar() {
+  const q = document.getElementById('q'), foco = q && document.activeElement === q, pos = foco ? q.selectionStart : 0, y = scrollY;
+  render(); scrollTo(0, y);
+  if (foco) { const n = document.getElementById('q'); n.focus(); n.setSelectionRange(pos, pos); }
+}
+enVivo();
 document.getElementById('salir').onclick = () => { sessionStorage.removeItem('ogsa_syn_token'); token = null; login(); };
 cargar();
 </script>

@@ -1,11 +1,12 @@
 import React, { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
+import BotonEjecutar from '../../components/BotonEjecutar'
 import { useNotificationStore } from '../../store'
 import { formatUSD, formatPercent } from '../../lib/utils'
 import FileUpload from '../../components/FileUpload'
 import DataTable, { Column } from '../../components/DataTable'
-import { Play, Loader, Info, AlertTriangle, CheckCircle } from 'lucide-react'
+import { Loader, Info, AlertTriangle, CheckCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import PasoFeedback from '../../components/PasoFeedback'
 import { AvisoRevision, bloqueadoPorRevision } from '../../components/VistaPreviaInforme'
@@ -145,14 +146,9 @@ export default function Paso3({ expediente }: Props) {
             Requiere la Tabla de Apertura ejecutada.
           </p>
         </div>
-        <button
-          className="btn-primary flex items-center gap-2 flex-shrink-0"
-          onClick={() => ejecutarMutation.mutate()}
-          disabled={expediente.puede_editar === false || !canRun || ejecutarMutation.isPending || bloqueadoPorRevision(expediente)}
-        >
-          {ejecutarMutation.isPending ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
-          {ejecutarMutation.isPending ? 'Procesando...' : 'Ejecutar Análisis'}
-        </button>
+        <BotonEjecutar expId={expediente.id} paso={3} texto="Ejecutar Análisis" enviando={ejecutarMutation.isPending}
+          hayResultado={expediente.pasos_completados?.includes(3)} onClick={() => ejecutarMutation.mutate()}
+          disabled={expediente.puede_editar === false || !canRun || bloqueadoPorRevision(expediente)} />
       </div>
 
       {loadingResultado && (

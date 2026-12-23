@@ -1,8 +1,19 @@
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
+import EnVivo from './EnVivo'
 
+/** El contenido cambia según la pantalla; el canal en vivo queda siempre montado. */
 export default function TopBar() {
+  return (
+    <div className="h-11 bg-white border-b border-oag-border flex items-center gap-4 px-6 flex-shrink-0">
+      <Migas />
+      <EnVivo />
+    </div>
+  )
+}
+
+function Migas() {
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -14,9 +25,9 @@ export default function TopBar() {
   }
   if (SECCIONES[segments[0]]) {
     return (
-      <div className="h-11 bg-white border-b border-oag-border flex items-center px-6 flex-shrink-0">
+      <>
         <span className="text-xs text-oag-text font-medium">{SECCIONES[segments[0]]}</span>
-      </div>
+      </>
     )
   }
   const crumbs = [{ label: 'Distribuidores', path: '/' }]
@@ -28,7 +39,7 @@ export default function TopBar() {
   }
 
   return (
-    <div className="h-11 bg-white border-b border-oag-border flex items-center px-6 flex-shrink-0">
+    <>
       <div className="flex items-center gap-1.5 text-xs text-oag-muted">
         {crumbs.map((crumb, i) => (
           <React.Fragment key={i}>
@@ -46,6 +57,6 @@ export default function TopBar() {
           </React.Fragment>
         ))}
       </div>
-    </div>
+    </>
   )
 }

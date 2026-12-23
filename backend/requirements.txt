@@ -28,3 +28,7 @@ python-dotenv==1.0.1
 boto3>=1.34
 # json-repair: arregla respuestas JSON de la IA con comillas sin escapar, comas faltantes, etc.
 json-repair==0.64.10
+# orjson: escribe rápido los resultados grandes
+orjson==3.10.12
+# xlsxwriter: escribe rápido los Excel grandes (bajada normalizada)
+xlsxwriter==3.2.0

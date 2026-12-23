@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { refrescarTodo } from './queryClient'
+import { lanzar } from './ejecuciones'
 import { useAnioStore } from '../store'
 
 // URL del backend
@@ -116,12 +117,12 @@ export const logsAPI = {
 
 export const pasosAPI = {
   ejecutarPaso: (expId: number, paso: number) =>
-    api.post(`/api/expedientes/${expId}/pasos/${paso}/ejecutar`),
+    lanzar(`/api/expedientes/${expId}/pasos/${paso}/ejecutar`),
   resultadoPaso: (expId: number, paso: number) =>
     api.get(`/api/expedientes/${expId}/pasos/${paso}/resultado`),
   // "Posibles causas de las diferencias" (IA) del Cruce de Base de Datos
   regenerarHipotesis: (expId: number) =>
-    api.post(`/api/expedientes/${expId}/pasos/1/hipotesis`),
+    lanzar(`/api/expedientes/${expId}/pasos/1/hipotesis`),
   // Chat del auditor con la IA sobre el análisis del Cruce de Base de Datos
   chatPaso1: (expId: number) => api.get(`/api/expedientes/${expId}/pasos/1/chat`),
   enviarChatPaso1: (expId: number, mensaje: string) =>
@@ -240,7 +241,7 @@ export const testingAPI = {
     return api.post(`/api/testing/casos/${id}/resueltos`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })
   },
   borrarResuelto: (rid: number) => api.delete(`/api/testing/resueltos/${rid}`),
-  comparar: (id: number, paso: number) => api.post(`/api/testing/casos/${id}/comparar/${paso}`, null, { timeout: 900000 }),
+  comparar: (id: number, paso: number) => lanzar(`/api/testing/casos/${id}/comparar/${paso}`),
   comparaciones: (id: number) => api.get(`/api/testing/casos/${id}/comparaciones`),
   problemas: (params: any) => api.get('/api/testing/problemas', { params }),
   guardarProblema: (comparacion_id: number, indice: number) => api.post('/api/testing/problemas', { comparacion_id, indice }),

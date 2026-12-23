@@ -4,8 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .core.config import settings
 from .core.database import engine, Base
-from .models import user, expediente, crm, drive, edicion, mail, competidor, stock, portal, notificacion, reunion, testing  # noqa: F401 — importar para crear tablas
-from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes, dashboard as dashboard_routes, portal as portal_routes, notificaciones as notif_routes, testing as testing_routes
+from .models import user, expediente, crm, drive, edicion, mail, competidor, stock, portal, notificacion, reunion, testing, ejecucion  # noqa: F401 — importar para crear tablas
+from .api.routes import auth, expedientes, admin, pasos, logs, revision, crm as crm_routes, drive as drive_routes, tablas as tablas_routes, mail as mail_routes, dashboard as dashboard_routes, portal as portal_routes, notificaciones as notif_routes, testing as testing_routes, en_vivo
 
 # Crear tablas
 Base.metadata.create_all(bind=engine)
@@ -300,12 +300,17 @@ app = FastAPI(
     redoc_url=None,
 )
 
+from .core.compresion import Comprimir, MarcarLecturas  # noqa: E402
+app.add_middleware(MarcarLecturas)
+app.add_middleware(Comprimir)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # El navegador pregunta antes de cada pedido (OPTIONS): que recuerde la respuesta 2 horas
+    max_age=7200,
 )
 
 app.include_router(auth.router, prefix="/api")
@@ -324,6 +329,20 @@ app.include_router(dashboard_routes.router, prefix="/api")
 app.include_router(portal_routes.router, prefix="/api")
 app.include_router(testing_routes.router, prefix="/api")
 app.include_router(notif_routes.router, prefix="/api")
+app.include_router(en_vivo.router, prefix="/api")
+
+
+@app.on_event("startup")
+def _al_arrancar():
+    from .core import cambios, trabajos
+    cambios.conectar()
+    trabajos.iniciar()
+
+
+@app.on_event("shutdown")
+def _al_apagar():
+    from .core import trabajos
+    trabajos.cerrar()
 
 
 @app.get("/syngenta", include_in_schema=False)
