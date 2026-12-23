@@ -111,3 +111,7 @@
 
 /* Títulos y encabezados en mayúsculas */
 main h1, main h2, main h3 { text-transform: uppercase; }
+
+/* Isla de ejecuciones: avance sin tiempo estimado */
+@keyframes isla-sin-fin { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.isla-sin-fin { animation: isla-sin-fin 1.6s ease-in-out infinite; }

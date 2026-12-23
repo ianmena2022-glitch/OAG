@@ -165,7 +165,7 @@ def _titulo(e: Ejecucion) -> str:
 def a_json(e: Ejecucion, usuarios: dict, ds: dict, con_resultado=False) -> dict:
     out = {"id": e.id, "expediente_id": e.expediente_id, "ds": ds.get(e.expediente_id), "tipo": e.tipo, "paso": e.paso,
            "titulo": _titulo(e), "estado": e.estado, "etapa": e.etapa, "error": e.error, "user_id": e.user_id,
-           "usuario": usuarios.get(e.user_id), "codigo_error": e.codigo_error,
+           "usuario": usuarios.get(e.user_id), "codigo_error": e.codigo_error, "visto": e.visto is not False,
            # segundos y no fecha: el reloj de cada PC puede estar corrido
            "segundos": int(((e.fin or datetime.utcnow()) - e.inicio).total_seconds())}
     if con_resultado:
@@ -178,7 +178,28 @@ def json_de(db, ejecuciones, con_resultado=False) -> list:
     us = {i: n for i, n in db.query(User.id, User.nombre)}
     ids = {e.expediente_id for e in ejecuciones}
     ds = {i: n for i, n in db.query(Expediente.id, Expediente.nombre_distribuidor).filter(Expediente.id.in_(ids))}
-    return [a_json(e, us, ds, con_resultado) for e in ejecuciones]
+    return [{**a_json(e, us, ds, con_resultado), "estimado": _estimado(db, e) if e.estado == CORRIENDO else None}
+            for e in ejecuciones]
+
+
+def _estimado(db, e: Ejecucion):
+    """Segundos que tardó la última vez en este mismo distribuidor (None si es la primera: el tamaño
+    de los archivos cambia tanto entre distribuidores que el tiempo de otro no sirve)."""
+    ult = (db.query(Ejecucion.inicio, Ejecucion.fin)
+           .filter(Ejecucion.expediente_id == e.expediente_id, Ejecucion.tipo == e.tipo, Ejecucion.paso == e.paso,
+                   Ejecucion.estado == OK, Ejecucion.fin.isnot(None))
+           .order_by(Ejecucion.id.desc()).first())
+    return max(1, int((ult.fin - ult.inicio).total_seconds())) if ult else None
+
+
+def marcar_vistas(db, user_id: int, exp_id: int, paso: int, comparacion: bool) -> None:
+    """El usuario entró a ver ese paso (o la comparación de Testing): sus ejecuciones terminadas ya no avisan."""
+    q = db.query(Ejecucion).filter(Ejecucion.user_id == user_id, Ejecucion.expediente_id == exp_id, Ejecucion.paso == paso,
+                                   Ejecucion.estado != CORRIENDO, Ejecucion.visto.is_(False))
+    q = q.filter(Ejecucion.tipo == "comparacion") if comparacion else q.filter(Ejecucion.tipo != "comparacion")
+    if q.update({"visto": True}, synchronize_session=False):
+        db.commit()
+        cambios.avisar([("ejecuciones", exp_id)])
 
 
 def _se_pisan(tipo_a, paso_a, tipo_b, paso_b) -> bool:
@@ -199,6 +220,7 @@ def _lanzar(db, exp_id, tipo, paso, user, modulo, funcion, kwargs):
             raise HTTPException(409, f"Ya se está ejecutando {j['titulo']} en este distribuidor "
                                      f"(lo inició {j['usuario'] or 'otro usuario'} hace {hace}). "
                                      f"El resultado aparece solo cuando termina.")
+        marcar_vistas(db, user.id, exp_id, paso, tipo == "comparacion")     # la anterior ya no importa
         e = Ejecucion(expediente_id=exp_id, tipo=tipo, paso=paso, user_id=user.id, etapa="Preparando")
         db.add(e)
         db.commit()

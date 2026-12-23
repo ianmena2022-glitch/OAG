@@ -4,10 +4,10 @@ import { Loader, WifiOff } from 'lucide-react'
 import { alCambiarConexion, iniciarEnVivo } from '../../lib/enVivo'
 import { iniciarSala } from '../../lib/sala'
 import { BarraPersonas } from '../Colaboracion/Personas'
-import { esperadas, useEjecuciones, useReloj, type Ejecucion } from '../../lib/ejecuciones'
+import { esperadas, irAEjecucion, useEjecuciones, useReloj, type Ejecucion } from '../../lib/ejecuciones'
 import { esSyngenta, useAuthStore, useNotificationStore } from '../../store'
 
-/** Barra superior: lo que se está ejecutando ahora, en cualquier distribuidor, y el estado de la conexión en vivo. */
+/** Barra superior: lo que están ejecutando otras personas y el estado de la conexión en vivo. Lo propio va en la isla flotante. */
 export default function EnVivo() {
   const { user, token } = useAuthStore()
   const { push } = useNotificationStore()
@@ -36,7 +36,7 @@ export default function EnVivo() {
     antes.current = new Set(data.filter((e) => e.estado === 'corriendo').map((e) => e.id))
   }, [data])
 
-  const corriendo = (data || []).filter((e) => e.estado === 'corriendo')
+  const corriendo = (data || []).filter((e) => e.estado === 'corriendo' && e.user_id !== user?.id)
   return (
     <div className="ml-auto flex items-center gap-2 min-w-0">
       {corriendo.slice(0, 3).map((e) => <EnCurso key={e.id} e={e} />)}
@@ -55,7 +55,7 @@ function EnCurso({ e }: { e: Ejecucion }) {
   const navigate = useNavigate()
   const reloj = useReloj(e)
   return (
-    <button onClick={() => navigate(e.tipo === 'comparacion' ? '/testing' : `/expediente/${e.expediente_id}`)}
+    <button onClick={() => navigate(...irAEjecucion(e))}
       title={`${e.titulo} · ${e.ds}\n${e.etapa || ''}${e.usuario ? `\nLo inició ${e.usuario}` : ''}`}
       className="flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-full bg-oag-bg border border-oag-border text-oag-text hover:border-oag-blue min-w-0 max-w-[280px]">
       <Loader size={11} className="animate-spin flex-shrink-0" />

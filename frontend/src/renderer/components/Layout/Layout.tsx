@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import TopBar from './TopBar'
 import BannerCorreo from './BannerCorreo'
+import IslaEjecuciones from './IslaEjecuciones'
 
 export default function Layout() {
   return (
@@ -17,6 +18,7 @@ export default function Layout() {
           <Outlet />
         </main>
       </div>
+      <IslaEjecuciones />
     </div>
   )
 }

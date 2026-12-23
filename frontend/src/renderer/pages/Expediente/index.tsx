@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useLocation, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { expedientesAPI, pasosAPI } from '../../lib/api'
 import { useAuthStore, isAdminRole, canSeeLogs, useNotificationStore } from '../../store'
@@ -25,6 +25,7 @@ import VistaFrontOffice from '../../components/VistaFrontOffice'
 import { funcionesEn } from '../../lib/frontOffice'
 import { cursores, entrarAlDS, estoyEn, marcas, useSala } from '../../lib/sala'
 import { elementoDe } from '../../lib/anclas'
+import { useEstoyMirando } from '../../lib/ejecuciones'
 import { EnEstePaso } from '../../components/Colaboracion/Personas'
 import Cursores from '../../components/Colaboracion/Cursores'
 
@@ -113,6 +114,13 @@ export default function ExpedientePage() {
     if (enFront) estoyEn(null, null)
     else if (pasoActivo !== 2 && pasoActivo !== 3) estoyEn(pasoActivo, null)     // esos dos avisan con su pestaña
   }, [!!expediente, enFront, pasoActivo, id])
+  useEstoyMirando(expediente ? Number(id) : undefined, enFront ? null : pasoActivo)
+  // Desde la isla de ejecuciones: abrir ese paso
+  const location = useLocation()
+  useEffect(() => {
+    const p = (location.state as any)?.paso
+    if (p) { setPasoActivo(p); setTabFront('pasos') }
+  }, [location.key])
   // Clic en el círculo de alguien: ir a su paso y a la fila donde está
   const ir = useSala((s) => s.ir)
   useEffect(() => {

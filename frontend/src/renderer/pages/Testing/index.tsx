@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react'
-import { useEnCurso, useReloj } from '../../lib/ejecuciones'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { useEnCurso, useEstoyMirando, useReloj } from '../../lib/ejecuciones'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -62,6 +63,10 @@ function Casos() {
   const [nuevo, setNuevo] = useState({ nombre_distribuidor: '', cuit_distribuidor: '', anio_analisis: new Date().getFullYear() - 1 })
   const [creando, setCreando] = useState(false)
   const caso = casos.find((c) => c.id === sel) || casos[0]
+  useEstoyMirando(caso?.id, null, true)
+  // Desde la isla de ejecuciones: abrir ese caso
+  const location = useLocation()
+  useEffect(() => { const c = (location.state as any)?.caso; if (c) setSel(c) }, [location.key])
   const { data: existentes = [] } = useQuery<any[]>({ queryKey: ['testing-existentes'], queryFn: () => testingAPI.existentes().then((r) => r.data) })
   const [existente, setExistente] = useState('')
 

@@ -66,6 +66,7 @@ def _ensure_columnas_crm():
         ("distribuidores", "perfil_lectura", "JSON" if pg else "TEXT"),
         ("users", "supervisor_id", "INTEGER"),
         ("email_mensajes", "reunion", "JSON" if pg else "TEXT"),
+        ("ejecuciones", "visto", "BOOLEAN"),    # las anteriores quedan NULL: no se muestran como pendientes de ver
     ]
     for tabla, col, tipo in cols:
         try:

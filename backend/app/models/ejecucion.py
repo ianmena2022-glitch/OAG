@@ -4,7 +4,7 @@ Cada una corre en un proceso aparte (ver core/trabajos.py) y deja acá su estado
 se ve desde cualquier pantalla y para todos los usuarios, y no se lanza dos veces."""
 from datetime import datetime
 
-from sqlalchemy import JSON, Column, DateTime, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Column, DateTime, Integer, String, Text
 
 from ..core.database import Base
 
@@ -26,3 +26,5 @@ class Ejecucion(Base):
     resultado = Column(JSON, nullable=True)            # lo que devolvía el pedido (sin las tablas grandes)
     inicio = Column(DateTime, default=datetime.utcnow, nullable=False)
     fin = Column(DateTime, nullable=True)
+    # False: terminó y quien la lanzó todavía no entró a ver el resultado (isla flotante de la app)
+    visto = Column(Boolean, nullable=True, default=False)

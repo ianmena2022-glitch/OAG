@@ -4,7 +4,8 @@ from datetime import datetime, timedelta
 
 import orjson
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
-from sqlalchemy import or_
+from pydantic import BaseModel
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -12,7 +13,7 @@ from ...core import cambios, sala
 from ...core.auth import decode_token
 from ...core.database import SessionLocal, get_db
 from ...core.deps import get_current_user
-from ...core.trabajos import json_de
+from ...core.trabajos import json_de, marcar_vistas
 from ...models.ejecucion import CORRIENDO, Ejecucion
 from ...models.expediente import Expediente
 from ...models.user import User
@@ -147,10 +148,26 @@ def _visibles(db: Session, u: User):
 
 @router.get("/ejecuciones")
 def ejecuciones(db: Session = Depends(get_db), u: User = Depends(get_current_user)):
-    """Las que están corriendo y las que terminaron hace poco (para avisar el final)."""
+    """Las que están corriendo, las que terminaron hace poco (para avisar el final) y las propias que
+    terminaron y todavía no se vieron."""
+    ahora = datetime.utcnow()
     q = _visibles(db, u).filter(or_(Ejecucion.estado == CORRIENDO,
-                                    Ejecucion.fin >= datetime.utcnow() - timedelta(minutes=3)))
+                                    Ejecucion.fin >= ahora - timedelta(minutes=3),
+                                    and_(Ejecucion.user_id == u.id, Ejecucion.visto.is_(False),
+                                         Ejecucion.fin >= ahora - timedelta(days=7))))
     return json_de(db, q.order_by(Ejecucion.id.desc()).limit(30).all())
+
+
+class Vista(BaseModel):
+    expediente_id: int
+    paso: int
+    comparacion: bool = False
+
+
+@router.post("/ejecuciones/vistas")
+def ejecuciones_vistas(v: Vista, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    marcar_vistas(db, u.id, v.expediente_id, v.paso, v.comparacion)
+    return {"ok": True}
 
 
 @router.get("/ejecuciones/{ejec_id}")
