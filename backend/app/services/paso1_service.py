@@ -818,6 +818,12 @@ _RESUMEN_KEYWORDS = frozenset([
     "totales", "suma total", "resumen", "acumulado",
 ])
 
+# El texto EMPIEZA con la palabra ("Total general", "Subtotal"): un cliente que la contiene
+# (AGROTOTAL S.R.L., CONSUMAR S.A.) es un cliente, no una fila de totales.
+_RESUMEN_RE = re.compile(
+    r"^\W*(" + "|".join(re.escape(k) for k in sorted(_RESUMEN_KEYWORDS, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE)
+
 # Prefijos en el campo cliente que delatan filas de descripción de producto
 _PRODUCTO_PREFIJOS = (
     "producto:", "artículo:", "articulo:", "item:", "descripcion:",
@@ -854,7 +860,7 @@ def _es_fila_basura_gestion(
 
     # 2. Palabra de resumen en número o en cliente
     for text in (numero_lower, cliente_lower):
-        if any(k in text for k in _RESUMEN_KEYWORDS):
+        if _RESUMEN_RE.match(text):
             return True
 
     # 3. Fila de descripción de producto (ERP que mezcla con comprobantes)
@@ -959,6 +965,75 @@ def _quitar_repetidos_entre_archivos(registros: list, diag: dict) -> list:
     return [r for r in registros if id(r) not in sacar]
 
 
+def _percepciones_en_gestion(registros: list, arca: list, diag: dict) -> dict:
+    """
+    Notas que en ARCA son solo percepciones (se suman con su total): el ERP las trae con neto 0,
+    pero suele tener el importe en otra columna (total del comprobante, percepción...). La columna
+    se reconoce por los datos, no por el nombre: es la que da el importe de ARCA, al centavo, en
+    casi todas esas notas. Con esa columna se leen todas; las que no coincidan quedan como
+    diferencia real. Devuelve {(archivo, clave): importe en pesos}.
+    """
+    from collections import Counter, defaultdict
+    en_arca = {}
+    for r in arca:
+        if r.get("solo_percepciones") and str(r.get("moneda") or "").upper() not in MONEDAS_USD:
+            en_arca[r["key"]] = abs(r["monto_original"])
+            en_arca.setdefault(clave_comprobante(r["tipo"], "", r["numero"]), abs(r["monto_original"]))  # ERP sin letra
+    filas = defaultdict(list)
+    con_neto = set()
+    for r in registros:
+        otros = r.pop("_otros_importes", None)
+        k = (r.get("archivo"), r["key"])
+        if r["monto_original"]:
+            con_neto.add(k)
+        elif otros and r["key"] in en_arca:
+            filas[k].append(otros)
+
+    def _valor(lista, col, modo):
+        vals = [abs(o.get(col) or 0) for o in lista]
+        if modo == "suma":
+            return round(sum(vals), 2)
+        return vals[0] if len(set(vals)) == 1 else 0   # total del comprobante repetido en cada renglón
+
+    por_archivo = defaultdict(dict)
+    for k, lista in filas.items():
+        if k not in con_neto:
+            por_archivo[k[0]][k] = lista
+    out = {}
+    for archivo, comps in por_archivo.items():
+        aciertos = Counter()
+        for k, lista in comps.items():
+            for col in set().union(*lista):
+                for modo in ("repetido", "suma"):
+                    if abs(_valor(lista, col, modo) - en_arca[k[1]]) <= 0.05:
+                        aciertos[(col, modo)] += 1
+        if not aciertos:
+            continue
+        (col, modo), n = max(aciertos.items(), key=lambda x: (x[1], x[0][1] == "repetido", str(x[0][0])))
+        if n < 0.8 * len(comps):
+            continue
+        for k, lista in comps.items():
+            out[k] = _valor(lista, col, modo)
+        print(f"[GESTION] '{archivo}': {len(comps)} notas solo de percepciones, importe tomado de '{col}' ({modo})")
+        diag.setdefault("percepciones_erp", []).append({"archivo": archivo, "columna": str(col), "comprobantes": len(comps)})
+    return out
+
+
+def _aplicar_percepciones(registros_gestion: list, percepciones: dict, tc_map: dict) -> float:
+    """Pone el importe de la percepción en el comprobante para el cruce y devuelve cuánto sumó
+    (USD). No toca los renglones de la bajada normalizada: no es venta de ningún producto."""
+    sumado = 0.0
+    for r in registros_gestion:
+        ars = percepciones.get((r.get("archivo"), r["key"]))
+        if not ars or r["monto_original"]:
+            continue
+        usd, _ = a_usd_bcra(ars, "ARS", 0, pd.Timestamp(r["fecha"]), tc_map)
+        signo = -1 if r["tipo"] == "NC" else 1
+        r["monto_original"], r["monto_usd"], r["moneda"] = signo * ars, round(signo * abs(usd), 2), "ARS"
+        sumado += r["monto_usd"]
+    return round(sumado, 2)
+
+
 def _agregar_por_comprobante(registros: list) -> list:
     """
     Agrupa registros de Gestión por clave (tipo+numero+CUIT) y suma los montos.
@@ -1030,7 +1105,13 @@ def ejecutar_paso1(
     # 1. Cargar tipos de cambio desde el maestro global
     tc_map = leer_tipos_cambio(db=db)
 
-    # 2. Procesar TODOS los archivos de bajada de gestión
+    # 2. Cargar comprobantes ARCA (smart_parser) — antes que la gestión, porque se usan para
+    #    reconocer los códigos de documento del ERP y las notas que son solo percepciones.
+    df_arca_raw, arca_mapping, arca_info = leer_comprobantes_emitidos_arca(path_emitidos)
+    registros_arca = _procesar_arca(df_arca_raw, tc_map, mapping=arca_mapping)
+    numeros_percepcion = {r["numero"] for r in registros_arca if r.get("solo_percepciones")}
+
+    # 3. Procesar TODOS los archivos de bajada de gestión
     all_registros_gestion = []
     parser_diagnostico = []
     diag_gestion = {"sin_fecha": [], "sin_tc": []}   # acumulador para las guardas
@@ -1057,6 +1138,7 @@ def ejecutar_paso1(
         registros = _procesar_gestion(
             df_gestion, tc_map, mapping=gestion_mapping, tipo_inferido=tipo_inferido,
             archivo=nombre_archivo, diag=diag_gestion, conf_lectura=conf,
+            numeros_percepcion=numeros_percepcion,
         )
         all_registros_gestion.extend(registros)
 
@@ -1079,10 +1161,6 @@ def ejecutar_paso1(
             "filas_en_archivo": len(df_gestion),
         })
 
-    # 3. Cargar comprobantes ARCA (smart_parser) — antes de cerrar la gestión,
-    #    porque se usan para reconocer los códigos de documento del ERP.
-    df_arca_raw, arca_mapping, arca_info = leer_comprobantes_emitidos_arca(path_emitidos)
-    registros_arca = _procesar_arca(df_arca_raw, tc_map, mapping=arca_mapping)
 
     # CUIT del cliente: si el listado del DS no lo trae, se completa desde ARCA
     # por número de comprobante (más seguro que buscarlo por nombre)
@@ -1123,7 +1201,9 @@ def ejecutar_paso1(
 
     # Agregar líneas de producto → un registro por comprobante
     filas_gestion_raw = len(all_registros_gestion)
+    percepciones = _percepciones_en_gestion(all_registros_gestion, registros_arca, diag_gestion)
     registros_gestion = _agregar_por_comprobante(all_registros_gestion)
+    percepciones_usd = _aplicar_percepciones(registros_gestion, percepciones, tc_map)
     if filas_gestion_raw != len(registros_gestion):
         print(f"[GESTION] Agregación: {filas_gestion_raw} líneas → "
               f"{len(registros_gestion)} comprobantes únicos")
@@ -1195,6 +1275,8 @@ def ejecutar_paso1(
         "monto_dif_cambio_usd": round(sum(r.get("diferencia_usd") or 0 for r in dif_cambio), 2),
         "monto_total_arca_usd": sum(r["monto_usd_arca"] for r in registros_arca),
         "monto_total_gestion_usd": sum(r["monto_usd"] for r in registros_gestion),
+        # Incluidas en el total de gestión del cruce, pero no en las ventas por producto
+        "percepciones_gestion_usd": percepciones_usd,
     }
 
     # ── Guardas deterministas (NO dependen de IA) ──
@@ -1690,6 +1772,30 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict, conciliacion: 
             "sugerencia": "Revisalos como posible hallazgo de exclusividad: pedile al DS el detalle de la operación.",
         })
 
+    desc = diag.get("descartados") or []
+    if desc:
+        en_arca = {r["numero"] for r in conciliacion or [] if r.get("estado") == "SOLO_ARCA"}
+        faltan = {d["numero"] for d in desc} & en_arca
+        (criticas if faltan else revision).append({
+            "nivel": "error" if faltan else "warning",
+            "titulo": f"{len(desc)} renglón(es) del ERP con número e importe no se usaron en el cruce",
+            "detalle": "; ".join(f"{d['numero']} · {d['cliente']} ({d['archivo']})" for d in desc[:15])
+                       + (f" y {len(desc) - 15} más" if len(desc) > 15 else "") + ".",
+            "sugerencia": (f"{len(faltan)} comprobante(s) que figuran como 'Solo en ARCA' SÍ están en el ERP: no se los pidas "
+                           "al distribuidor, avisá a soporte técnico." if faltan
+                           else "Parecen filas de totales. Si alguno es un comprobante real, avisá a soporte técnico."),
+        })
+
+    perc = diag.get("percepciones_erp") or []
+    if perc:
+        revision.append({
+            "nivel": "info",
+            "titulo": f"{sum(x['comprobantes'] for x in perc)} nota(s) son solo de percepciones: se cruzaron con el importe que trae el ERP",
+            "detalle": ("El neto es 0, así que el importe se tomó de: "
+                        + "; ".join(f"columna '{x['columna']}' de {x['archivo']} ({x['comprobantes']})" for x in perc[:15]) + "."),
+            "sugerencia": "No cuentan como venta en la Tabla de Apertura ni en el Análisis Producto Ventas.",
+        })
+
     for clave, titulo, sugerencia in (
         ("repetidos_entre_archivos", "comprobante(s) venían repetidos en más de un archivo del ERP: se contaron una sola vez",
          "Si no eran repetidos sino renglones distintos, subí los renglones juntos en un solo archivo."),
@@ -1849,7 +1955,8 @@ def _columna_numero_partida(df: pd.DataFrame, col_num: str):
 
 def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                       tipo_inferido: str = None, archivo: str = "",
-                      diag: dict = None, conf_lectura: dict = None) -> list:
+                      diag: dict = None, conf_lectura: dict = None,
+                      numeros_percepcion: set = frozenset()) -> list:
     """
     Procesa la bajada de gestión usando el mapping detectado por smart_parser.
     El df tiene columnas con sus nombres ORIGINALES del ERP.
@@ -1888,7 +1995,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
     # reconstruir el artículo por línea con forward-fill y descartar las cabeceras.
     # Este es el ÚNICO lugar donde se procesa la gestión → garantiza que el detalle
     # de productos del Análisis Producto Ventas use exactamente los mismos registros que el total.
-    _prod_ff, _header_mask = _detectar_grupos_producto(df)
+    _prod_ff, _header_mask = _detectar_grupos_producto(df, col_num, col_fecha)
     if _prod_ff is not None:
         df = df.copy()
         df["__articulo__"] = _prod_ff
@@ -1927,6 +2034,12 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
     if col_tc:
         print(f"[GESTION] Columna TC del ERP detectada ('{col_tc}') — "
               f"ignorada para conversión, se usa el TC del archivo del usuario")
+
+    # Columnas de importes sin usar: de ahí sale la percepción de las notas con neto 0
+    cols_importe = []
+    if numeros_percepcion:
+        usadas = {v for v in mapping.values() if v}
+        cols_importe = [c for c in dict.fromkeys(df.columns) if c not in usadas and not str(c).startswith("__")]
 
     # Pre-calcular moneda inferida si no hay columna de moneda ni de total USD
     moneda_global = None
@@ -2109,6 +2222,9 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 cliente_raw=cliente_raw,
                 monto_usd=monto_usd,
             ):
+                if diag is not None and numero not in ("00000-00000000", "") and monto_original:
+                    diag.setdefault("descartados", []).append(
+                        {"archivo": archivo, "numero": numero, "cliente": cliente_raw, "monto_usd": round(monto_usd, 2)})
                 continue
 
             # Normalizar comprobante_asociado al formato PV-NUM
@@ -2142,7 +2258,14 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 "_usd_sin_tc": bool(usd_sin_tc),
                 "_usd_via_tc": usd_alt_tc,
             })
-        except Exception:
+            if numeros_percepcion and not monto_original and numero in numeros_percepcion:
+                registros[-1]["_otros_importes"] = {
+                    c: v for c in cols_importe if (v := _num_estricto(row.get(c)))}
+        except Exception as e:
+            if diag is not None:
+                diag.setdefault("descartados", []).append(
+                    {"archivo": archivo, "numero": str(row.get(col_num) if col_num else ""),
+                     "cliente": f"error al leer el renglón: {e}"[:120], "monto_usd": None})
             continue
     return registros
 
@@ -2163,7 +2286,8 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
     col_otros_trib = next((c for c in df.columns
                            if "otros tributos" in str(c).lower().replace("_", " ")), None)
     cols_exento = [c for c in df.columns
-                   if any(k in str(c).lower().replace("_", " ") for k in ("exent", "no gravado", "no grav"))]
+                   if c not in (col_neto, col_total)
+                   and any(k in str(c).lower().replace("_", " ") for k in ("exent", "no gravado", "no grav"))]
 
     # Neto > total — misma lógica que gestión para comparación consistente
     col_monto_base = col_neto or col_total
@@ -2193,10 +2317,15 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
             solo_percepciones = False
             # De qué está compuesto el importe tomado (lo usan las posibles causas de la IA)
             composicion = "neto gravado" if monto_base else ""
-            if monto_base == 0 and col_total and col_neto:
-                total = normalizar_monto(row.get(col_total, 0))
+            exento = sum(normalizar_monto(row.get(c, 0)) for c in cols_exento) if col_neto else 0
+            total = normalizar_monto(row.get(col_total, 0)) if col_total else 0
+            # El neto es gravado + exento + no gravado (sin IVA ni Otros Tributos), igual que en la
+            # gestión. Si la suma supera el total, la columna de neto ya los incluía: no se suman.
+            if monto_base and exento and (not total or abs(monto_base + exento) <= abs(total) + 0.05):
+                monto_base += exento
+                composicion = "neto gravado + exento / no gravado"
+            elif monto_base == 0 and col_total and col_neto:
                 otros = normalizar_monto(row.get(col_otros_trib, 0)) if col_otros_trib else 0
-                exento = sum(normalizar_monto(row.get(c, 0)) for c in cols_exento)
                 solo_percepciones = bool(otros and abs(abs(total) - abs(otros)) < 0.01)
                 if solo_percepciones:
                     composicion = "solo percepciones (Otros Tributos), sin neto gravado"
@@ -2205,7 +2334,10 @@ def _procesar_arca(df: pd.DataFrame, tc_map: dict, mapping: dict = None) -> list
                 elif total:
                     composicion = "sin neto gravado: se toma el total" + (
                         f" (exento/no gravado {exento:,.2f}, otros tributos {otros:,.2f})" if (exento or otros) else "")
-                monto_base = total
+                    if exento and otros and abs(exento) < abs(total):
+                        composicion = "exento / no gravado (los otros tributos no se suman)"
+                # Exento con percepciones: el importe es el exento, las percepciones van aparte
+                monto_base = exento if exento and otros and abs(exento) < abs(total) else total
 
             monto_usd, usd_sin_tc = a_usd_bcra(monto_base, moneda, tc, fecha, tc_map)
             usd_alt_tc = usd_via_tc(monto_usd, tc, fecha, tc_map) if usd_sin_tc else None
@@ -2626,7 +2758,7 @@ _PROD_HEADER_RE = re.compile(
 )
 
 
-def _detectar_grupos_producto(df: pd.DataFrame):
+def _detectar_grupos_producto(df: pd.DataFrame, col_num: str = None, col_fecha: str = None):
     """
     Detecta reportes ERP agrupados POR PRODUCTO (caso típico de "Listado de
     Facturas por Producto" de Tango y similares): el nombre del producto aparece
@@ -2642,11 +2774,19 @@ def _detectar_grupos_producto(df: pd.DataFrame):
     Retorna (serie_articulo_ffill, mask_filas_cabecera) o (None, None) si el
     archivo no tiene esta estructura.
     """
+    # Una fila con fecha y número es un comprobante, aunque una observación empiece con
+    # "PRODUCTOS: ...": no es un título de grupo.
+    es_comprobante = pd.Series(False, index=df.index)
+    if col_num in df.columns and col_fecha in df.columns:
+        es_comprobante = (df[col_num].astype(str).str.contains(r"\d", na=False)
+                          & ~df[col_num].astype(str).str.match(_PROD_HEADER_RE)
+                          & df[col_fecha].map(lambda v: not pd.isna(parse_fecha(v))))
+
     marker_col = None
     mask = None
     for c in df.columns:
         s = df[c].astype(str)
-        m = s.str.match(_PROD_HEADER_RE)
+        m = s.str.match(_PROD_HEADER_RE) & ~es_comprobante
         if m.sum() >= 2:
             marker_col, mask = c, m
             break

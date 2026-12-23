@@ -284,6 +284,8 @@ def _cross_step_checks(db: Session, exp_id: int, paso: int) -> list[dict]:
         r1 = _get_resumen_paso(db, exp_id, 1)
         r2 = _get_resumen_paso(db, exp_id, PASO_VENTAS)
         t1_gestion = r1.get("monto_total_gestion_usd")
+        if t1_gestion:   # las percepciones se cruzan contra ARCA pero no son ventas
+            t1_gestion -= r1.get("percepciones_gestion_usd") or 0
         # Análisis Producto Ventas excluye a propósito los no-productos (intereses, servicios…):
         # se suman antes de comparar para no dar una alerta falsa.
         t2_facturado = (r2.get("total_facturado_usd") or 0) + (r2.get("excluido_no_producto_usd") or 0)
@@ -881,7 +883,8 @@ def resultado_paso2(
     r1 = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1,
                                         ResultadoPaso.subtipo == "resumen").first()
     if tot2 and r1 and r1.datos:
-        g1 = round(float(r1.datos.get("monto_total_gestion_usd") or 0), 2)
+        g1 = round(float(r1.datos.get("monto_total_gestion_usd") or 0)
+                   - float(r1.datos.get("percepciones_gestion_usd") or 0), 2)   # no son ventas
         g2 = round(float(tot2.get("total_facturado_usd") or 0) + float(tot2.get("excluido_no_producto_usd") or 0), 2)
         datos["control_paso1"] = {"total_paso1_usd": g1, "total_paso2_usd": g2,
                                   "diferencia_usd": round(g2 - g1, 2), "ok": abs(g2 - g1) <= 1}
