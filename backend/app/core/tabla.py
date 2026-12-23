@@ -7,6 +7,7 @@ con la misma firma que pd.read_excel.
 """
 import csv
 import io
+import re
 
 import pandas as pd
 
@@ -42,6 +43,58 @@ def _separador(texto: str) -> str:
         return csv.Sniffer().sniff(muestra, delimiters=";,\t|").delimiter
     except csv.Error:
         return max(";,\t|", key=muestra.count)
+
+
+def _comillas_literales(texto: str, sep: str) -> str:
+    """Comillas que son parte del dato y no delimitan un campo, como el cliente
+    `"OCHO ROBLES" S.R.L` de ARCA: se escapan para que se lean tal cual. Sin esto la
+    lectura se corta, o una comilla sin cerrar absorbe los renglones siguientes.
+    Los campos bien entrecomillados (con separador o saltos de línea adentro) no se tocan."""
+    if '"' not in texto:
+        return texto
+    campo = re.compile(r'"(?:[^"]|"")*"(?=' + re.escape(sep) + r'|\r?\n|\r?\Z)')
+    columnas = texto[:texto.find("\n")].count(sep) if "\n" in texto else 0
+    salida, pos, largo = [], 0, len(texto)
+    while pos < largo:
+        fin = texto.find("\n", pos)
+        fin = largo if fin < 0 else fin
+        if texto.find('"', pos, fin) < 0:
+            salida.append(texto[pos:fin + 1])
+            pos = fin + 1
+            continue
+        inicio_renglon = pos
+        while True:                                   # campo por campo
+            m = campo.match(texto, pos) if texto.startswith('"', pos) else None
+            if m and m.end() > fin:
+                # cruza a otro renglón: solo es un campo de varias líneas si este renglón solo no está completo
+                if columnas and texto.count(sep, inicio_renglon, fin) >= columnas:
+                    m = None
+                else:
+                    fin = texto.find("\n", m.end())
+                    fin = largo if fin < 0 else fin
+            if m:
+                salida.append(m.group())
+                pos = m.end()
+            else:
+                hasta = texto.find(sep, pos, fin)
+                hasta = fin if hasta < 0 else hasta
+                dato = texto[pos:hasta]
+                if dato.startswith('"'):
+                    cola = "\r" if dato.endswith("\r") else ""
+                    dato = dato[:len(dato) - len(cola)]
+                    if len(dato) > 2 and dato.endswith('"'):
+                        dato = dato[1:-1]             # "a "b" c": las de los extremos sí delimitan
+                    dato = '"' + dato.replace('"', '""') + '"' + cola
+                salida.append(dato)
+                pos = hasta
+            if pos < fin and texto.startswith(sep, pos):
+                salida.append(sep)
+                pos += len(sep)
+                continue
+            break
+        salida.append(texto[pos:fin + 1])
+        pos = fin + 1
+    return "".join(salida)
 
 
 def es_pdf(path: str) -> bool:
@@ -106,7 +159,8 @@ def leer_tabla(path: str, sheet_name=0, header=0, dtype=None, nrows=None, usecol
         return pd.read_excel(path, sheet_name=sheet_name, header=header, dtype=dtype,
                              nrows=nrows, usecols=usecols, **kw)
     texto = _texto(path)
-    df = pd.read_csv(io.StringIO(texto), sep=_separador(texto), header=header, dtype=dtype,
+    sep = _separador(texto)
+    df = pd.read_csv(io.StringIO(_comillas_literales(texto, sep)), sep=sep, header=header, dtype=dtype,
                      nrows=nrows, usecols=usecols, skip_blank_lines=False, engine="python")
     df = df.dropna(how="all", axis=1) if header is None else df
     return {"Hoja1": df} if sheet_name is None else df
