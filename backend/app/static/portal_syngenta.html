@@ -25,8 +25,6 @@
   .cab { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   .cab h2 { font-size:15px; margin:0; flex:1; } .anio { color:var(--muted); font-weight:400; }
   .estado { font-size:12px; padding:3px 9px; border-radius:20px; background:var(--zebra); color:var(--navy); font-weight:600; }
-  .avance { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); width:170px; }
-  .avance div { flex:1; height:6px; background:var(--line); border-radius:3px; overflow:hidden; } .avance i { display:block; height:100%; background:var(--teal); }
   .obs { font-size:13px; color:var(--ink); background:#FAFAFB; border-left:3px solid var(--teal); padding:6px 10px; margin-top:10px; }
   .pubs { margin-top:10px; border-top:1px solid var(--line); padding-top:8px; }
   .pub { padding:8px 0; border-bottom:1px dashed var(--line); } .pub:last-child { border-bottom:none; }
@@ -105,7 +103,6 @@ function dsHtml(d) {
   return `<div class="ds">
     <div class="cab">
       <h2>${esc(d.ds)} <span class="anio">${d.anio}${d.dias_en_estado != null ? ` · ${d.dias_en_estado} ${d.dias_en_estado === 1 ? 'día' : 'días'} en el estado (desde ${fecha(d.estado_desde)})` : ''}</span></h2>
-      <span class="avance"><div><i style="width:${d.avance}%"></i></div>${d.avance}%</span>
     </div>
     ${d.comentario_estado ? `<div class="obs">${esc(d.comentario_estado)}</div>` : ''}
     ${d.observaciones ? `<div class="sin">${esc(d.observaciones)}</div>` : ''}

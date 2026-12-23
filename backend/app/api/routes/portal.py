@@ -172,7 +172,6 @@ def dashboard_syngenta(db: Session = Depends(get_db), u: User = Depends(get_curr
         distribuidores.append({
             "id": e.id, "ds": e.nombre_distribuidor, "cuit": e.cuit_distribuidor, "anio": e.anio_analisis,
             "estado": _visible(e.etapa), "estado_nombre": ETAPA_NOMBRE.get(_visible(e.etapa), e.etapa),
-            "avance": round(100 * len(set(e.pasos_completados or []) & set(PASOS_ACTIVOS)) / len(PASOS_ACTIVOS)),
             "observaciones": e.observaciones, "publicaciones": pubs.get(e.id, []),
             # Aging: Syngenta lo ve solo en los estados de AGING_SYNGENTA (planilla de O&G)
             "estado_desde": e.etapa_desde if _visible(e.etapa) in AGING_SYNGENTA and e.etapa not in OCULTAS_SYNGENTA else None,

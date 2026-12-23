@@ -26,7 +26,7 @@ function Repositorio({ titulo, informes, bajar }: { titulo: string; informes: an
   const cols: Column<any>[] = [
     { key: 'ds', label: 'Distribuidor', width: '260px' },
     { key: 'anio', label: 'Año', width: '70px', align: 'center' },
-    { key: 'fecha', label: 'Fecha de informe', type: 'date', width: '130px', align: 'center' },
+    { key: 'fecha', label: 'Fecha de informe', type: 'date', width: '130px', align: 'center', render: (v: any) => formatDate(v) },
     { key: 'archivos', label: 'Archivos', render: (v: any[]) => (
       <div className="flex flex-wrap gap-3">{(v || []).map((a) => (
         <button key={a.url} className="text-oag-dark underline flex items-center gap-1" onClick={() => bajar(a)}><Download size={11} />{a.nombre}</button>))}</div>) },
@@ -102,9 +102,6 @@ export default function SyngentaPage() {
               <div key={d.id} className="border-t border-oag-border px-4 py-3">
                 <div className="flex items-center gap-3">
                   <h3 className="text-sm font-semibold flex-1">{d.ds} <span className="text-oag-muted font-normal">{d.anio}{d.dias_en_estado != null && <> · {d.dias_en_estado} {d.dias_en_estado === 1 ? 'día' : 'días'} en el estado (desde {formatDate(d.estado_desde)})</>}</span></h3>
-                  <div className="flex items-center gap-2 w-40 text-xs text-oag-muted">
-                    <div className="flex-1 h-1.5 bg-oag-border rounded overflow-hidden"><div className="h-full bg-oag-teal" style={{ width: `${d.avance}%` }} /></div>{d.avance}%
-                  </div>
                 </div>
                 {d.comentario_estado && <p className="text-xs mt-1.5 border-l-2 border-oag-teal pl-2 whitespace-pre-wrap">{d.comentario_estado}</p>}
                 {d.observaciones && <p className="text-xs mt-1 text-oag-muted whitespace-pre-wrap">{d.observaciones}</p>}
