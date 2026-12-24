@@ -457,21 +457,33 @@ export default function Paso1({ expediente }: Props) {
 
           {/* Montos totales */}
           {(() => {
-            const diff = (resumen.monto_total_gestion_usd ?? 0) - (resumen.monto_total_arca_usd ?? 0)
+            const arca = resumen.monto_total_arca_usd ?? 0, gestion = resumen.monto_total_gestion_usd ?? 0
+            const pArca = resumen.percepciones_arca_usd ?? 0, pGestion = resumen.percepciones_gestion_usd ?? 0
+            const diff = gestion - arca
             const diffColor = Math.abs(diff) <= 1 ? 'text-green-700' : diff > 0 ? 'text-yellow-700' : 'text-red-700'
+            const hayPercep = Math.abs(pArca) > 1 || Math.abs(pGestion) > 1
+            const Percep = ({ v }: { v: number }) => (hayPercep ? (
+              <p className="text-[11px] text-oag-muted leading-snug mt-0.5"
+                title="Notas que son solo percepciones: suman en el total, pero no son venta de ningún producto.">
+                Incluye percepciones: {formatUSD(v)}
+              </p>
+            ) : null)
             return (
               <div className="grid grid-cols-3 gap-3">
                 <div className="card p-3">
                   <p className="text-xs text-oag-muted">Total Facturado ARCA (USD)</p>
-                  <p className="text-lg font-bold text-oag-text">{formatUSD(resumen.monto_total_arca_usd)}</p>
+                  <p className="text-lg font-bold text-oag-text">{formatUSD(arca)}</p>
+                  <Percep v={pArca} />
                 </div>
                 <div className="card p-3">
                   <p className="text-xs text-oag-muted">Total Facturado Gestión (USD)</p>
-                  <p className="text-lg font-bold text-oag-text">{formatUSD(resumen.monto_total_gestion_usd)}</p>
+                  <p className="text-lg font-bold text-oag-text">{formatUSD(gestion)}</p>
+                  <Percep v={pGestion} />
                 </div>
                 <div className="card p-3">
                   <p className="text-xs text-oag-muted">Diferencia Total (USD)</p>
                   <p className={cn('text-lg font-bold', diffColor)}>{formatUSD(diff)}</p>
+                  {Math.abs(pGestion - pArca) > 1 && <Percep v={pGestion - pArca} />}
                 </div>
               </div>
             )

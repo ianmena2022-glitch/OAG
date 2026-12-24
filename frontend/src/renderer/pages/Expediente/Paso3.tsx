@@ -183,8 +183,11 @@ export default function Paso3({ expediente }: Props) {
               <span>
                 <b>{resultado.control_paso1.ok ? 'Misma bajada que el Cruce de Base de Datos' : 'La bajada no coincide con la del Cruce de Base de Datos'}:</b>{' '}
                 productos {formatUSD(resultado.totales?.total_facturado_usd)} + no productos {formatUSD(resultado.totales?.excluido_no_producto_usd)}
+                {Math.abs(resultado.control_paso1.percepciones_usd || 0) > 1 && <> + percepciones {formatUSD(resultado.control_paso1.percepciones_usd)}</>}
                 {' '}= {formatUSD(resultado.control_paso1.total_paso2_usd)} · gestión del Cruce de Base de Datos: {formatUSD(resultado.control_paso1.total_paso1_usd)}
-                {!resultado.control_paso1.ok && <> · diferencia {formatUSD(resultado.control_paso1.diferencia_usd)}. Volvé a correr el Análisis Producto Ventas con el Cruce de Base de Datos actual.</>}
+                {!resultado.control_paso1.ok && <> · diferencia {formatUSD(resultado.control_paso1.diferencia_usd)}. {resultado.control_paso1.desactualizado === false
+                  ? 'Volver a ejecutar no lo corrige: avisá a soporte.'
+                  : 'El Cruce de Base de Datos se ejecutó después: volvé a ejecutar la Tabla de Apertura y el Análisis Producto Ventas.'}</>}
               </span>
             </div>
           )}

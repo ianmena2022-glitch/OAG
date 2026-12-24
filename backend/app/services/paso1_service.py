@@ -1096,7 +1096,7 @@ def _agregar_por_comprobante(registros: list) -> list:
     agregados = []
     for (key, _cli), rows in grupos.items():
         if len(rows) == 1:
-            agregados.append(rows[0])
+            agregados.append(dict(rows[0]))    # copia: lo que se ajuste para el cruce no debe cambiar la bajada normalizada
             continue
         base = dict(rows[0])
         base["monto_usd"]      = round(sum(r["monto_usd"]      for r in rows), 2)
@@ -1304,13 +1304,15 @@ def ejecutar_paso1(
         "monto_dif_cambio_usd": round(sum(r.get("diferencia_usd") or 0 for r in dif_cambio), 2),
         "monto_total_arca_usd": sum(r["monto_usd_arca"] for r in registros_arca),
         "monto_total_gestion_usd": sum(r["monto_usd"] for r in registros_gestion),
-        # Incluidas en el total de gestión del cruce, pero no en las ventas por producto
+        # Incluidas en los totales; no son venta de ningún producto (van en renglón propio en los otros pasos)
         "percepciones_gestion_usd": percepciones_usd,
+        "percepciones_arca_usd": round(sum(r["monto_usd_arca"] for r in registros_arca if r.get("solo_percepciones")), 2),
     }
 
     # ── Guardas deterministas (NO dependen de IA) ──
     # Separan problemas graves (alertas rojas que frenan) de avisos para revisar.
     guardas = _guardas_paso1(resumen, solo_gestion, diag_gestion, conciliacion)
+    guardas["revision"] = _control_bajada(resumen, all_registros_gestion) + guardas["revision"]
 
     # IA — UNA sola llamada:
     #   - con diferencias: análisis completo (alertas de consistencia + puente
@@ -1610,6 +1612,21 @@ def _comprobantes_desfasados_por_cotizacion(conciliacion: list) -> list:
         if g > 1 and a > 1 and (300 <= g / a <= 3000 or 300 <= a / g <= 3000):
             out.append(r)
     return out
+
+
+def _control_bajada(resumen: dict, bajada: list) -> list:
+    """Lo que pasa a los otros pasos tiene que sumar lo mismo que la gestión de este cruce, sin las percepciones."""
+    venta = resumen["monto_total_gestion_usd"] - resumen["percepciones_gestion_usd"]
+    pasa = sum(r["monto_usd"] for r in bajada)
+    if abs(pasa - venta) <= 1:
+        return []
+    return [{
+        "nivel": "error",
+        "titulo": "La venta que pasa a la Tabla de Apertura no coincide con este cruce",
+        "detalle": (f"La gestión sin percepciones suma USD {venta:,.2f} y a los otros pasos pasan USD {pasa:,.2f} "
+                    f"(diferencia USD {pasa - venta:,.2f})."),
+        "sugerencia": "Es un error del sistema, no del distribuidor: avisá a soporte antes de seguir.",
+    }]
 
 
 def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict, conciliacion: list = None) -> dict:

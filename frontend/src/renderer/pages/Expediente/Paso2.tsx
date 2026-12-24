@@ -134,7 +134,7 @@ export default function Paso2({ expediente }: Props) {
             ))}
           </div>
 
-          {resultado.totales?.cuadre && <CuadreApertura c={resultado.totales.cuadre} />}
+          {resultado.totales?.cuadre && <CuadreApertura c={resultado.totales.cuadre} cruce={resultado.control_apertura} />}
 
           {validacion && <PasoFeedback validacion={validacion} />}
 
@@ -205,12 +205,14 @@ export default function Paso2({ expediente }: Props) {
 }
 
 
-/** Cuadre de punta a punta: Total ERP → no productos + no agroquímicos + agroquímicos → no Syngenta + Syngenta. */
-function CuadreApertura({ c }: { c: any }) {
+/** Cuadre de punta a punta: gestión del Cruce de Base de Datos = percepciones + venta del ERP → no productos + no agroquímicos + agroquímicos → no Syngenta + Syngenta. */
+function CuadreApertura({ c, cruce }: { c: any; cruce?: any }) {
   const n = (v: any) => Number(v) || 0
   const pct = (v: any, base: any) => (n(base) ? `${((100 * n(v)) / n(base)).toFixed(1)}%` : '—')
   const ok1 = Math.abs(n(c.no_productos_usd) + n(c.no_agro_usd) + n(c.agro_usd) - n(c.total_erp_usd)) <= 1
   const ok2 = Math.abs(n(c.no_syngenta_usd) + n(c.syngenta_usd) - n(c.agro_usd)) <= 1
+  const ok = ok1 && ok2 && cruce?.ok !== false
+  const percep = n(cruce?.percepciones_usd), total = n(c.total_erp_usd) + percep
   const Fila = ({ label, v, base, nivel = 0, fuerte = false }: { label: string; v: any; base?: any; nivel?: number; fuerte?: boolean }) => (
     <div className={cn('flex items-center gap-3 py-1 text-sm', fuerte && 'font-semibold')} style={{ paddingLeft: nivel * 20 }}>
       <span className="flex-1">{nivel > 0 && <span className="text-oag-muted mr-1">└</span>}{label}</span>
@@ -222,16 +224,31 @@ function CuadreApertura({ c }: { c: any }) {
     <div className="card p-4">
       <div className="flex items-center gap-2 mb-2">
         <p className="text-xs font-semibold uppercase flex-1">Cuadre de la venta</p>
-        <span className={cn('flex items-center gap-1 text-xs', ok1 && ok2 ? 'text-green-700' : 'text-red-700')}>
-          {ok1 && ok2 ? <CheckCircle size={13} /> : <AlertTriangle size={13} />}{ok1 && ok2 ? 'Cruza' : 'No cruza'}
+        <span className={cn('flex items-center gap-1 text-xs', ok ? 'text-green-700' : 'text-red-700')}>
+          {ok ? <CheckCircle size={13} /> : <AlertTriangle size={13} />}{ok ? (cruce ? 'Igual al Cruce de Base de Datos' : 'Cruza') : 'No cruza'}
         </span>
       </div>
-      <Fila label="Total ERP (venta neta de la bajada de gestión)" v={c.total_erp_usd} fuerte />
-      <Fila label="Conceptos que no son productos (ajustes, intereses, fletes…)" v={c.no_productos_usd} base={c.total_erp_usd} nivel={1} />
-      <Fila label="No agroquímicos" v={c.no_agro_usd} base={c.total_erp_usd} nivel={1} />
-      <Fila label="Agroquímicos" v={c.agro_usd} base={c.total_erp_usd} nivel={1} fuerte />
+      {cruce && !cruce.ok && (
+        <>
+          <Fila label="Total gestión del Cruce de Base de Datos" v={cruce.total_paso1_usd} />
+          <Fila label="Diferencia" v={cruce.diferencia_usd} fuerte />
+          <div className="border-t border-oag-border my-1" />
+        </>
+      )}
+      <Fila label="Total gestión" v={total} fuerte />
+      {Math.abs(percep) > 1 && <Fila label="Percepciones (no son venta de ningún producto)" v={percep} base={total} nivel={1} />}
+      <Fila label="Conceptos que no son productos (ajustes, intereses, fletes…)" v={c.no_productos_usd} base={total} nivel={1} />
+      <Fila label="No agroquímicos" v={c.no_agro_usd} base={total} nivel={1} />
+      <Fila label="Agroquímicos" v={c.agro_usd} base={total} nivel={1} fuerte />
       <Fila label="No Syngenta" v={c.no_syngenta_usd} base={c.agro_usd} nivel={2} />
       <Fila label="Syngenta" v={c.syngenta_usd} base={c.agro_usd} nivel={2} fuerte />
+      {cruce && !cruce.ok && (
+        <p className="mt-2 text-xs text-red-800">
+          El total de gestión no coincide con el del Cruce de Base de Datos. {cruce.desactualizado
+            ? 'El cruce se ejecutó después: volvé a ejecutar la Tabla de Apertura.'
+            : 'Volver a ejecutar no lo corrige: avisá a soporte.'}
+        </p>
+      )}
     </div>
   )
 }

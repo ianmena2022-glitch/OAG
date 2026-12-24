@@ -451,7 +451,6 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
     }
     monto_arca      = round(sum(r.get("monto_usd_arca")    or 0 for r in conciliacion), 2)
     monto_gestion   = round(sum(r.get("monto_usd_gestion") or 0 for r in conciliacion), 2)
-
     return {
         **resumen_original,          # conserva archivos_gestion, nombre_distribuidor, etc.
         "total_arca":               total_arca,
@@ -469,6 +468,8 @@ def _recalcular_resumen(conciliacion: list, resumen_original: dict) -> dict:
         "pvs_no_electronicos":      pvs_no_elec,
         "monto_total_arca_usd":     monto_arca,
         "monto_total_gestion_usd":  monto_gestion,
+        "percepciones_arca_usd":    round(sum(r.get("monto_usd_arca") or 0 for r in conciliacion
+                                              if str(r.get("composicion_arca") or "").startswith("solo percepciones")), 2),
     }
 
 
@@ -894,11 +895,20 @@ def resultado_paso2(
     r1 = db.query(ResultadoPaso).filter(ResultadoPaso.expediente_id == exp_id, ResultadoPaso.paso == 1,
                                         ResultadoPaso.subtipo == "resumen").first()
     if tot2 and r1 and r1.datos:
-        g1 = round(float(r1.datos.get("monto_total_gestion_usd") or 0)
-                   - float(r1.datos.get("percepciones_gestion_usd") or 0), 2)   # no son ventas
+        g1, percep = (round(float(r1.datos.get(k) or 0), 2) for k in ("monto_total_gestion_usd", "percepciones_gestion_usd"))
+        # Los tres pasos muestran el mismo total de gestión. Las percepciones no son venta de ningún
+        # producto: en los otros pasos van en su propio renglón y completan el total. Si no da igual y el
+        # cruce es más nuevo, alcanza con volver a ejecutar ese paso; si no, es un error del sistema.
+        def _contra_cruce(venta, paso):
+            total = round(venta + percep, 2)
+            return {"percepciones_usd": percep, "total_paso1_usd": g1, "total_paso2_usd": total,
+                    "diferencia_usd": round(total - g1, 2), "ok": abs(total - g1) <= 1,
+                    "desactualizado": any(r.paso == paso and r.subtipo == "totales" and r.created_at < r1.created_at
+                                          for r in res)}
+        if (tot2.get("cuadre") or {}).get("total_erp_usd") is not None:
+            datos["control_apertura"] = _contra_cruce(float(tot2["cuadre"]["total_erp_usd"]), PASO_APERTURA)
         g2 = round(float(tot2.get("total_facturado_usd") or 0) + float(tot2.get("excluido_no_producto_usd") or 0), 2)
-        datos["control_paso1"] = {"total_paso1_usd": g1, "total_paso2_usd": g2,
-                                  "diferencia_usd": round(g2 - g1, 2), "ok": abs(g2 - g1) <= 1}
+        datos["control_paso1"] = _contra_cruce(g2, PASO_VENTAS)
     # Facturas a revisar (bonificaciones/comisiones y competencia): resultados
     # anteriores no las tienen → se calculan una vez desde la bajada del Cruce de Base de Datos
     if tot2 and "facturas_revisar" not in tot2:
