@@ -221,7 +221,11 @@ def comparar_paso(exp_id: int, paso: int, db: Session = Depends(get_db), current
     db.flush()
     # Lo que es un problema (del sistema o de criterio sin definir) queda en la base de problemas
     for i, d in enumerate(out["diferencias"]):
-        if d.get("clasificacion") in GUARDAR_COMO_PROBLEMA:
+        previo = _problema_abierto(db, e.id, paso, d.get("titulo")) if d.get("control") else None
+        if previo:              # el mismo control sigue sin cerrar: se actualiza, no se repite
+            previo.detalle, previo.comparacion_id = _txt(d.get("detalle"), d.get("impacto"), d.get("ejemplos")), c.id
+            d["problema_id"] = previo.id
+        elif d.get("clasificacion") in GUARDAR_COMO_PROBLEMA:
             p = ProblemaTesting(expediente_id=e.id, comparacion_id=c.id, paso=paso, titulo=(d.get("titulo") or "Diferencia")[:500],
                                 detalle=_txt(d.get("detalle"), d.get("impacto"), d.get("ejemplos")),
                                 causa_probable=d.get("causa_probable"), evidencia=d.get("evidencia"),
@@ -231,9 +235,17 @@ def comparar_paso(exp_id: int, paso: int, db: Session = Depends(get_db), current
             db.flush()
             d["problema_id"] = p.id
     import json as _json
-    c.resultado = _json.loads(_json.dumps(out, default=str))   # objeto nuevo: así se guarda con los problema_id
+    from sqlalchemy.orm.attributes import flag_modified
+    c.resultado = _json.loads(_json.dumps(out, default=str))
+    flag_modified(c, "resultado")      # el objeto anterior ya se había modificado: sin esto no se guardan los problema_id
     db.commit()
     return _comp_json(c, _nombres(db))
+
+
+def _problema_abierto(db, exp_id: int, paso: int, titulo: str):
+    return db.query(ProblemaTesting).filter(ProblemaTesting.expediente_id == exp_id, ProblemaTesting.paso == paso,
+                                            ProblemaTesting.titulo == (titulo or "")[:500],
+                                            ProblemaTesting.estado.in_(("abierto", "en_analisis"))).first()
 
 
 def _txt(detalle, impacto, ejemplos) -> str:
@@ -258,6 +270,37 @@ def comparaciones(exp_id: int, paso: Optional[int] = None, db: Session = Depends
         q = q.filter(ComparacionTesting.paso == paso)
     nombres = _nombres(db)
     return [_comp_json(c, nombres) for c in q.order_by(ComparacionTesting.created_at.desc()).limit(50).all()]
+
+
+@router.get("/casos/{exp_id}/controles")
+def controles(exp_id: int, db: Session = Depends(get_db), u: User = Depends(get_current_user)):
+    """Control de totales con los resultados de ahora, sin IA: si los pasos cierran entre sí y si algo
+    cambió desde la última comparación (usa los totales del auditor que ya se ubicaron)."""
+    e = _caso(db, u, exp_id)
+    from ...services import controles_testing as ct
+    datos, fechas = ct.leer_datos(db, e.id)
+    ultimas = {}
+    for c in db.query(ComparacionTesting).filter(ComparacionTesting.expediente_id == e.id).order_by(ComparacionTesting.created_at).all():
+        ultimas[c.paso] = c
+    subidos = {}
+    for a in db.query(ArchivoResuelto).filter(ArchivoResuelto.expediente_id == e.id).all():
+        subidos[a.paso] = max(subidos.get(a.paso, a.created_at), a.created_at)
+    out = {}
+    for paso in PASOS_ACTIVOS:
+        c = ultimas.get(paso)
+        d = {"internos": ct.controles_internos(datos, fechas, paso), "ejecutado_despues": False, "archivo_despues": False, "cambios": []}
+        if c:
+            d["ejecutado_despues"] = bool(fechas.get(paso) and fechas[paso] > c.created_at)
+            d["archivo_despues"] = bool(subidos.get(paso) and subidos[paso] > c.created_at)
+            antes = {f["clave"]: f for f in ((c.resultado or {}).get("control") or {}).get("totales") or []}
+            if d["ejecutado_despues"]:
+                for t in ct.totales_sistema(datos, paso):
+                    f = antes.get(t["clave"])
+                    if f and abs(t["sistema"] - f["sistema"]) > (ct.TOL if t["unidad"] == "usd" else 0):
+                        d["cambios"].append({"nombre": t["nombre"], "unidad": t["unidad"], "antes": f["sistema"],
+                                             "ahora": t["sistema"], "auditor": f["auditor"]})
+        out[paso] = d
+    return out
 
 
 # ── Base de problemas ─────────────────────────────────────────────────────────

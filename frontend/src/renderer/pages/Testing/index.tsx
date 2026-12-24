@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { testingAPI } from '../../lib/api'
 import { useAuthStore, useNotificationStore, isAdminRole } from '../../store'
-import { cn, formatDate, mascaraCUIT, PASO_LABELS } from '../../lib/utils'
+import { cn, formatDate, formatUSD, mascaraCUIT, PASO_LABELS } from '../../lib/utils'
 
 /**
  * Testing con casos resueltos: los auditores cargan un DS del año pasado (caso de prueba),
@@ -150,6 +150,10 @@ function DetalleCaso({ caso }: { caso: any }) {
     queryKey: ['testing-comparaciones', caso.id],
     queryFn: () => testingAPI.comparaciones(caso.id).then((r) => r.data),
   })
+  const { data: controles = {} } = useQuery<Record<string, any>>({
+    queryKey: ['testing-controles', caso.id],
+    queryFn: () => testingAPI.controles(caso.id).then((r) => r.data),
+  })
   const ultima = useMemo(() => {
     const m: Record<number, any> = {}
     comps.forEach((c) => { if (!m[c.paso]) m[c.paso] = c })
@@ -184,12 +188,12 @@ function DetalleCaso({ caso }: { caso: any }) {
         <b>Cómo se usa:</b> 1) abrí el distribuidor, subí los archivos de entrada (ERP, ARCA, CRM…) y ejecutá los pasos;
         2) acá, en cada paso, subí el archivo que resolviste a mano; 3) tocá <b>Comparar con IA</b>.
       </div>
-      {PASOS.map((p) => <PasoCaso key={p} caso={caso} paso={p} comp={ultima[p]} />)}
+      {PASOS.map((p) => <PasoCaso key={p} caso={caso} paso={p} comp={ultima[p]} control={controles[p]} />)}
     </div>
   )
 }
 
-function PasoCaso({ caso, paso, comp }: { caso: any; paso: number; comp?: any }) {
+function PasoCaso({ caso, paso, comp, control }: { caso: any; paso: number; comp?: any; control?: any }) {
   const qc = useQueryClient()
   const { push } = useNotificationStore()
   const [subiendo, setSubiendo] = useState(false)
@@ -199,7 +203,7 @@ function PasoCaso({ caso, paso, comp }: { caso: any; paso: number; comp?: any })
   const comparando = enviando || !!enCurso
   const ejecutado = caso.pasos_completados.includes(paso)
   const resueltos: any[] = caso.resueltos[String(paso)] || caso.resueltos[paso] || []
-  const refrescar = () => { qc.invalidateQueries({ queryKey: ['testing-casos'] }); qc.invalidateQueries({ queryKey: ['testing-comparaciones', caso.id] }); qc.invalidateQueries({ queryKey: ['testing-problemas'] }) }
+  const refrescar = () => { qc.invalidateQueries({ queryKey: ['testing-casos'] }); qc.invalidateQueries({ queryKey: ['testing-comparaciones', caso.id] }); qc.invalidateQueries({ queryKey: ['testing-controles', caso.id] }); qc.invalidateQueries({ queryKey: ['testing-problemas'] }) }
 
   const subir = async (files: FileList | null) => {
     if (!files?.length) return
@@ -243,7 +247,87 @@ function PasoCaso({ caso, paso, comp }: { caso: any; paso: number; comp?: any })
           {comparando ? `Comparando… ${reloj}` : comp ? 'Volver a comparar' : 'Comparar con IA'}
         </button>
       </div>
+      {control && ejecutado && <ControlEntrePasos control={control} comparado={!!comp} />}
       {comp && <Resultado comp={comp} onCambio={refrescar} />}
+    </div>
+  )
+}
+
+const valor = (v: any, unidad = 'usd') => (v == null ? '—' : unidad === 'usd' ? formatUSD(v) : Number(v).toLocaleString('es-AR'))
+
+/** Controles con los resultados de ahora, sin IA: los pasos cierran entre sí y qué cambió desde la última comparación. */
+function ControlEntrePasos({ control, comparado }: { control: any; comparado: boolean }) {
+  const [ver, setVer] = useState(false)
+  const internos: any[] = control.internos || []
+  const mal = internos.filter((c) => !c.ok)
+  const cambios: any[] = control.cambios || []
+  return (
+    <div className="space-y-1.5 text-xs">
+      {mal.map((c, i) => (
+        <div key={i} className="rounded bg-red-50 text-red-900 px-2 py-1.5 flex gap-1.5">
+          <AlertTriangle size={13} className="flex-shrink-0 mt-0.5" />
+          <div>
+            <b>No cierra: {c.control}.</b>{' '}
+            {c.detalle || <>{c.donde}: {valor(c.valor)} · {c.contra}: {valor(c.esperado)} · diferencia {valor(c.diferencia)}.</>}{' '}
+            {c.desactualizado ? `${c.contra} se ejecutó después: volvé a ejecutar este paso.` : 'Es un error del sistema.'}
+          </div>
+        </div>
+      ))}
+      {internos.length > 0 && !mal.length && (
+        <button className="text-green-800 flex items-center gap-1" onClick={() => setVer(!ver)}>
+          <CheckCircle size={12} />Los totales cierran con los otros pasos ({internos.length} controles)
+          {ver ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        </button>
+      )}
+      {ver && !mal.length && (
+        <ul className="pl-5 text-oag-muted list-disc">{internos.map((c, i) => <li key={i}>{c.control}: {valor(c.valor)}</li>)}</ul>
+      )}
+      {comparado && (control.ejecutado_despues || control.archivo_despues) && (
+        <div className="rounded bg-amber-50 text-amber-900 px-2 py-1.5">
+          <p><b>La comparación de abajo quedó vieja:</b>{' '}
+            {control.ejecutado_despues ? 'el paso se volvió a ejecutar después.' : 'se subió otro archivo resuelto después.'} Volvé a comparar.</p>
+          {cambios.map((c, i) => (
+            <p key={i}>{c.nombre}: antes {valor(c.antes, c.unidad)}, ahora <b>{valor(c.ahora, c.unidad)}</b>
+              {c.auditor != null && <> · auditor {valor(c.auditor, c.unidad)}</>}</p>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const ESTADO_CONTROL: Record<string, [string, string]> = {
+  igual: ['Igual', 'text-green-800'], explicado: ['Explicado', 'text-green-800'],
+  distinto: ['Sin explicar', 'text-red-700 font-semibold'], sin_dato: ['No está en el archivo', 'text-oag-muted'],
+}
+
+/** Totales del sistema contra los del archivo del auditor: cuenta exacta, con lo que explica cada diferencia. */
+function ControlTotales({ control }: { control: any }) {
+  const celda = 'border border-oag-border px-2 py-1 align-top'
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-semibold uppercase">Control de totales <span className="font-normal normal-case text-oag-muted">(cuenta exacta, sin IA)</span></p>
+      {control.error && <p className="text-xs text-red-800">{control.error}</p>}
+      <table className="text-xs w-full border-collapse">
+        <thead><tr className="bg-slate-100">{['Total', 'Sistema', 'Auditor', 'Diferencia', 'Resultado'].map((h, i) => (
+          <th key={h} className={cn(celda, 'uppercase', i > 0 && i < 4 ? 'text-right' : 'text-left')}>{h}</th>))}</tr></thead>
+        <tbody>{(control.totales || []).map((f: any) => {
+          const [lab, cls] = ESTADO_CONTROL[f.estado] || [f.estado, '']
+          return (
+            <tr key={f.clave}>
+              <td className={celda} title={f.fuente ? `Sale de: ${f.fuente}` : ''}>{f.nombre}</td>
+              <td className={cn(celda, 'text-right whitespace-nowrap')}>{valor(f.sistema, f.unidad)}</td>
+              <td className={cn(celda, 'text-right whitespace-nowrap')} title={f.fuente || ''}>{valor(f.auditor, f.unidad)}</td>
+              <td className={cn(celda, 'text-right whitespace-nowrap')}>{valor(f.diferencia, f.unidad)}</td>
+              <td className={celda}>
+                <span className={cls}>{lab}{f.estado === 'distinto' && f.explicado.length > 0 ? `: ${valor(f.sin_explicar, f.unidad)}` : ''}</span>
+                {f.explicado.map((x: any, i: number) => (
+                  <p key={i} className="text-oag-muted">{valor(x.monto, f.unidad)}: {x.motivo}{x.ia ? ' (según la IA)' : ''}</p>))}
+              </td>
+            </tr>
+          )
+        })}</tbody>
+      </table>
     </div>
   )
 }
@@ -264,6 +348,8 @@ function Resultado({ comp, onCambio }: { comp: any; onCambio: () => void }) {
         {verEnt ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Cómo entendió la IA el archivo resuelto
       </button>
       {verEnt && <div className="text-xs whitespace-pre-wrap bg-slate-50 border border-oag-border rounded p-2 max-h-96 overflow-y-auto">{r.entendimiento}</div>}
+      {r.control && ((r.control.totales || []).length > 0 || r.control.error) && <ControlTotales control={r.control} />}
+      {r.control && r.totales?.length > 0 && <p className="text-xs font-semibold uppercase">Otros totales <span className="font-normal normal-case text-oag-muted">(según la IA)</span></p>}
       {r.totales?.length > 0 && (
         <table className="text-xs w-full border-collapse">
           <thead><tr className="bg-slate-100">{['Concepto', 'Sistema', 'Resuelto', 'Diferencia'].map((h) => <th key={h} className="border border-oag-border px-2 py-1 text-left uppercase">{h}</th>)}</tr></thead>

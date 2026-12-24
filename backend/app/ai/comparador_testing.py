@@ -18,6 +18,7 @@ import pandas as pd
 from .claude_client import chat_opus
 from ..core.pasos import nombre_paso
 from ..core.tabla import leer_tabla
+from ..services import controles_testing as ct
 
 DESCRIPCION_PASO = {
     1: "Cruce de Base de Datos: cruza comprobante por comprobante la facturación del ERP del distribuidor contra "
@@ -73,11 +74,19 @@ QUÉ ES UNA DIFERENCIA (cada diferencia se guarda como un problema a corregir: n
   es una sola diferencia con todos sus efectos.
 - coincide = true cuando no queda ninguna diferencia con impacto en un resultado.
 
+CONTROL DE TOTALES: te paso los totales principales ya comparados con una cuenta exacta (sistema − auditor). No los
+recalcules ni los repitas en "totales". Si a un total le queda un importe "sin explicar", buscá de qué renglones sale y
+ponelo en "puente", con la clave del total, el importe con su signo (sistema − auditor) y el motivo; esa misma causa va
+además en "diferencias" (si es un problema) o en "observaciones" (si es un criterio definido del sistema). Poné SOLO
+importes que hayas encontrado en los datos: si no sabés de dónde sale una parte, dejala sin explicar, nunca la completes
+para que cierre. Los controles entre pasos que no cierran ya quedan registrados: no los repitas como diferencias.
+
 Respondé SOLO un JSON:
 {"entendimiento": "explicación extensa en castellano (podés usar listas con - y saltos de línea)",
  "coincide": true|false,
  "resumen": "2 a 4 frases con la conclusión",
  "totales": [{"concepto": str, "sistema": str, "resuelto": str, "diferencia": str}],
+ "puente": [{"clave": str, "monto": number, "motivo": str}],
  "observaciones": [str],
  "diferencias": [{"titulo": str, "detalle": str, "clasificacion": "sistema"|"criterio"|"archivo_resuelto"|"informacion",
                   "causa_probable": str, "evidencia": str, "impacto": str, "ejemplos": [str], "sugerencia": str}]}"""
@@ -129,18 +138,22 @@ def resumen_tabla(df: pd.DataFrame, nombre: str, lim: int = LIM_TABLA) -> str:
     return "\n".join(partes)
 
 
-def resumen_excel(path: str, lim_total: int = LIM_TOTAL) -> str:
-    """Todas las hojas del archivo (valores, no fórmulas)."""
-    salida = []
-    try:
-        hojas = pd.read_excel(path, sheet_name=None, header=None, dtype=str)
-    except Exception:
+def leer_hojas(path: str) -> dict:
+    """{hoja: (filas arriba de los títulos, tabla con títulos)}. Valores, no fórmulas."""
+    hojas = None
+    for motor in ("calamine", None):       # calamine es mucho más rápido; si no puede, openpyxl
+        try:
+            hojas = pd.read_excel(path, sheet_name=None, header=None, dtype=str, engine=motor)
+            break
+        except Exception:
+            continue
+    if hojas is None:
         hojas = {"archivo": leer_tabla(path, header=None, dtype=str)}
-    lim = max(8000, lim_total // max(1, len(hojas)))
-    for nombre, df in hojas.items():
-        df = df.dropna(how="all").dropna(axis=1, how="all")
+    out = {}
+    for nombre in list(hojas):
+        df = hojas.pop(nombre).dropna(how="all").dropna(axis=1, how="all")
         if df.empty:
-            salida.append(f"### Hoja «{nombre}»: vacía")
+            out[nombre] = ([], df)
             continue
         # Primera fila con varios textos = títulos
         h = 0
@@ -150,8 +163,21 @@ def resumen_excel(path: str, lim_total: int = LIM_TOTAL) -> str:
                 h = i
                 break
         arriba = df.iloc[:h].fillna("").astype(str).values.tolist() if h else []
-        t = df.iloc[h + 1:].copy()
-        t.columns = [str(v) if pd.notna(v) else f"col{j}" for j, v in enumerate(df.iloc[h].tolist())]
+        t = df.iloc[h + 1:].reset_index(drop=True)
+        t.columns = _unicos(str(v) if pd.notna(v) else f"col{j}" for j, v in enumerate(df.iloc[h].tolist()))
+        out[nombre] = (arriba, t)
+    return out
+
+
+def resumen_excel(path: str, lim_total: int = LIM_TOTAL, hojas: dict = None) -> str:
+    """Todas las hojas del archivo, como texto para la IA."""
+    salida = []
+    hojas = hojas if hojas is not None else leer_hojas(path)
+    lim = max(8000, lim_total // max(1, len(hojas)))
+    for nombre, (arriba, t) in hojas.items():
+        if t.empty and not arriba:
+            salida.append(f"### Hoja «{nombre}»: vacía")
+            continue
         txt = resumen_tabla(t, f"Hoja «{nombre}»", lim)
         if arriba:
             txt = f"(Encabezado de la hoja: {json.dumps(arriba, ensure_ascii=False)[:2000]})\n" + txt
@@ -189,7 +215,37 @@ def _json(txt: str) -> dict:
     return extraer_json(txt, "La IA no devolvió una comparación válida")
 
 
+SYSTEM_TOTALES = """Sos auditor de O&G. Te paso (1) una lista de totales que hay que ubicar en la planilla que un auditor
+resolvió a mano y (2) todos los totales que hay en esa planilla, cada uno con su id, su importe y dónde está.
+Para cada clave elegí el id que representa EXACTAMENTE el mismo concepto que se describe. Si el auditor no lo tiene en
+una sola celda, podés combinar hasta 6 ids sumando (signo 1) o restando (signo -1). Reglas:
+- Elegí por el significado (hoja, título, filas), nunca porque el número te parezca razonable.
+- Si hay varias versiones del mismo total, usá el resultado final del auditor: la base ya depurada y completa, no una
+  bajada original sin depurar ni un subconjunto.
+- Unidad "usd" son importes en dólares: no uses una suma en pesos. Unidad "cant" son cantidades.
+- Si el concepto no está, o dudás de que sea el mismo, poné "ids": []. Es preferible no compararlo a comparar mal.
+Respondé SOLO un JSON: {"elecciones": [{"clave": str, "ids": [{"id": "T1", "signo": 1}], "nota": "por qué es ese"}]}"""
+
+
+def ubicar_totales(sistema: list, cands: list) -> dict:
+    """La IA dice DÓNDE está cada total en la planilla del auditor; el importe lo lee el código."""
+    if not sistema or not cands:
+        return {}
+    from .claude_client import chat
+    pedidos = "\n".join(f"- {t['clave']} ({t['unidad']}): {t['que_es']}" for t in sistema)
+    txt = chat(SYSTEM_TOTALES, f"TOTALES A UBICAR\n{pedidos}\n\nTOTALES DE LA PLANILLA\n{ct.texto_candidatos(cands)}",
+               max_tokens=16000, effort="medium")
+    from .json_ia import extraer_json
+    return ct.resolver_elecciones(extraer_json(txt, "La IA no ubicó los totales").get("elecciones"), cands)
+
+
 def comparar(db, exp, paso: int, resueltos: list) -> dict:
+    datos, fechas = ct.leer_datos(db, exp.id)
+    internos = ct.controles_internos(datos, fechas, paso)
+    viejo = next((c for c in internos if not c["ok"] and c["desactualizado"]), None)
+    if viejo:
+        raise ValueError(f"{nombre_paso(paso)} quedó desactualizado: {viejo['contra']} se ejecutó después y los totales ya no "
+                         f"coinciden. Volvé a ejecutar {nombre_paso(paso)} y después compará.")
     sistema = resumen_sistema(db, exp, paso)
     if not sistema:
         raise ValueError(f"El sistema todavía no ejecutó {nombre_paso(paso)} en este caso")
@@ -200,15 +256,37 @@ def comparar(db, exp, paso: int, resueltos: list) -> dict:
         reglas = "\n".join(f"- {r}" for r in PARAMETROS_IA)[:15000]
     except Exception:
         reglas = ""
-    res_txt = "\n\n".join(f"## Archivo resuelto: {a.nombre}\n{resumen_excel(a.path, LIM_TOTAL // len(resueltos))}"
-                          for a in resueltos)
+    textos, cands = [], {}
+    for a in resueltos:
+        hojas = leer_hojas(a.path)
+        textos.append(f"## Archivo resuelto: {a.nombre}\n{resumen_excel(a.path, LIM_TOTAL // len(resueltos), hojas)}")
+        cands.update({(a.nombre, h): v for h, v in hojas.items()})
+    res_txt = "\n\n".join(textos)
+    # Control de totales: la IA ubica cada total del auditor, la cuenta la hace el código
+    tot_sis = ct.totales_sistema(datos, paso)
+    lista = ct.candidatos({(h if len(resueltos) == 1 else f"{n} › {h}"): v for (n, h), v in cands.items()})
+    cands.clear()
+    error_control = None
+    try:
+        auditor = ubicar_totales(tot_sis, lista)
+    except Exception as ex:                # sin esto la comparación sigue, pero se avisa
+        auditor, error_control = {}, f"No se pudieron ubicar los totales en el archivo del auditor: {ex}"
+    control = ct.contrastar(tot_sis, auditor)
     msg = (f"Distribuidor: {exp.nombre_distribuidor} · CUIT {exp.cuit_distribuidor} · año auditado {exp.anio_analisis}\n"
            f"Paso: {nombre_paso(paso)}\nQué hace el sistema en este paso: {DESCRIPCION_PASO.get(paso, '')}\n\n"
            f"Reglas que sigue el sistema (parámetros de la IA de O&G):\n{reglas}\n\n"
            f"=== (A) ARCHIVO RESUELTO POR EL AUDITOR ===\n{res_txt}\n\n"
-           f"=== (B) RESULTADO DEL SISTEMA ===\n{sistema}")
+           f"=== (B) RESULTADO DEL SISTEMA ===\n{sistema}\n\n"
+           f"=== CONTROL DE TOTALES (cuenta exacta, sistema − auditor) ===\n{json.dumps(control, ensure_ascii=False)}\n"
+           f"Controles entre pasos que no cierran: {json.dumps([c for c in internos if not c['ok']], ensure_ascii=False)}")
     r = chat_opus(SYSTEM, msg, max_tokens=48000)
     out = _json(r["text"])
     out["_costo_usd"] = r.get("costo_usd_estimado")
-    out["diferencias"] = [d for d in (out.get("diferencias") or []) if isinstance(d, dict)]
+    control = ct.aplicar_puente(control, out.pop("puente", None))
+    out["control"] = {"totales": control, "internos": internos, "error": error_control}
+    # Lo que no cierra o quedó sin explicar es un problema aunque la IA diga que coincide
+    del_control = ct.diferencias_de_control(control, internos)
+    out["diferencias"] = del_control + [d for d in (out.get("diferencias") or []) if isinstance(d, dict)]
+    if del_control:
+        out["coincide"] = False
     return out

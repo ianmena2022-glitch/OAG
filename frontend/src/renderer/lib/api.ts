@@ -243,6 +243,7 @@ export const testingAPI = {
   borrarResuelto: (rid: number) => api.delete(`/api/testing/resueltos/${rid}`),
   comparar: (id: number, paso: number) => lanzar(`/api/testing/casos/${id}/comparar/${paso}`),
   comparaciones: (id: number) => api.get(`/api/testing/casos/${id}/comparaciones`),
+  controles: (id: number) => api.get(`/api/testing/casos/${id}/controles`),
   problemas: (params: any) => api.get('/api/testing/problemas', { params }),
   guardarProblema: (comparacion_id: number, indice: number) => api.post('/api/testing/problemas', { comparacion_id, indice }),
   actualizarProblema: (id: number, data: { estado?: string; comentario?: string }) => api.put(`/api/testing/problemas/${id}`, data),

@@ -1621,7 +1621,7 @@ def _control_bajada(resumen: dict, bajada: list) -> list:
     if abs(pasa - venta) <= 1:
         return []
     return [{
-        "nivel": "error",
+        "nivel": "error", "control": True,
         "titulo": "La venta que pasa a la Tabla de Apertura no coincide con este cruce",
         "detalle": (f"La gestión sin percepciones suma USD {venta:,.2f} y a los otros pasos pasan USD {pasa:,.2f} "
                     f"(diferencia USD {pasa - venta:,.2f})."),
