@@ -24,6 +24,7 @@ import json
 import subprocess
 import sys
 import uuid
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -32,9 +33,11 @@ RAIZ = Path(__file__).resolve().parent.parent
 BACKEND = RAIZ / "backend"
 REF = BACKEND / "local" / "golden_clasificacion.json"
 ULTIMA = BACKEND / "local" / "clasificacion_ultima.json"
+PRIMERA = BACKEND / "local" / "clasificacion_primera_vuelta.json"     # lo que falló antes de repreguntar
 CODIGO = ("app/ai/clasificador.py", "app/ai/json_ia.py", "app/services/marcas.py")
 LIMITE_MB = 30          # archivos resueltos más grandes no se leen en el servidor
 TROZO = 6000
+MAX_A_VECES, MAX_A_VECES_USD = 20, 100_000     # lo que se tolera que falle solo en la primera vuelta
 
 
 def norm(t) -> str:
@@ -52,10 +55,18 @@ def remoto(script: str, archivos: dict, timeout: int) -> list:
     t = f"/tmp/reg_{uuid.uuid4().hex[:8]}"
     cuerpo = base64.b64encode(gzip.compress(json.dumps({"s": script, "f": archivos}).encode(), 9)).decode()
     trozos = [cuerpo[i:i + TROZO] for i in range(0, len(cuerpo), TROZO)]
+    def subir(x):
+        for intento in range(3):        # la conexión a veces se cuelga: subir un trozo se puede repetir
+            try:
+                return ssh(f"echo {x[1]} > {t}/c/{x[0]:04d}", 30)
+            except subprocess.TimeoutExpired:
+                if intento == 2:
+                    raise
+
     ssh(f"mkdir -p {t}/c && cp -r /app/app {t}/app")
     try:
         with ThreadPoolExecutor(6) as ex:
-            list(ex.map(lambda x: ssh(f"echo {x[1]} > {t}/c/{x[0]:04d}"), enumerate(trozos)))
+            list(ex.map(subir, enumerate(trozos)))
         arranque = ("import base64,gzip,glob,json,os,sys;"
                     f"d=json.loads(gzip.decompress(base64.b64decode(''.join(open(p).read().strip() for p in sorted(glob.glob('{t}/c/*'))))));"
                     f"[open(os.path.join('{t}',k),'w',encoding='utf-8').write(v) for k,v in d['f'].items()];"
@@ -198,12 +209,20 @@ def main() -> int:
     mal = distintos(ds, res)
     conocida = lambda k, v: ref["conocidas"].get(f"{k[0]}|{k[1]}", {}).get("ia") == list(v[:2])
     dudosos = {k for k, v in mal.items() if not conocida(k, v)}
+    a_veces = sum(abs(ds[e][p]["monto"]) for e, p in dudosos)
+    muchos = len(dudosos) > MAX_A_VECES or a_veces > MAX_A_VECES_USD
     if dudosos:
         # la IA puede variar entre corridas: solo cuenta lo que sale mal dos veces
         otra = {}
         for e, p in dudosos:
             otra.setdefault(e, {})[p] = ds[e][p]
-        print(f"  {len(dudosos)} distintos del auditor: se vuelven a preguntar")
+        motivos = Counter(mal[k][0] if mal[k][0] in ("SIN RESPUESTA", "REVISAR") else "otra respuesta" for k in dudosos)
+        print(f"  {len(dudosos)} distintos del auditor: se vuelven a preguntar {dict(motivos)}")
+        ej = next((mal[k][2] for k in dudosos if mal[k][0] == "REVISAR"), "")
+        if ej:
+            print(f"    REVISAR: {ej[:200]}")
+        PRIMERA.write_text(json.dumps([[*k, ds[k[0]][k[1]]["agro"], ds[k[0]][k[1]]["syng"], *mal[k]] for k in dudosos],
+                                      ensure_ascii=False, indent=0), encoding="utf-8")
         repetidos = distintos(otra, clasificar(otra))
         mal = {k: repetidos.get(k, v) for k, v in mal.items() if k not in dudosos or k in repetidos}
     nuevas = {k: v for k, v in mal.items() if not conocida(k, v)}
@@ -215,6 +234,11 @@ def main() -> int:
                 print(f"  exp {e} | {p[:62]} | auditor {d['agro']}/{d['syng']} | IA {v[0]}/{v[1]} | USD {d['monto']:,.0f} | {v[2][:80]}")
     print(f"\n{total - len(mal)} de {total} iguales al auditor.")
     ULTIMA.write_text(json.dumps({"ds": list(ds), "mal": {f"{e}|{p}": list(v) for (e, p), v in mal.items()}}, ensure_ascii=False), encoding="utf-8")
+    if muchos:
+        # En producción no hay segunda vuelta: una tanda entera mal, aunque sea a veces, es un problema
+        print(f"NO PUBLICAR: en la primera vuelta fallaron {len(dudosos)} productos por USD {a_veces:,.0f} "
+              f"(ver {PRIMERA.name}).")
+        return 1
     if nuevas:
         print("NO PUBLICAR: hay productos que cambiaron. Revisarlos uno por uno.")
         return 1

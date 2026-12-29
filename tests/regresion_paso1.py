@@ -16,6 +16,14 @@ parser rompió un expediente que antes andaba.
   # Solo algunos expedientes
   backend/.venv/Scripts/python tests/regresion_paso1.py --exp 5 7
 
+  # Casos de Testing (archivos y lecturas aprobadas de producción), en paralelo.
+  # Antes de publicar cualquier cambio en el Paso 1:
+  backend/.venv/Scripts/python tests/regresion_paso1.py --exp 4 5 6 7 9 --casos
+
+Los casos están en backend/local/casos_paso1/ (casos.json: expediente, archivo de
+ARCA y archivos del ERP con su lectura; tc.json: cotizaciones). Para sumar uno, se
+agrega ahí y se corre con --casos <exp> --guardar después de verificar el resultado.
+
 Privacidad: el repo es público. Los archivos de los distribuidores y la
 referencia (backend/local/golden_paso1.json) quedan en backend/local/, que
 está en .gitignore. Este script no imprime nombres de distribuidores.
@@ -31,6 +39,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -39,11 +48,17 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 BACKEND = RAIZ / "backend"
 GOLDEN = BACKEND / "local" / "golden_paso1.json"
+CASOS = BACKEND / "local" / "casos_paso1"
+PROCESOS = 4
 
 # Conteos: deben coincidir exacto. Montos: tolerancia relativa.
 CONTEOS = ("total_arca", "total_gestion", "ok", "con_diferencia", "solo_arca",
            "solo_gestion", "interno", "pv_no_electronico")
 MONTOS = ("monto_total_arca_usd", "monto_total_gestion_usd")
+# Solo en los casos de Testing. monto_bajada_usd es lo que reciben los pasos siguientes: tiene que
+# ser el mismo total que el del cruce (un error ahí no se ve en los conteos).
+CONTEOS_CASO = ("dif_cambio",)
+MONTOS_CASO = ("percepciones_gestion_usd", "percepciones_arca_usd", "monto_bajada_usd")
 TOLERANCIA_MONTO = 0.0001   # 0,01 %
 
 
@@ -116,6 +131,65 @@ def _correr(exp_ids=None) -> dict:
     return resultados
 
 
+def _correr_caso(exp: int) -> dict:
+    """Un caso de Testing, con las cotizaciones y las lecturas aprobadas que tenía en producción."""
+    import pandas as pd
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    import app.ai.hipotesis as hipotesis
+    import app.ai.validator as validator
+    import app.services.paso1_service as paso1
+
+    validator.validar_paso = lambda *a, **k: {"alertas": []}
+    hipotesis.evidencia_paso1 = lambda *a, **k: {}
+    hipotesis.generar_analisis_paso1 = lambda *a, **k: {"alertas": []}
+    tc = json.loads((CASOS / "tc.json").read_text(encoding="utf-8"))
+    paso1.leer_tipos_cambio = lambda *a, **k: dict(tc)
+    caso = next(c for c in _casos() if c["exp"] == exp)
+    gestion = [(str(CASOS / g["archivo"]), g["nombre"], g["conf"]) for g in caso["gestion"]]
+    arca = str(CASOS / caso["arca"])
+    entrada = {"hash_archivos": _hash_archivos([g[0] for g in gestion] + [arca])}
+    t0, db = time.time(), SessionLocal()
+    settings.UPLOAD_DIR = tempfile.mkdtemp(prefix="regresion_p1_")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = paso1.ejecutar_paso1(gestion, arca, exp, db=db)
+        entrada.update({k: r["resumen"].get(k) or 0 for k in CONTEOS + MONTOS + CONTEOS_CASO + MONTOS_CASO})
+        b = pd.read_excel(r["bajada_normalizada_path"], engine="calamine")
+        entrada["monto_bajada_usd"] = round(float(b["monto_usd"].sum() + b["percepcion_usd"].sum()), 2)
+    except Exception as e:
+        entrada["error"] = f"{type(e).__name__}: {str(e)[:200]}"
+    finally:
+        db.rollback()
+        db.close()
+        shutil.rmtree(settings.UPLOAD_DIR, ignore_errors=True)
+    entrada["segundos"] = round(time.time() - t0, 1)
+    return entrada
+
+
+def _casos() -> list:
+    p = CASOS / "casos.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+
+
+def _correr_casos(exp_ids=None) -> dict:
+    """Cada caso en su proceso; primero los más pesados, para que el total dure lo que dura el mayor."""
+    from concurrent.futures import ThreadPoolExecutor
+    casos = [c for c in _casos() if not exp_ids or c["exp"] in exp_ids]
+    peso = lambda c: sum((CASOS / g["archivo"]).stat().st_size for g in c["gestion"])
+
+    def _uno(caso):
+        r = subprocess.run([sys.executable, __file__, "--un-caso", str(caso["exp"])], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", cwd=BACKEND)
+        linea = next((x for x in r.stdout.splitlines() if x.startswith("RESULTADO ")), None)
+        res = json.loads(linea[10:]) if linea else {"hash_archivos": "", "error": f"no terminó: {r.stderr[-200:]}"}
+        print(f"  caso {caso['exp']}: listo en {res.get('segundos')}s", flush=True)
+        return f"caso-{caso['exp']}", res
+
+    with ThreadPoolExecutor(PROCESOS) as ex:
+        return dict(ex.map(_uno, sorted(casos, key=peso, reverse=True)))
+
+
 def _comparar(actual: dict, golden: dict) -> list:
     problemas = []
     for exp_id, ref in golden.items():
@@ -131,13 +205,16 @@ def _comparar(actual: dict, golden: dict) -> list:
                 problemas.append(f"exp {exp_id}: error antes={ref.get('error')!r} "
                                  f"ahora={act.get('error')!r}")
             continue
-        for k in CONTEOS:
+        for k in CONTEOS + tuple(k for k in CONTEOS_CASO if k in ref):
             if act.get(k) != ref.get(k):
                 problemas.append(f"exp {exp_id}: {k} {ref.get(k)} → {act.get(k)}")
-        for k in MONTOS:
+        for k in MONTOS + tuple(k for k in MONTOS_CASO if k in ref):
             a, b = ref.get(k) or 0, act.get(k) or 0
             if abs(a - b) > max(1.0, abs(a) * TOLERANCIA_MONTO):
                 problemas.append(f"exp {exp_id}: {k} {a:,.2f} → {b:,.2f}")
+    for exp_id in actual:
+        if exp_id.startswith("caso-") and exp_id not in golden:
+            problemas.append(f"{exp_id}: no tiene referencia guardada")
     return problemas
 
 
@@ -159,11 +236,25 @@ def main() -> int:
     ap.add_argument("--guardar", action="store_true",
                     help="guarda los resultados actuales como referencia")
     ap.add_argument("--exp", type=int, nargs="*", help="ids de expediente a correr")
+    ap.add_argument("--casos", type=int, nargs="*",
+                    help="casos de Testing (sin números: todos); solo, no corre los expedientes locales")
+    ap.add_argument("--un-caso", type=int, help=argparse.SUPPRESS)
     args = ap.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
 
     _preparar_entorno()
+    if args.un_caso:
+        print("RESULTADO " + json.dumps(_correr_caso(args.un_caso)))
+        return 0
     print("Corriendo Paso 1 (sin IA)...")
-    actual = _correr(args.exp)
+    # Los expedientes locales y los casos, a la vez
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(1) as ex:
+        casos = ex.submit(_correr_casos, args.casos) if args.casos is not None else None
+        actual = _correr(args.exp) if args.exp or args.casos is None else {}
+        if casos:
+            actual.update(casos.result())
     _tabla(actual)
 
     if args.guardar:

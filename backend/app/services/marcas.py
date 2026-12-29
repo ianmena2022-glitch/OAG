@@ -10,6 +10,7 @@ Ahora la marca tiene que aparecer como PALABRA completa (se admite una "S"
 final: "BORJA" matchea "BORJAS PACK").
 """
 import re
+import unicodedata
 from typing import Iterable, Optional
 
 
@@ -52,6 +53,28 @@ def marca_con_letras_cambiadas(producto, maestro) -> Optional[str]:
                 marca[:i] + marca[i + 1] + marca[i] + marca[i + 2:] in palabras - {marca} for i in range(len(marca) - 1)):
             return n
     return None
+
+
+_CULTIVOS = re.compile(r"^\W*(?:SEMILLAS?|HIBRIDOS?|MAIZ|SOJA|TRIGO|GIRASOL|SORGO|CEBADA|CEBADILLA|AVENA|CENTENO|TRITICALE|"
+                       r"ALFALFA|ALGODON|ARROZ|COLZA|CANOLA|CARINATA|CAMELINA|GARBANZO|ARVEJA|LENTEJA|POROTO|MANI|"
+                       r"RAIGRAS|RYEGRASS|FESTUCA|TREBOL|LOTUS|MELILOTUS|VICIA|AGROPIRO|PASTO|MOHA|MIJO)S?\b")
+_DICE_SEMILLA = re.compile(r"\bSEMILLAS?\b")
+
+
+def es_semilla(producto, motivo_ia="") -> bool:
+    """Una semilla no es agroquímico aunque venga curada con un producto Syngenta (criterio O&G): el nombre
+    empieza con el cultivo o con "semilla", o es lo que dijo la IA al descartarla."""
+    sin_tilde = lambda t: "".join(c for c in unicodedata.normalize("NFD", str(t or "").upper())
+                                  if not unicodedata.combining(c))
+    motivo = sin_tilde(motivo_ia)
+    return bool(_CULTIVOS.match(sin_tilde(producto))
+                or (_DICE_SEMILLA.search(motivo) and not re.search(r"CURASEMILLA|TRATAMIENTO|TERAPICO", motivo)))
+
+
+def es_la_misma_mal_escrita(otra_marca, producto_maestro) -> bool:
+    """La "otra marca" que indicó la IA es la propia marca de la DH con dos letras invertidas."""
+    palabras = re.findall(r"[A-Z]{3,}", str(otra_marca or "").upper())
+    return bool(palabras) and all(marca_con_letras_cambiadas(p, [producto_maestro]) for p in palabras)
 
 
 _VERSIONES = {"PLUS", "XTRA", "EXTRA", "TOP", "GOLD", "MAX", "MAXX", "DUO", "ULTRA", "PRO", "NEO", "ACE",

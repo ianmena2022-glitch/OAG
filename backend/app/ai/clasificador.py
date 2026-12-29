@@ -11,6 +11,7 @@ Para los productos con agroquímico=NO, syngenta queda automáticamente en "NO"
 y se conserva la justificación de la Etapa 1.
 """
 import json
+import re
 from .json_ia import cargar
 from typing import List, Dict
 from .claude_client import chat
@@ -131,7 +132,6 @@ CRITERIO DE O&G:
 - Decidí por el NOMBRE COMERCIAL, nunca por el principio activo: lo que recuerdes de la composición de un
   producto puede estar mal y no es motivo para decir NO. Si la descripción trae el principio activo y la
   marca, manda la marca: el principio activo no es "otra marca", aunque no coincida con el que vos recordás.
-  Ej: "DICLOSULAN - NOGRED X 0.5 KG." corresponde a "NOGRED 5 KG ARA" → SI.
 - El ERP suele abreviar: la marca sin la versión (PLUS, XTRA, GOLD...) o con un error de tipeo igual corresponde
   al producto del maestro → SI, y en "maestro" poné cuál es.
 - PACKS / KITS / COMBOS: si el pack está en el maestro (ej. "ACURON PACK", "ONDUTY PLUS PACK"), o si TODOS
@@ -220,6 +220,7 @@ _REPREGUNTA_MAQUINA = (
     "cantidades fraccionadas (como 1,5 unidades), así que no son un equipo. El nombre puede ser la marca "
     "comercial de un agroquímico (un PACK, KIT o COMBO en un distribuidor de agroquímicos suele serlo). "
     "Si es un material que se vende por metro, kilo o litro (cable, manguera, cadena), mantené NO. "
+    "contenido_declarado es el peso o el volumen del envase que trae el nombre: un equipo no se vende así. "
     "Clasificalos de nuevo:")
 
 
@@ -228,7 +229,33 @@ _REPREGUNTA_SIN_IDENTIFICAR = (
     "De estos {n} productos dijiste que el nombre no alcanza para saber qué son. Son renglones de venta de un "
     "distribuidor de agroquímicos. Decidí lo más probable: un nombre de fantasía que no conocés suele ser la marca "
     "comercial de un agroquímico, foliar, biológico o coadyuvante (SI); una palabra que describe otro tipo de "
-    "mercadería, o que no dice nada (VARIOS, S/D), es NO. Clasificalos de nuevo:")
+    "mercadería, o que no dice nada (VARIOS, S/D), es NO. contenido_declarado es el peso o el volumen del envase "
+    "que trae el nombre: indica un producto envasado, no un equipo ni un repuesto. Clasificalos de nuevo:")
+
+
+_CONTENIDO = re.compile(r"\bX\s*(\d+(?:[.,]\d+)?\s*(?:KGS?|GRS?|LTS?|LITROS?|L|ML|CC))\b", re.I)
+_VOTOS = 3
+
+
+def _repreguntar(consigna: str, productos: List[str], contexto: Dict[str, Dict] = None) -> Dict[str, Dict]:
+    """En los dudosos la IA puede contestar distinto cada vez: se pregunta tres veces y decide la mayoría."""
+    from collections import Counter
+    from concurrent.futures import ThreadPoolExecutor
+    ctx = {}
+    for p in productos:
+        ctx[p] = dict((contexto or {}).get(p) or {})
+        m = _CONTENIDO.search(str(p))
+        if m:
+            ctx[p]["contenido_declarado"] = m.group(1)
+    with ThreadPoolExecutor(_VOTOS) as ex:
+        rondas = list(ex.map(lambda _: _tanda_por_id(SYSTEM_AGROQUIMICO, consigna, productos, ctx), range(_VOTOS)))
+    out = {}
+    for p in productos:
+        votos = [r[p] for r in rondas if p in r]
+        if votos:
+            gana = Counter(v.get("agroquimico") for v in votos).most_common(1)[0][0]
+            out[p] = next(v for v in votos if v.get("agroquimico") == gana)
+    return out
 
 
 _SIN_RESPUESTA = "La IA no devolvió este producto: revisarlo a mano"
@@ -248,10 +275,10 @@ def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50,
             dudosos = [p for p in batch if (hechos.get(p, {}).get("maquina") is True or p in sin_id)
                        and (contexto or {}).get(p, {}).get("se_vende_en_fracciones")]
             if dudosos:
-                hechos.update(_tanda_por_id(SYSTEM_AGROQUIMICO, _REPREGUNTA_MAQUINA, dudosos, contexto))
+                hechos.update(_repreguntar(_REPREGUNTA_MAQUINA, dudosos, contexto))
             otra_vez = [p for p in batch if p in sin_id and p not in dudosos and hechos[p].get("agroquimico") != "SI"]
             if otra_vez:
-                hechos.update(_tanda_por_id(SYSTEM_AGROQUIMICO, _REPREGUNTA_SIN_IDENTIFICAR, otra_vez, contexto))
+                hechos.update(_repreguntar(_REPREGUNTA_SIN_IDENTIFICAR, otra_vez, contexto))
             for p in sin_id:
                 hechos[p]["sin_identificar"] = True
             resultados.extend({**hechos[p], "producto": p} if p in hechos else
@@ -361,9 +388,12 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
     # Syngenta (ej. "ALFALFA ... CON CRUISER"): la etapa 2, con el maestro completo, decide si de verdad
     # son un producto Syngenta. Así un error de la etapa 1 no hace perder una venta Syngenta, y una semilla
     # peleteada no pasa a ser Syngenta solo por nombrar al curasemilla.
+    # Las semillas no van: a veces la IA contestaba SI por la marca del curasemilla, en toda una tanda.
+    from ..services.marcas import es_semilla
     productos_agro = [r["producto"] for r in etapa1 if r.get("agroquimico") == "SI"]
     con_marca = _con_marca_syngenta([r["producto"] for r in etapa1
-                                     if r.get("agroquimico") == "NO" and r.get("concepto") is not True],
+                                     if r.get("agroquimico") == "NO" and r.get("concepto") is not True
+                                     and not es_semilla(r["producto"], r.get("justificacion"))],
                                     maestro_syngenta)
     mapa_syngenta = _clasificar_syngenta(productos_agro + con_marca, maestro_syngenta,
                                           aprendizajes_texto=aprendizajes_texto)
@@ -374,12 +404,13 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
         if m.get("syngenta") == "NO" and not str(m.get("otra_marca") or "").strip():
             m.update(syngenta="SI", justificacion="Nombra una marca de la DH y ninguna otra marca comercial")
     # Lo mismo con dos letras cambiadas de lugar ("MEGAFLO" por "MEGAFOL")
-    from ..services.marcas import marca_con_letras_cambiadas
+    from ..services.marcas import es_la_misma_mal_escrita, marca_con_letras_cambiadas
     for p in productos_agro:
         m = mapa_syngenta.get(p) or {}
-        if m.get("syngenta") == "NO" and not str(m.get("otra_marca") or "").strip():
+        if m.get("syngenta") == "NO":
             propio = marca_con_letras_cambiadas(p, maestro_syngenta)
-            if propio:
+            otra = str(m.get("otra_marca") or "").strip()
+            if propio and (not otra or es_la_misma_mal_escrita(otra, propio)):
                 m.update(syngenta="SI", maestro=propio, justificacion=f"Es {propio} de la DH, con dos letras cambiadas de lugar")
     # Y al revés: solo puede ser SI con un producto de la DH que lo respalde. Primero, que exista uno...
     from ..services.marcas import match_maestro, misma_formulacion, nombra_marca_de, solo_otra_version
