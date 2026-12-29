@@ -71,6 +71,7 @@ export default function Paso3({ expediente }: Props) {
 
   const colsProductos: Column<any>[] = [
     { key: 'articulo', label: 'Producto' },
+    { key: 'concepto', label: 'Tipo', width: '90px', render: (v) => <span className="text-xs text-oag-muted">{v || 'Producto'}</span> },
     { key: 'total_usd', label: 'Total USD', type: 'usd', align: 'right', width: '130px' },
     { key: 'porcentaje', label: '% del total', type: 'percent', align: 'right', width: '100px' },
   ]

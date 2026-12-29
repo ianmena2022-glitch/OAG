@@ -211,6 +211,13 @@ CODIGOS_ARCA = {
     # Notas de Débito
     2: "ND", 7: "ND", 12: "ND", 52: "ND",
     202: "ND", 207: "ND", 212: "ND",
+    # Exportación: sin esto la nota de crédito (21) se sumaba como factura
+    19: "FC", 20: "ND", 21: "NC",
+    # Otros comprobantes (RG 1415), liquidaciones y tiques
+    37: "ND", 38: "NC", 90: "NC",
+    43: "NC", 44: "NC", 48: "NC", 45: "ND", 46: "ND", 47: "ND",
+    110: "NC", 112: "NC", 113: "NC", 114: "NC", 119: "NC",
+    115: "ND", 116: "ND", 117: "ND", 120: "ND",
     # Facturas (1, 6, 11, 51, 201, 206, 211 y resto)
     1: "FC", 6: "FC", 11: "FC", 51: "FC",
     201: "FC", 206: "FC", 211: "FC",
@@ -980,14 +987,19 @@ def _percepciones_en_gestion(registros: list, arca: list, diag: dict) -> dict:
     pero suele tener el importe en otra columna (total del comprobante, percepción...). La columna
     se reconoce por los datos, no por el nombre: es la que da el importe de ARCA, al centavo, en
     casi todas esas notas. Con esa columna se leen todas; las que no coincidan quedan como
-    diferencia real. Devuelve {(archivo, clave): importe en pesos}.
+    diferencia real. Si el ERP lleva los importes en dólares, se compara contra ARCA en dólares, con
+    un margen del 3% por la cotización. Devuelve {(archivo, clave): (importe, "ARS" | "USD")}.
     """
     from collections import Counter, defaultdict
-    en_arca = {}
+    en_arca, en_arca_usd = {}, {}
     for r in arca:
-        if r.get("solo_percepciones") and str(r.get("moneda") or "").upper() not in MONEDAS_USD:
-            en_arca[r["key"]] = abs(r["monto_original"])
-            en_arca.setdefault(clave_comprobante(r["tipo"], "", r["numero"]), abs(r["monto_original"]))  # ERP sin letra
+        if r.get("solo_percepciones"):
+            # Una nota emitida en dólares no tiene importe en pesos para comparar: solo el de dólares
+            en_pesos = 0 if str(r.get("moneda") or "").upper() in MONEDAS_USD else abs(r["monto_original"])
+            en_arca[r["key"]] = en_pesos
+            en_arca.setdefault(clave_comprobante(r["tipo"], "", r["numero"]), en_pesos)  # ERP sin letra
+            en_arca_usd[r["key"]] = abs(r.get("monto_usd_arca") or 0)
+            en_arca_usd.setdefault(clave_comprobante(r["tipo"], "", r["numero"]), en_arca_usd[r["key"]])
     filas = defaultdict(list)
     con_neto = set()
     for r in registros:
@@ -1014,15 +1026,18 @@ def _percepciones_en_gestion(registros: list, arca: list, diag: dict) -> dict:
         for k, lista in comps.items():
             for col in set().union(*lista):
                 for modo in ("repetido", "suma"):
-                    if abs(_valor(lista, col, modo) - en_arca[k[1]]) <= 0.05:
-                        aciertos[(col, modo)] += 1
+                    v, usd = _valor(lista, col, modo), en_arca_usd.get(k[1]) or 0
+                    if en_arca[k[1]] and abs(v - en_arca[k[1]]) <= 0.05:
+                        aciertos[(col, modo, "ARS")] += 1
+                    elif usd and abs(v - usd) <= max(0.05, 0.03 * usd):
+                        aciertos[(col, modo, "USD")] += 1
         if not aciertos:
             continue
-        (col, modo), n = max(aciertos.items(), key=lambda x: (x[1], x[0][1] == "repetido", str(x[0][0])))
+        (col, modo, moneda), n = max(aciertos.items(), key=lambda x: (x[1], x[0][1] == "repetido", str(x[0][0])))
         if n < 0.8 * len(comps):
             continue
         for k, lista in comps.items():
-            out[k] = _valor(lista, col, modo)
+            out[k] = (_valor(lista, col, modo), moneda)
         print(f"[GESTION] '{archivo}': {len(comps)} notas solo de percepciones, importe tomado de '{col}' ({modo})")
         diag.setdefault("percepciones_erp", []).append({"archivo": archivo, "columna": str(col), "comprobantes": len(comps)})
     return out
@@ -1046,12 +1061,14 @@ def _aplicar_percepciones(registros_gestion: list, percepciones: dict, tc_map: d
     (USD). No toca los renglones de la bajada normalizada: no es venta de ningún producto."""
     sumado = 0.0
     for r in registros_gestion:
-        ars = percepciones.get((r.get("archivo"), r["key"]))
-        if not ars or r["monto_original"]:
+        importe, moneda = percepciones.get((r.get("archivo"), r["key"])) or (0, "ARS")
+        if not importe or r["monto_original"]:
             continue
-        usd, _ = a_usd_bcra(ars, "ARS", 0, pd.Timestamp(r["fecha"]), tc_map)
+        usd, sin_tc = a_usd_bcra(importe, moneda, 0, pd.Timestamp(r["fecha"]), tc_map)
         signo = -1 if r["tipo"] == "NC" else 1
-        r["monto_original"], r["monto_usd"], r["moneda"] = signo * ars, round(signo * abs(usd), 2), "ARS"
+        r["monto_original"], r["monto_usd"], r["moneda"] = signo * importe, round(signo * abs(usd), 2), moneda
+        if sin_tc:       # quedó en dólares: si no da igual que ARCA es por la cotización
+            r["_usd_sin_tc"], r["_usd_via_tc"], r["_percepcion_usd"] = True, None, True
         sumado += r["monto_usd"]
     return round(sumado, 2)
 
@@ -1196,6 +1213,8 @@ def ejecutar_paso1(
     if completados:
         diag_gestion["cuit_desde_arca"] = completados
 
+    # Antes de clasificar: los importes de los documentos excluidos también salen con la moneda correcta
+    _corregir_moneda_aprobada(all_registros_gestion, registros_arca, diag_gestion)
     all_registros_gestion = _clasificar_tipos_con_arca(all_registros_gestion, registros_arca, diag_gestion)
     if diag_gestion.get("_registros_excluidos") and db is not None:
         try:
@@ -1232,6 +1251,12 @@ def ejecutar_paso1(
     percepciones = _percepciones_en_gestion(all_registros_gestion, registros_arca, diag_gestion)
     registros_gestion = _agregar_por_comprobante(all_registros_gestion)
     percepciones_usd = _aplicar_percepciones(registros_gestion, percepciones, tc_map)
+    # En la bajada van en su propia columna (monto_usd sigue siendo solo venta): los rankings y el
+    # muestreo las incluyen y así suman el total de gestión.
+    percep_por_comp = {(r.get("archivo"), r["key"]): r["monto_usd"] for r in registros_gestion
+                       if (r.get("archivo"), r["key"]) in percepciones and r["monto_usd"]}
+    for r in all_registros_gestion:
+        r["percepcion_usd"] = percep_por_comp.pop((r.get("archivo"), r["key"]), 0.0)
     if filas_gestion_raw != len(registros_gestion):
         print(f"[GESTION] Agregación: {filas_gestion_raw} líneas → "
               f"{len(registros_gestion)} comprobantes únicos")
@@ -1254,7 +1279,8 @@ def ejecutar_paso1(
 
     # Comprobantes en dólares contra pesos: si la diferencia es solo de cotización
     # (la del DS contra la del maestro), es de tipo de cambio, no un error del DS
-    _clasificar_dif_cambio(conciliacion, all_registros_gestion, registros_arca)
+    _clasificar_dif_cambio(conciliacion, all_registros_gestion
+                           + [r for r in registros_gestion if r.get("_percepcion_usd")], registros_arca)
 
     # 5. Guardar bajada normalizada consolidada (para Análisis Producto Ventas)
     #
@@ -1355,9 +1381,28 @@ def ejecutar_paso1(
     }
 
 
+def _codigo_de_tipo(valor) -> str:
+    """Código de documento de la columna de tipo, sin el número de comprobante. Hay ERP que ponen todo
+    junto ("NC A 3-83", "NCVEE 00012345"): sin separarlo, cada comprobante parecía un código distinto.
+    Un número que es parte del código ("FVD8", "TIPO 2") queda."""
+    t = " ".join(str(valor or "").upper().split())
+    m = re.match(r"^(.*?[A-Z].*?)(?:[\s\-/:#º°]*\d{1,5}\s*-\s*\d{1,8}|\s+-\s*\d+|[\s\-/:#º°]+\d{3,}|\d{5,})$", t)
+    return m.group(1).strip(" -/:#") if m else t
+
+
+def _es_remito(codigo: str) -> bool:
+    """RM, REM, REMITO, "REMITO X", "R 0001-…": respaldan una factura, no son una venta en sí."""
+    c = _codigo_de_tipo(codigo)
+    return re.sub(r"\s+[A-Z]$", "", c) in TIPOS_RM or c.startswith("REMITO")
+
+
 def _clase_documento(codigo: str) -> str:
     """Qué tipo de documento no fiscal parece ser, por su código en el ERP (solo para describirlo)."""
     c = re.sub(r"[^A-Z]", " ", str(codigo or "").upper())
+    if re.match(r"\s*(RM|REM)", c) or _es_remito(codigo):
+        return "remitos (respaldan facturas, no son ventas)"
+    if re.match(r"\s*(PED|PD\b|PEC\b)", c):
+        return "pedidos"
     if re.search(r"\bLIQ|LPG|\bLIQUID", c):
         return "liquidaciones de granos / hacienda"
     if re.search(r"\bOP\b|ORDEN|\bOPP\b|PAGO", c):
@@ -1393,6 +1438,20 @@ def operaciones_con_competencia(registros: list, competidores: list) -> list:
     return [x for x in registros if x.get("cliente") and contiene_marca(str(x["cliente"]), patron)]
 
 
+def _es_la_de_arca(reg: dict, regs: list, en_arca: list) -> bool:
+    """El documento de la gestión y el de ARCA con ese número son el mismo: igual CUIT, o igual importe
+    si falta el CUIT en alguno de los dos."""
+    cuit = lambda r: re.sub(r"\D", "", str(r.get("cuit_cliente") or r.get("cuit") or ""))
+    total = abs(sum(r["monto_original"] or 0 for r in regs if r["numero"] == reg["numero"]))
+    for a in en_arca:
+        if cuit(reg) and cuit(a):
+            if cuit(reg) == cuit(a):
+                return True
+        elif total and abs(total - abs(a.get("monto_original") or 0)) <= 0.01 * total:
+            return True
+    return False
+
+
 def _clasificar_tipos_con_arca(registros: list, registros_arca: list, diag: dict) -> list:
     """
     Cada ERP usa sus propios códigos de documento ("FVD8", "CVD8", "OPP",
@@ -1409,27 +1468,33 @@ def _clasificar_tipos_con_arca(registros: list, registros_arca: list, diag: dict
     Los códigos que ya son un tipo fiscal explícito (FC, NC, ND, FA,
     "Factura", "Nota de crédito"…) NO pasan por esta regla: se respetan,
     así una venta que no está en ARCA sigue apareciendo como hallazgo.
+    Los REMITOS respaldan una factura (sumarlos cuenta la venta dos veces): se excluyen y se
+    informan. Solo quedan si sus números están en ARCA y ninguna factura de la gestión los trae
+    (el ERP le dice "remito" a la factura).
     Solo aplica si el archivo tiene columna de tipo (tipo_raw).
     """
     from collections import Counter, defaultdict
     if not any(r.get("tipo_raw") for r in registros):
         return registros
-    arca_tipo_por_num = defaultdict(Counter)
+    arca_tipo_por_num, arca_por_num = defaultdict(Counter), defaultdict(list)
     for r in registros_arca:
+        arca_por_num[r["numero"]].append(r)
         arca_tipo_por_num[r["numero"]][r["tipo"]] += 1
 
     por_codigo = defaultdict(list)
     for r in registros:
-        por_codigo[r.get("tipo_raw") or ""].append(r)
+        por_codigo[_codigo_de_tipo(r.get("tipo_raw"))].append(r)
 
-    conocidos = TIPOS_FC | TIPOS_NC | TIPOS_ND | TIPOS_RM | {"FA", "FACT"}
+    conocidos = TIPOS_FC | TIPOS_NC | TIPOS_ND | {"FA", "FACT"}
     frases = ("FACTURA", "NOTA DE CREDITO", "NOTA DE CRÉDITO", "NOTA DE DEBITO",
-              "NOTA DE DÉBITO", "REMITO")
+              "NOTA DE DÉBITO")
 
     def _es_tipo_fiscal_explicito(cod: str) -> bool:
         base = re.sub(r"\s+[A-EM]$", "", cod)
-        return base in conocidos or any(f in cod for f in frases)
+        return not _es_remito(cod) and (base in conocidos or any(f in cod for f in frases))
 
+    numeros_fiscales = {r["numero"] for cod, regs in por_codigo.items()
+                        if _es_tipo_fiscal_explicito(cod) for r in regs}
     resultado, excluidos = [], []
     for codigo, regs in por_codigo.items():
         # Sin código, o código que ya ES un tipo fiscal (FC/NC/ND/Factura…):
@@ -1439,8 +1504,23 @@ def _clasificar_tipos_con_arca(registros: list, registros_arca: list, diag: dict
             resultado.extend(regs)
             continue
         numeros = {r["numero"] for r in regs}
-        en_arca = [n for n in numeros if n in arca_tipo_por_num]
+        en_arca = [n for n in numeros if n in arca_tipo_por_num
+                   and not (_es_remito(codigo) and n in numeros_fiscales)]
         tasa = len(en_arca) / len(numeros) if numeros else 0
+        if tasa < 0.5 and _clase_documento(codigo).startswith("liquidaciones"):
+            # Criterio O&G: cada liquidación entra si cruza con ARCA (mismo número y mismo cliente o
+            # importe: el número solo puede coincidir por casualidad con el de una factura)
+            propias = [r for r in regs if r["numero"] not in numeros_fiscales
+                       and _es_la_de_arca(r, regs, arca_por_num.get(r["numero"], []))]
+            for r in propias:
+                r["tipo"] = arca_por_num[r["numero"]][0]["tipo"]
+                r["key"] = clave_comprobante(r["tipo"], r.get("letra"), r["numero"])
+            resultado.extend(propias)
+            ids = {id(r) for r in propias}
+            regs = [r for r in regs if id(r) not in ids]
+            if not regs:
+                continue
+            numeros = {r["numero"] for r in regs}
         if tasa >= 0.5:
             votos = Counter()
             for n in en_arca:
@@ -1578,6 +1658,64 @@ def _calibrar_moneda_con_arca(registros: list, registros_arca: list, diag: dict)
             r["monto_usd"] = round(alt, 2)
             r["moneda"] = "USD"
     return registros
+
+
+def _corregir_moneda_aprobada(registros: list, registros_arca: list, diag: dict) -> None:
+    """La lectura aprobada puede tener mal la moneda: "Moneda Original = D" suele decir en qué se pactó la
+    venta, con el importe igual en pesos. ARCA lo resuelve: por archivo y valor de esa columna se comparan
+    las dos lecturas (en pesos / en dólares) y, si la aprobada no coincide casi nunca y la otra casi
+    siempre, se usa la otra y se avisa. Con pocos comprobantes o sin una diferencia clara no se toca."""
+    from collections import defaultdict
+    arca = defaultdict(float)
+    for r in registros_arca:
+        arca[r["key"]] += r["monto_usd_arca"]
+    sin_letra = defaultdict(float)
+    for r in registros_arca:
+        sin_letra[clave_comprobante(r["tipo"], "", r["numero"])] += r["monto_usd_arca"]
+    grupos = defaultdict(list)
+    comps = defaultdict(lambda: [0.0, 0.0, set()])
+    for r in registros:
+        otra = r.get("_otra_moneda")
+        if otra is None or not r["monto_original"]:
+            continue
+        g = (r.get("archivo"), otra["valor"], r["moneda"])
+        grupos[g].append(r)
+        c = comps[(r.get("archivo"), r["key"])]
+        c[0] += r["monto_usd"]
+        c[1] += otra["usd"]
+        c[2].add(g)
+    votos = defaultdict(lambda: [0, 0, 0])      # comparables, coincide la aprobada, coincide la otra
+    for (_archivo, key), (dicha, otra, gs) in comps.items():
+        real = abs(arca.get(key) or sin_letra.get(key) or 0)
+        if len(gs) != 1 or real <= 1:
+            continue
+        v = votos[next(iter(gs))]
+        v[0] += 1
+        v[1] += abs(abs(dicha) - real) <= 0.1 * real
+        v[2] += abs(abs(otra) - real) <= 0.1 * real
+    for g, (n, bien, otra_bien) in votos.items():
+        if n < 10 or otra_bien < 0.8 * n or bien > 0.1 * n:
+            continue
+        for r in grupos[g]:
+            o = r["_otra_moneda"]
+            r["monto_usd"], r["moneda"] = round(o["usd"], 2), o["moneda"]
+            r["_usd_sin_tc"], r["_usd_via_tc"] = o["sin_tc"], o["via"]
+        archivo, valor, era = g
+        print(f"[GESTION] '{archivo}': moneda '{valor}' leída como {era} no coincide con ARCA -> se usa la otra "
+              f"({otra_bien} de {n} comprobantes)")
+        diag.setdefault("moneda_corregida", []).append(
+            {"archivo": archivo, "valor": valor, "era": era, "comprobantes": n, "coinciden": otra_bien})
+    # Lo que sigue siendo enorme y no existe en ARCA es un total acumulado, no un comprobante
+    en_arca = {r["numero"] for r in registros_arca}
+    quedan = []
+    for r in registros:
+        r.pop("_otra_moneda", None)
+        if abs(r["monto_usd"]) > _MONTO_USD_MAX and r["numero"] not in en_arca:
+            diag.setdefault("descartados", []).append({"archivo": r.get("archivo"), "numero": r["numero"],
+                                                       "cliente": r.get("cliente"), "monto_usd": r["monto_usd"]})
+        else:
+            quedan.append(r)
+    registros[:] = quedan
 
 
 def _normalizar_signos(registros: list) -> list:
@@ -1784,6 +1922,28 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict, conciliacion: 
             ),
         })
 
+    for m in diag.get("moneda_corregida") or []:
+        leida, real = ("dólares", "pesos") if m["era"] == "USD" else ("pesos", "dólares")
+        filas = f"los renglones con moneda '{m['valor']}'" if m["valor"] else "los importes"
+        revision.append({
+            "nivel": "warning",
+            "titulo": f"Se corrigió la moneda: {filas} están en {real}, no en {leida}",
+            "detalle": f"En '{m['archivo']}' la interpretación aprobada los tomaba en {leida}. Comparados con ARCA, "
+                       f"{m['coinciden']:,} de {m['comprobantes']:,} comprobantes coinciden leyéndolos en {real}, "
+                       f"así que el cruce se hizo de esa forma.",
+            "sugerencia": "No hace falta corregir la interpretación ni volver a ejecutar.",
+        })
+
+    netos = diag.get("neto_recuperado") or []
+    if netos:
+        revision.append({
+            "nivel": "warning",
+            "titulo": f"{len(netos)} renglón(es) con el neto en 0 o ilegible: se tomó cantidad × precio",
+            "detalle": "; ".join(f"{x['comprobante']} {x['cliente']}: el archivo dice \"{x['leido']}\", se usó "
+                                 f"{x['neto']:,.2f}" for x in netos[:15]) + ("…" if len(netos) > 15 else ""),
+            "sugerencia": "Controlá esos renglones contra el listado original del distribuidor.",
+        })
+
     # 5. Documentos del ERP excluidos por no ser comprobantes de venta
     excluidos = diag.get("tipos_excluidos") or []
     if excluidos:
@@ -1791,14 +1951,14 @@ def _guardas_paso1(resumen: dict, solo_gestion: list, diag: dict, conciliacion: 
             f"{e['codigo']} = {e.get('clase') or 'documentos no fiscales'} ({e['renglones']:,} renglones, "
             f"USD {e.get('monto_usd', 0):,.2f}"
             + (f", ej. {', '.join(e['clientes'][:3])}" if e.get("clientes") else "") + ")"
-            for e in excluidos[:8]
-        ) + ("…" if len(excluidos) > 8 else "")
+            for e in excluidos[:40]
+        ) + ("…" if len(excluidos) > 40 else "")
         revision.append({
             "nivel": "info",
             "titulo": f"Se excluyeron {len(excluidos)} tipo(s) de documento que no son ventas",
             "detalle": (
-                f"El archivo de gestión trae documentos cuyos números no aparecen en ARCA: {lista}. "
-                f"No se usan en el cruce ni en el análisis de ventas."
+                f"El archivo de gestión trae documentos que no son facturas ni notas de venta: {lista}. "
+                f"No se usan en el cruce, en la Tabla de Apertura ni en el análisis de ventas."
             ),
             "sugerencia": (
                 "Revisá la lista: si algún código SÍ es una factura o nota de venta, puede ser "
@@ -2010,6 +2170,66 @@ def _columna_numero_partida(df: pd.DataFrame, col_num: str):
     return cols[i + 1] if con_digitos < 0.2 and vecina_num > 0.8 else None
 
 
+def _recuperar_neto(df: pd.DataFrame, mapping: dict, archivo: str, diag: dict,
+                    numeros_percepcion: set = frozenset()) -> pd.DataFrame:
+    """Neto ilegible (dos importes encimados en un PDF) o en 0 aunque el renglón tiene cantidad, precio y
+    total: se toma cantidad × precio. Solo si en ese archivo el neto ES cantidad × precio (en el 90% de
+    los renglones o más), y cada renglón corregido queda en el aviso. Un neto en 0 sin otro importe es
+    una bonificación o una entrega sin cargo: no se toca. Una percepción tampoco: su neto es 0."""
+    col_neto, col_cant = mapping.get("monto_neto"), mapping.get("cantidad")
+    if not col_neto or not col_cant or col_neto not in df.columns or col_cant not in df.columns:
+        return df
+    usadas = {v for v in mapping.values() if v}
+    precios = [c for c in df.columns if c not in usadas and re.search(r"PRECIO|P\.? ?UNIT|UNITARIO", str(c).upper())
+               and not re.search(r"LISTA|TOTAL", str(c).upper())]
+    if not precios:
+        return df
+    col_num, col_pv = mapping.get("numero_comprobante"), mapping.get("punto_venta")
+
+    def _es_percepcion(fila) -> bool:
+        if any(re.search(r"PERCEP|RETENC", str(v).upper()) for v in fila.values):
+            return True
+        pv = fila.get(col_pv) if col_pv and col_pv != col_num else None
+        con_pv = pv is not None and not pd.isna(pv) and str(pv).strip()
+        numero = (normalizar_numero_comprobante(pv=pv, num=fila.get(col_num)) if con_pv
+                  else normalizar_numero_comprobante(valor_combinado=fila.get(col_num)))
+        return numero in numeros_percepcion
+
+    neto = [normalizar_monto(v) for v in df[col_neto]]
+    cant = [normalizar_monto(v) for v in df[col_cant]]
+    for col_precio in precios:
+        cuenta = [c * normalizar_monto(p) for c, p in zip(cant, df[col_precio])]
+        con_dato = [(n, x) for n, x in zip(neto, cuenta) if n and x]
+        if len(con_dato) < 20 or sum(abs(n - x) <= 1 + 0.005 * abs(n) for n, x in con_dato) < 0.9 * len(con_dato):
+            continue
+        otros = [c for c in df.columns if c not in usadas and c != col_precio
+                 and re.search(r"TOTAL|IMPORTE|BRUTO|FINAL", str(c).upper())]
+        corregidos = {}
+        for i, (n, x) in enumerate(zip(neto, cuenta)):
+            if n or abs(x) < 0.01:
+                continue
+            crudo = str(df[col_neto].iloc[i])
+            ilegible = bool(re.search(r"[1-9]", crudo))
+            if ((ilegible or any(abs(normalizar_monto(df[c].iloc[i])) >= 0.99 * abs(x) for c in otros))
+                    and not _es_percepcion(df.iloc[i])):
+                corregidos[i] = (x, crudo)
+        if not corregidos:
+            return df
+        df = df.copy()
+        vals = df[col_neto].astype(object).tolist()
+        for i, (x, crudo) in corregidos.items():
+            vals[i] = round(x, 2)
+            if diag is not None:
+                fila = df.iloc[i]
+                diag.setdefault("neto_recuperado", []).append({
+                    "archivo": archivo, "comprobante": str(fila.get(mapping.get("numero_comprobante")) or ""),
+                    "cliente": str(fila.get(mapping.get("cliente")) or ""), "leido": crudo, "neto": round(x, 2)})
+        df[col_neto] = vals
+        print(f"[GESTION] '{archivo}': {len(corregidos)} renglones con el neto en 0 o ilegible → cantidad × '{col_precio}'")
+        return df
+    return df
+
+
 def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                       tipo_inferido: str = None, archivo: str = "",
                       diag: dict = None, conf_lectura: dict = None,
@@ -2068,8 +2288,15 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
     # Renglones desalineados una columna (descripción partida, saltos de página)
     df = _reparar_filas_corridas(df, {**mapping, "articulo": col_articulo}, diag)
 
+    df = _recuperar_neto(df, mapping, archivo, diag, numeros_percepcion)
+
     # Neto en dos columnas (gravado + no gravado/exento): se suman en una sola, sin IVA.
     col_no_grav = mapping.get("monto_no_gravado")
+    if "monto_no_gravado" not in mapping and re.search(r"GRAVAD", str(col_neto or "").upper()):
+        # Lectura aprobada antes de que existiera este campo: el neto es solo lo gravado
+        usadas_ng = {v for v in mapping.values() if v}
+        col_no_grav = next((c for c in df.columns if c not in usadas_ng
+                            and re.search(r"NO\s*GRAVAD|EXENT", str(c).upper())), None)
     if col_neto and col_no_grav and col_no_grav in df.columns and col_no_grav != col_neto:
         df = df.copy()
         df["__neto_total__"] = [normalizar_monto(a) + normalizar_monto(b)
@@ -2139,6 +2366,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
 
             # Tipo de comprobante: prioridad → columna > título del reporte > FC por defecto
             usd_alternativo = None
+            otra_moneda = None
             numero_raw = row.get(col_num) if col_num else ""
             if col_num_extra:
                 partes = [row.get(col_num), row.get(col_num_extra)]
@@ -2183,17 +2411,24 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
                 # cada fila sale de lo que eligió (todo $, todo US$ o columna de
                 # moneda) y los pesos se pasan a USD con la cotización de la
                 # operación si el archivo la trae; si no, con el maestro.
-                from .lectura_service import moneda_de_fila
+                from .lectura_service import moneda_de_fila, numero_cotizacion
                 monto_original = normalizar_monto(row.get(col_monto_base))
                 moneda = moneda_de_fila(conf_lectura, row.get(col_moneda) if col_moneda else None)
                 tc_op = normalizar_monto(row.get(col_tc)) if col_tc else 0
                 if not tc_op and col_moneda and moneda == "USD":
                     # La columna de moneda es la cotización de la operación
-                    from .lectura_service import numero_cotizacion
                     tc_op = numero_cotizacion(row.get(col_moneda)) or 0
                 monto_usd, usd_sin_tc = a_usd_bcra(monto_original, moneda, tc_op, fecha, tc_map)
                 if usd_sin_tc:
                     usd_alt_tc = usd_via_tc(monto_usd, tc_op, fecha, tc_map)
+                # La misma fila leída en la otra moneda, por si ARCA muestra que la aprobada está mal
+                m2 = "ARS" if usd_sin_tc else "USD"
+                usd2, sin2 = a_usd_bcra(monto_original, m2, tc_op, fecha, tc_map)
+                valor_m = row.get(col_moneda) if col_moneda else None
+                if numero_cotizacion(valor_m) is not None:      # columna de cotización: un valor por día
+                    valor_m = "1" if numero_cotizacion(valor_m) == 1 else "cotización"
+                otra_moneda = {"usd": usd2, "moneda": m2, "sin_tc": bool(sin2), "valor": str(valor_m or "").strip(),
+                               "via": usd_via_tc(usd2, tc_op, fecha, tc_map) if sin2 else None}
             elif col_monto_base:
                 # Caso A — fuente ARS disponible: usa SIEMPRE TC del usuario
                 monto_original = normalizar_monto(row.get(col_monto_base))
@@ -2276,11 +2511,14 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
 
             # ── Filtro universal de filas basura ────────────────────────────
             # Elimina: totalizadores, filas de producto, montos astronómicos
+            # Un importe enorme puede ser solo la moneda mal leída: acá se mide con la lectura más chica y,
+            # una vez corregida contra ARCA, _corregir_moneda_aprobada saca los que sigan siendo enormes.
+            tope = min(abs(monto_usd), abs(otra_moneda["usd"])) if otra_moneda else monto_usd
             if _es_fila_basura_gestion(
                 numero_raw=str(numero_raw or ""),
                 numero_normalizado=numero,
                 cliente_raw=cliente_raw,
-                monto_usd=monto_usd,
+                monto_usd=tope,
             ):
                 if diag is not None and numero not in ("00000-00000000", "") and monto_original:
                     diag.setdefault("descartados", []).append(
@@ -2299,6 +2537,7 @@ def _procesar_gestion(df: pd.DataFrame, tc_map: dict, mapping: dict = None,
             registros.append({
                 "tipo": tipo,
                 "_usd_alternativo": usd_alternativo,
+                "_otra_moneda": otra_moneda,
                 "tipo_raw": (str(row.get(col_tipo)).strip().upper()
                              if col_tipo and not pd.isna(row.get(col_tipo)) else None),
                 "numero": numero,

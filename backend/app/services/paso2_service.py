@@ -5,6 +5,8 @@ tabla de apertura.
 """
 import os
 import random
+import re
+import unicodedata
 import pandas as pd
 import numpy as np
 from typing import List, Dict, Optional
@@ -201,6 +203,7 @@ def ejecutar_tabla_apertura(
         "syngenta_path": path_syngenta,
         "totales": totales,
         "guardas": _guarda_sin_clasificar(reporte_clasificacion)
+                   + _guarda_sin_identificar(reporte_clasificacion, clasificaciones, df)
                    + _guarda_syngenta_a_confirmar(reporte_clasificacion, clasificaciones, maestro_syngenta) + _control_apertura(tabla_apertura, totales),
     }
 
@@ -265,15 +268,26 @@ def ejecutar_paso2(
             df = df[~es_concepto].copy()
     productos_unicos = df["articulo"].dropna().unique().tolist()
 
+    # Criterio O&G: los rankings y el muestreo llevan todos los conceptos de la bajada depurada
+    # (diferencias de cambio, fletes, percepciones...), no solo los productos. Suman el total de gestión.
+    df_todo = df_completo.copy()
+    if "percepcion_usd" in df_todo.columns:
+        df_todo["monto_usd"] = df_todo["monto_usd"] + pd.to_numeric(df_todo["percepcion_usd"], errors="coerce").fillna(0)
+
     # 1. Ranking clientes
-    ranking_clientes = _ranking_clientes(df)
+    ranking_clientes = _ranking_clientes(df_todo)
 
     # 2. Ranking productos
-    ranking_productos = _ranking_productos(df)
+    ranking_productos = _ranking_productos(df_todo)
+    de_producto = set(productos_unicos)
+    if "percepcion_usd" in df_todo.columns:     # renglones que solo traen una percepción
+        de_producto -= set(df_todo.loc[pd.to_numeric(df_todo["percepcion_usd"], errors="coerce").fillna(0) != 0, "articulo"]) \
+            - set(df.loc[df["monto_usd"] != 0, "articulo"])
+    for r in ranking_productos:
+        r["concepto"] = "" if r["articulo"] in de_producto else "Concepto"
 
     # 3. Muestreo
-    muestreo = _generar_muestreo(df, ranking_clientes, ranking_productos, clientes_especiales,
-                                 df_totales=df_completo)
+    muestreo = _generar_muestreo(df_todo, ranking_clientes, ranking_productos, clientes_especiales)
 
     # Exclusividad con Syngenta: bonificaciones/comisiones y conceptos
     # similares pueden indicar que el DS trabaja con otras marcas → alerta.
@@ -290,11 +304,13 @@ def ejecutar_paso2(
     facturas_revisar = []
     if db is not None:
         from ..models.competidor import Competidor
-        facturas_revisar = facturas_a_revisar(df_completo, [c.nombre for c in db.query(Competidor).all()])
+        competidores = [c.nombre for c in db.query(Competidor).all()]
+        facturas_revisar = facturas_a_revisar(df_completo, competidores)
 
     totales = {
         "facturas_revisar": facturas_revisar,
         "total_facturado_usd": round(df["monto_usd"].sum(), 2),
+        "total_ranking_usd": round(float(df_todo["monto_usd"].sum()), 2),
         # Intereses, diferencias de cambio, servicios, etc. (no son productos).
         # Análisis Producto Ventas + esto = total de gestión del Cruce de Base de Datos.
         "excluido_no_producto_usd": excluido_no_producto_usd,
@@ -316,34 +332,57 @@ def ejecutar_paso2(
         "muestreo": muestreo,
         "totales": totales,
         # Guardas determinísticas (no dependen de IA) para mostrar como alertas
-        "guardas": _guardas_paso2(df, totales),
+        "guardas": _guardas_paso2(df, totales) + ([{
+            "nivel": "warning",
+            "titulo": "No se buscaron facturas a la competencia",
+            "detalle": "La lista de proveedores de la competencia está vacía.",
+            "sugerencia": "Un administrador la carga en Administración → Competencia. Después volvé a ejecutar este paso.",
+        }] if db is not None and not competidores else []),
     }
 
+
+
+_FORMA_JURIDICA = re.compile(r"\b(?:S\.?\s*A\.?\s*S|S\.?\s*R\.?\s*L|S\.?\s*A(?:\.?\s*[CI])*|LTDA|COOP|SOC(?:IEDAD)?|ANONIMA|"
+                             r"EN COMANDITA(?: POR ACCIONES)?|ARGENTINA)\b\.?")
+
+
+def _nombre_corto(empresa) -> str:
+    """"CORTEVA AGRISCIENCE ARGENTINA SRL" → "CORTEVA AGRISCIENCE": cada ERP escribe distinto el
+    tipo de sociedad y el resto del nombre es lo que identifica a la empresa."""
+    t = unicodedata.normalize("NFD", str(empresa or "").upper())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    corto = re.sub(r"[^A-Z0-9]+", " ", _FORMA_JURIDICA.sub(" ", t)).strip()
+    return corto if len(corto) > 2 else re.sub(r"[^A-Z0-9]+", " ", t).strip()
 
 
 def facturas_a_revisar(df: pd.DataFrame, competidores: list) -> list:
     """Comprobantes a revisar por la exclusividad con Syngenta:
       - los que tienen renglones de bonificaciones/comisiones o similares,
-      - los facturados a un proveedor de la competencia (o que lo mencionan).
+      - los facturados a un proveedor de la competencia, o los conceptos que lo mencionan (un
+        producto que trae la marca en el nombre es una venta común, no una señal).
     Una fila por comprobante, con los renglones que lo marcaron."""
-    from .paso1_service import es_concepto_comercial, nota_concepto_comercial
+    from .paso1_service import es_concepto_comercial, motivo_no_producto, nota_concepto_comercial
     from .marcas import compilar_marcas
     if df is None or df.empty:
         return []
-    pat = compilar_marcas([c for c in competidores if c and len(str(c).strip()) > 2])
+    pat = compilar_marcas([_nombre_corto(c) for c in competidores if c and len(str(c).strip()) > 2])
+    vistos: dict = {}
 
     def competidor_en(texto):
         if pat is None or texto is None:
             return None
-        m = pat.search(str(texto).upper())
-        return m.group(0) if m else None
+        if texto not in vistos:
+            m = pat.search(_nombre_corto(texto))
+            vistos[texto] = m.group(0) if m else None
+        return vistos[texto]
 
     col = lambda n: n if n in df.columns else None
     grupos: dict = {}
     for _, r in df.iterrows():
         art = r.get("articulo")
         comercial = es_concepto_comercial(art)
-        comp = competidor_en(r.get(col("cliente"))) or competidor_en(art)
+        comp = competidor_en(r.get(col("cliente"))) or (
+            competidor_en(art) if comercial or motivo_no_producto(art) else None)
         if not comercial and not comp:
             continue
         clave = (str(r.get(col("tipo")) or ""), str(r.get(col("numero")) or ""), str(r.get(col("cliente")) or ""))
@@ -501,6 +540,24 @@ def _guarda_syngenta_a_confirmar(reporte: list, clasificaciones: list, maestro: 
                 "sugerencia": sugerencia,
             })
     return alertas
+
+
+def _guarda_sin_identificar(reporte: list, clasificaciones: list, df: pd.DataFrame) -> list:
+    """Productos cuyo nombre no dice qué son ("CUBO"): la IA supuso si son agroquímicos. Van a la
+    vista con su importe, de mayor a menor, para que el auditor los confirme."""
+    quedo = {r["articulo"]: r.get("agroquimico") for r in reporte}
+    montos = df.groupby("articulo")["monto_usd"].sum()
+    casos = sorted(((c["producto"], float(montos.get(c["producto"], 0))) for c in clasificaciones
+                    if c.get("sin_identificar") and quedo.get(c["producto"]) in ("SI", "NO")), key=lambda x: -abs(x[1]))
+    if not casos:
+        return []
+    return [{
+        "nivel": "warning",
+        "titulo": f"Para confirmar: {len(casos)} producto(s) que el nombre no alcanza para identificar",
+        "detalle": ("La IA supuso si son agroquímicos: "
+                    + "; ".join(f"{p}: {quedo[p]} (US$ {m:,.0f})" for p, m in casos[:10]) + ("…" if len(casos) > 10 else ".")),
+        "sugerencia": "Si alguno está mal, corregilo en la Clasificación: cambia el total de agroquímicos.",
+    }]
 
 
 def _guarda_sin_clasificar(reporte: list) -> list:

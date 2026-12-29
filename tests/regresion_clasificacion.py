@@ -87,7 +87,8 @@ def tanda(t):
 with ThreadPoolExecutor(8) as ex:
     for exp, res in ex.map(tanda, json.loads(TANDAS)):
         for r in res:
-            print("@@" + json.dumps([exp, r["producto"], r["agroquimico"], r["syngenta"], r.get("justificacion") or ""]), flush=True)
+            print("@@" + json.dumps([exp, r["producto"], r["agroquimico"], r["syngenta"],
+                                     ("[al aviso: sin identificar] " if r.get("sin_identificar") else "") + (r.get("justificacion") or "")]), flush=True)
 print('@@"FIN"')
 '''
 
@@ -106,8 +107,7 @@ for f in sorted(glob.glob(os.path.join(settings.UPLOAD_DIR, "*", "resueltos", "p
     if os.path.getsize(f) > LIMITE: print("@@" + json.dumps(["grande", exp, os.path.basename(f)]))
     else:
         w = CalamineWorkbook.from_path(f)
-        for s in w.sheet_names:
-            if "CLASIFICACION" in s.upper():
+        for s in [s for s in w.sheet_names if "CLASIFICACION" in s.upper()][:1]:   # la segunda suele ser del año anterior
                 for r in w.get_sheet_by_name(s).to_python():
                     if len(r) > 2 and str(r[1]).strip().upper() in ("SI", "NO"):
                         print("@@" + json.dumps(["aud", exp, str(r[0]), str(r[1]).strip().upper(), str(r[2]).strip().upper()]))
@@ -193,7 +193,9 @@ def main() -> int:
         sys.exit("No hay referencia: correr primero con --actualizar.")
     total = sum(map(len, ds.values()))
     print(f"Clasificando {total} productos de {len(ds)} distribuidores…")
-    mal = distintos(ds, clasificar(ds))
+    res = clasificar(ds)
+    print(f"  {sum('sin identificar]' in v[2] for v in res.values())} sin identificar (van al aviso para el auditor)")
+    mal = distintos(ds, res)
     conocida = lambda k, v: ref["conocidas"].get(f"{k[0]}|{k[1]}", {}).get("ia") == list(v[:2])
     dudosos = {k for k, v in mal.items() if not conocida(k, v)}
     if dudosos:

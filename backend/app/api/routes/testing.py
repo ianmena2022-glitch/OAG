@@ -219,6 +219,15 @@ def comparar_paso(exp_id: int, paso: int, db: Session = Depends(get_db), current
     c = ComparacionTesting(expediente_id=e.id, paso=paso, resultado=out, costo_usd=str(costo or ""), creado_por=u.id)
     db.add(c)
     db.flush()
+    # La comparación nueva revisa el paso entero: lo que había marcado la IA antes se reemplaza. Si sigue
+    # pasando, aparece de nuevo abajo. No se toca lo que ya trabajó una persona, ni los controles (se actualizan).
+    controles = {(d.get("titulo") or "")[:500] for d in out["diferencias"] if d.get("control")}
+    for p in db.query(ProblemaTesting).filter(ProblemaTesting.expediente_id == e.id, ProblemaTesting.paso == paso,
+                                              ProblemaTesting.estado == "abierto", ProblemaTesting.origen == "ia").all():
+        if not p.comentarios and p.titulo not in controles:
+            p.estado = "descartado"
+            p.comentarios = [{"user": "Sistema", "fecha": datetime.utcnow().isoformat(),
+                              "texto": "Se volvió a comparar este paso: si la diferencia sigue, está en la comparación nueva."}]
     # Lo que es un problema (del sistema o de criterio sin definir) queda en la base de problemas
     for i, d in enumerate(out["diferencias"]):
         previo = _problema_abierto(db, e.id, paso, d.get("titulo")) if d.get("control") else None

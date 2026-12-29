@@ -66,7 +66,9 @@ NO es agroquímico (categoría separada en el informe ejecutivo):
     "TRIGO", "SORGO", "CEBADA", "ALFALFA", "AVENA", "RAIGRAS", "VICIA", "MIJO",
     "PELETEADA", "PEL.", "SEMILLA", "SEM ", "SEM.", "BOLSA",
     "BIG BAG", "MIL SEM", "MIL SEMILLA", combinados con "TRATADO/A".
-  - Maquinaria, repuestos, herramientas, bolsas silo
+  - Maquinaria, repuestos, herramientas
+  - Silo bolsa y accesorios o kits para armar silos y almacenar (un fumigante para grano
+    almacenado SÍ es agroquímico)
   - Alimentos para animales (forrajes, balanceados)
   - Veterinarios (antibióticos, antiparasitarios, vacunas)
   - Combustibles, lubricantes
@@ -107,6 +109,7 @@ Responde ÚNICAMENTE un JSON array. Para cada producto:
     "agroquimico": "SI" | "NO",
     "concepto": true | false,
     "maquina": true | false,   (true = maquinaria, herramienta o repuesto)
+    "identificado": true | false,   (false = el nombre no alcanza para saber qué producto es y estás suponiendo)
     "justificacion": "breve explicación (máx 100 chars)"
   },
   ...
@@ -121,48 +124,10 @@ SYSTEM_SYNGENTA = """Eres un experto en la cartera comercial de Syngenta Argenti
 Todos los productos que recibís YA son agroquímicos. Tu única tarea es decidir
 si pertenecen a la cartera de Syngenta.
 
-Marcas y productos de Syngenta (lista no exhaustiva — incluye históricas y
-modernas que actualmente comercializa Syngenta Argentina):
-
-Herbicidas: Gramoxone, Touchdown (Sulfosato Touchdown), Dual Gold, Callisto,
-Lumax, Camix, Halex GT, Axial, Axial Plus, Acuron (Acuron Uno), Boxer,
-Reflex, Sequence, Peak, Lambolt, Nuvoxl, Traspect, Voleris, Spirit,
-Pack Gold, Trophy, Adengo, Banvel, Gesaprim, Gesagard, Bicep,
-Atrazina Syngenta, Flontus, Eforia, Borja, Enelan, Festio, Chikara,
-Clearsol, Carexo.
-
-Fungicidas: Amistar, Amistar Top, Priori, Priori Xtra, Quadris, Tilt,
-Bravo, Cherokee, Score, Daconil, Folicur (cuando es Syngenta), Elatus,
-Elatus Ace, Mazen, Mazen Ace, Miravis, Miravis Duo, Miravis Top,
-Miravis Neo, Vibrance, Vibrance Gold, Vibrance Integral, Vesdua,
-Vesdua P, Helios, Helios Max, Artea, Bontima, Revus.
-
-Insecticidas: Actara, Engeo, Engeo Pleno, Karate, Karate Zeon, Ampligo,
-Voliam, Voliam Flexi, Voliam Targo, Force, Match, Polo, Plenum, Curyom,
-Goten, Proclaim, Demand, Atabron, Lannate (cuando Syngenta).
-
-Curasemillas (seed treatments): Maxim, Maxim XL, Maxim Quattro, Maxim Evolution,
-CruiserMaxx, Cruiser, Vibrance Gold, Vibrance Integral, Apron, Apron XL,
-Apron Maxx, Dividend, Force CS.
-
-Bioestimulantes y nutricionales (Valagro, adquirida por Syngenta en 2020):
-Megafol, Viva, Sweet, Maxifruit, Brexil, Erger, Kendal, YieldOn,
-Talete, Kiem, Top Set, Sumitec.
-
-Otros: Rainbow (cuando es Syngenta), Heliosulf, Inscalis.
-
-Productos detectados en distribuidores argentinos 2025: Bice Pack, Verdavis, Prime+ / Prime Plus,
-Virantra, Topas, Nogred, Tekarium, Norbiza Extra, Oderis, Perdure, Zavobia, Onduty Plus, Imatron,
-Dash MSO Max.
-
-Regla práctica: Si el nombre contiene una de las marcas listadas como
-subcadena (case-insensitive), es Syngenta. Ej: "AXIAL PLUS 4X5 L ARA" → SI.
-"VIBRANCE GOLD 1000L ARA" → SI. "VOLERIS X 20 LTS" → SI.
-
-CRITERIO DE O&G (manda sobre la regla práctica):
+CRITERIO DE O&G:
 - Syngenta = SI solo si el producto corresponde a un producto del MAESTRO de Syngenta (descripciones
   homogéneas del CRM, la lista que te paso), en cualquier presentación o envase. Es lo que después se
-  cruza contra el CRM.
+  cruza contra el CRM. Una marca que recordás como de Syngenta pero no está en el maestro es NO.
 - Decidí por el NOMBRE COMERCIAL, nunca por el principio activo: lo que recuerdes de la composición de un
   producto puede estar mal y no es motivo para decir NO. Si la descripción trae el principio activo y la
   marca, manda la marca: el principio activo no es "otra marca", aunque no coincida con el que vos recordás.
@@ -258,6 +223,14 @@ _REPREGUNTA_MAQUINA = (
     "Clasificalos de nuevo:")
 
 
+# Si el nombre no alcanza, decide lo más probable en el contexto; igual queda avisado para el auditor.
+_REPREGUNTA_SIN_IDENTIFICAR = (
+    "De estos {n} productos dijiste que el nombre no alcanza para saber qué son. Son renglones de venta de un "
+    "distribuidor de agroquímicos. Decidí lo más probable: un nombre de fantasía que no conocés suele ser la marca "
+    "comercial de un agroquímico, foliar, biológico o coadyuvante (SI); una palabra que describe otro tipo de "
+    "mercadería, o que no dice nada (VARIOS, S/D), es NO. Clasificalos de nuevo:")
+
+
 _SIN_RESPUESTA = "La IA no devolvió este producto: revisarlo a mano"
 
 
@@ -270,10 +243,17 @@ def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50,
         batch = productos[i: i + batch_size]
         try:
             hechos = _tanda_por_id(SYSTEM_AGROQUIMICO, "Clasificá los siguientes {n} productos:", batch, contexto)
-            dudosos = [p for p in batch if hechos.get(p, {}).get("maquina") is True
+            sin_id = {p for p in batch if hechos.get(p, {}).get("identificado") is False
+                      and hechos[p].get("concepto") is not True}
+            dudosos = [p for p in batch if (hechos.get(p, {}).get("maquina") is True or p in sin_id)
                        and (contexto or {}).get(p, {}).get("se_vende_en_fracciones")]
             if dudosos:
                 hechos.update(_tanda_por_id(SYSTEM_AGROQUIMICO, _REPREGUNTA_MAQUINA, dudosos, contexto))
+            otra_vez = [p for p in batch if p in sin_id and p not in dudosos and hechos[p].get("agroquimico") != "SI"]
+            if otra_vez:
+                hechos.update(_tanda_por_id(SYSTEM_AGROQUIMICO, _REPREGUNTA_SIN_IDENTIFICAR, otra_vez, contexto))
+            for p in sin_id:
+                hechos[p]["sin_identificar"] = True
             resultados.extend({**hechos[p], "producto": p} if p in hechos else
                               {"producto": p, "agroquimico": "REVISAR", "justificacion": _SIN_RESPUESTA}
                               for p in batch)
@@ -393,9 +373,38 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
         m = mapa_syngenta.get(p) or {}
         if m.get("syngenta") == "NO" and not str(m.get("otra_marca") or "").strip():
             m.update(syngenta="SI", justificacion="Nombra una marca de la DH y ninguna otra marca comercial")
-    # Y al revés: solo puede ser SI si el nombre incluye la marca del producto de la DH que le asignó
-    # ("ACEITE MSO MAX" no es "DASH MSO MAX").
-    from ..services.marcas import nombra_marca_de
+    # Lo mismo con dos letras cambiadas de lugar ("MEGAFLO" por "MEGAFOL")
+    from ..services.marcas import marca_con_letras_cambiadas
+    for p in productos_agro:
+        m = mapa_syngenta.get(p) or {}
+        if m.get("syngenta") == "NO" and not str(m.get("otra_marca") or "").strip():
+            propio = marca_con_letras_cambiadas(p, maestro_syngenta)
+            if propio:
+                m.update(syngenta="SI", maestro=propio, justificacion=f"Es {propio} de la DH, con dos letras cambiadas de lugar")
+    # Y al revés: solo puede ser SI con un producto de la DH que lo respalde. Primero, que exista uno...
+    from ..services.marcas import match_maestro, misma_formulacion, nombra_marca_de, solo_otra_version
+    en_dh = {" ".join(str(x).upper().split()) for x in maestro_syngenta or []}
+    if en_dh:
+        for p, m in mapa_syngenta.items():
+            if m.get("syngenta") != "SI" or "SYNG" in str(p).upper():
+                continue
+            if " ".join(str(m.get("maestro") or "").upper().split()) not in en_dh:
+                propio = match_maestro([p], maestro_syngenta).get(p)
+                if propio:
+                    m["maestro"] = propio["producto_maestro"]
+                else:
+                    m.update(syngenta="NO", maestro=None, justificacion="No corresponde a ningún producto de la DH")
+                    continue
+            # ... y que sea el mismo: otra concentración ("203 HC" / "420 HC") u otra versión es otro producto
+            marca = str(m["maestro"]).upper().split()[0]
+            iguales = [x for x in en_dh if x.split()[0] == marca and misma_formulacion(p, x)]
+            motivo = ("tiene otra concentración" if not iguales else
+                      "la DH solo tiene otra versión de esa marca"
+                      if solo_otra_version(p, m["maestro"], maestro_syngenta) else None)
+            if motivo:
+                m.update(syngenta="NO", a_confirmar=m["maestro"], maestro=None,
+                         justificacion=f"Se parece a {m['maestro']} de la DH, pero {motivo}"[:160])
+    # ... y que el nombre incluya su marca ("ACEITE MSO MAX" no es "DASH MSO MAX").
     for p, m in mapa_syngenta.items():
         if m.get("syngenta") == "SI" and m.get("maestro") and "SYNG" not in str(p).upper() \
                 and not nombra_marca_de(p, m["maestro"]):
@@ -423,6 +432,7 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
                 "syngenta": syng.get("syngenta", "REVISAR"),
                 "maestro": syng.get("maestro") if syng.get("syngenta") == "SI" else None,
                 "a_confirmar": syng.get("a_confirmar"),
+                "sin_identificar": r.get("sin_identificar") is True and syng.get("syngenta") != "SI",
                 # Para agroquímicos la justificación que importa es la de Syngenta
                 "justificacion": syng.get("justificacion") or r.get("justificacion", ""),
             })
@@ -433,6 +443,7 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
                 "syngenta": "NO",   # no-agroquímico → no puede ser Syngenta
                 # True = ajuste financiero/contable, no mercadería (lo excluye el Análisis Producto Ventas)
                 "concepto": r.get("concepto") is True,
+                "sin_identificar": r.get("sin_identificar") is True,
                 "justificacion": r.get("justificacion", ""),
             })
         else:   # REVISAR

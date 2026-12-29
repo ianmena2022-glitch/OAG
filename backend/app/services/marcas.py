@@ -43,16 +43,47 @@ def nombra_marca_de(producto, producto_maestro) -> bool:
             or any(len(marca) > 4 and SequenceMatcher(None, w, marca).ratio() >= 0.85 for w in palabras(producto)))
 
 
+def marca_con_letras_cambiadas(producto, maestro) -> Optional[str]:
+    """Producto de la DH cuya marca figura en el nombre con dos letras seguidas invertidas."""
+    palabras = set(re.findall(r"[A-Z]+", str(producto or "").upper()))
+    for n in maestro or []:
+        marca = (str(n).strip().upper().split() or [""])[0]
+        if len(marca) > 5 and marca.isalpha() and any(
+                marca[:i] + marca[i + 1] + marca[i] + marca[i + 2:] in palabras - {marca} for i in range(len(marca) - 1)):
+            return n
+    return None
+
+
 _VERSIONES = {"PLUS", "XTRA", "EXTRA", "TOP", "GOLD", "MAX", "MAXX", "DUO", "ULTRA", "PRO", "NEO", "ACE",
               "TRIPLE", "EVOLUTION", "INTEGRAL", "ADVANCED"}
 
 
+_FORMULACION = re.compile(r"(?<![A-Z0-9.,])(\d+(?:[.,]\d+)?)\s*%?\s*"
+                          r"(HC|SC|EC|EW|SL|WG|WDG|WP|CS|FS|ZC|SE|DC|OD|SG)(?![A-Z])")
+
+
+def misma_formulacion(producto, producto_maestro) -> bool:
+    """False si los dos dicen la concentración con el mismo tipo de formulación y no es la misma
+    ("203 HC" y "420 HC"). 50 FS y 500 FS son iguales: una en %, la otra en g/L."""
+    def leer(t):
+        out: dict = {}
+        for n, f in _FORMULACION.findall(str(t or "").upper()):
+            out.setdefault(f, set()).add(float(n.replace(",", ".")))
+        return out
+    a, b = leer(producto), leer(producto_maestro)
+    comunes = a.keys() & b.keys()
+    return not comunes or any(abs(x * k - y) < 0.05 * y for f in comunes for x in a[f] for y in b[f] for k in (1, 10, 0.1))
+
+
 def solo_otra_version(producto, producto_maestro, maestro) -> bool:
     """True si la DH solo tiene esa marca con un apellido (PLUS, XTRA, GOLD...) que el producto facturado
-    no nombra: puede ser una abreviatura del ERP u otro producto. No decide nada, es para avisar."""
-    palabras = lambda t: re.findall(r"[A-Z]+", str(t or "").upper())
+    no nombra: es otro producto. Un PACK sin el apellido sí es el pack de la DH ("BICEP PACK" por
+    "BICEP PACK GOLD"); un kit o una caja de la marca sola, no."""
+    palabras = lambda t: re.findall(r"[A-Z]+", str(t or "").upper().replace("MAXX", "MAX"))
     marca = (palabras(producto_maestro) or [""])[0]
     if not marca or "SYNG" in str(producto).upper():
+        return False
+    if "PACK" in palabras(producto) and any((palabras(m) or [""])[0] == marca and "PACK" in palabras(m) for m in maestro or []):
         return False
     versiones = [set(palabras(m)[1:]) & _VERSIONES for m in maestro or [] if (palabras(m) or [""])[0] == marca]
     return bool(versiones) and all(versiones) and not set().union(*versiones) & set(palabras(producto))

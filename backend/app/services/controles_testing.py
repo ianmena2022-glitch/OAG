@@ -87,7 +87,7 @@ def totales_sistema(datos: dict, paso: int) -> list[dict]:
               "venta total de la base del ERP en USD (todos los artículos y conceptos)", percepciones=percep_g)
         if paso == 3:
             total("productos", "Venta de productos (sin conceptos)", t.get("total_facturado_usd"),
-                  "venta en USD de los productos, sin los conceptos que no son productos (total del ranking de productos)")
+                  "venta en USD de los productos, sin los conceptos que no son productos")
             total("clientes", "Total del ranking de clientes", _suma(datos.get((3, "ranking_clientes")), "total_usd"),
                   "suma en USD del ranking de clientes")
         total("agro", "Total agroquímicos", t.get("total_agro_usd"),
@@ -144,8 +144,10 @@ def controles_internos(datos: dict, fechas: dict, paso: int) -> list[dict]:
             t2 = datos.get((2, "totales")) or {}
             for rk, nom in (("ranking_clientes", "clientes"), ("ranking_productos", "productos")):
                 if datos.get((3, rk)):
-                    control(f"El ranking de {nom} suma la venta de productos", _suma(datos[(3, rk)], "total_usd"),
-                            t.get("total_facturado_usd"), f"Suma del ranking de {nom}", "Venta de productos")
+                    con_conceptos = "total_ranking_usd" in t      # los resultados viejos eran solo de productos
+                    control(f"El ranking de {nom} suma " + ("todos los conceptos de la gestión" if con_conceptos else "la venta de productos"),
+                            _suma(datos[(3, rk)], "total_usd"), t["total_ranking_usd"] if con_conceptos else t.get("total_facturado_usd"),
+                            f"Suma del ranking de {nom}", "Total de la gestión" if con_conceptos else "Venta de productos")
             for k, nom in (("total_agro_usd", "agroquímicos"), ("total_syngenta_usd", "Syngenta")):
                 if k in t and k in t2:
                     control(f"Total de {nom} igual al de la Tabla de Apertura", t[k], t2[k], este, nombre_paso(2), 2)

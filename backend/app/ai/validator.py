@@ -67,7 +67,9 @@ DEFINICIONES_CAMPOS = {
                                "no un error del sistema.",
         "total_agro_usd": "Parte de total_facturado_usd que corresponde a agroquímicos.",
         "total_syngenta_usd": "Parte de total_agro_usd que corresponde a productos Syngenta.",
-        "ranking_clientes / porcentajes": "Calculados sobre total_facturado_usd (solo productos).",
+        "ranking_clientes / porcentajes": "Calculados sobre total_ranking_usd: todos los conceptos de la bajada "
+                                          "(productos, diferencias de cambio, fletes, percepciones). Es así por criterio "
+                                          "de O&G: que aparezcan conceptos en el ranking no es un error.",
     },
     5: {
         "qué es este paso": "Arma el informe Excel con 2 anexos a partir de pasos anteriores. "
