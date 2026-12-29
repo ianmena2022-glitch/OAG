@@ -125,7 +125,20 @@ def _comparar(g, c) -> tuple:
     return [J_REPORTE], ""
 
 
+def _signo_cantidad(filas) -> list:
+    """Cantidad por comprobante con el signo del tipo: NC resta, FC/ND suma. Hay ERP que traen la
+    cantidad de las NC en positivo; sin esto se compara +400 contra −400 y parece otra unidad."""
+    clave = lambda f: (f["tipo"], f["num8"], f["pv"], f["cuit"])
+    total = {}
+    for f in filas:
+        total[clave(f)] = total.get(clave(f), 0.0) + (f["cantidad"] or 0)
+    return [{**f, "cantidad": -f["cantidad"]}
+            if f["cantidad"] and (total[clave(f)] > 0 if f["tipo"] == "NC" else total[clave(f)] < 0) else f
+            for f in filas]
+
+
 def _agrupar(filas, lado) -> list:
+    filas = _signo_cantidad(filas)
     grupos = {}
     for f in filas:
         k = (f["tipo"], f["num8"], f["pv"], f["cuit"], f["producto"])

@@ -1585,12 +1585,18 @@ def _normalizar_signos(registros: list) -> list:
     Signo por COMPROBANTE: NC suma negativo, FC/ND positivo. Si el ERP ya
     exporta las NC en negativo se respeta; si las exporta en positivo se
     invierte el comprobante entero (y con él sus renglones de descuento).
+    La cantidad sigue la misma regla por su cuenta: hay ERP que traen el importe
+    de las NC en negativo y la cantidad en positivo.
     """
     from collections import defaultdict
-    suma = defaultdict(float)
+    suma, cant = defaultdict(float), defaultdict(float)
     for r in registros:
         suma[(r.get("archivo"), r["key"])] += r["monto_usd"]
+        cant[(r.get("archivo"), r["key"])] += r.get("cantidad") or 0
     for r in registros:
+        total_cant = cant[(r.get("archivo"), r["key"])]
+        if r.get("cantidad") and (total_cant > 0 if r["tipo"] == "NC" else total_cant < 0):
+            r["cantidad"] = -r["cantidad"]
         total = suma[(r.get("archivo"), r["key"])]
         invertir = (r["tipo"] == "NC" and total > 0) or (r["tipo"] != "NC" and total < 0)
         if invertir:

@@ -8,7 +8,9 @@ Híbrido, en este orden (el primero que resuelve gana):
   3. Código de producto Syngenta escrito en la descripción del ERP
      (ej. "NUVOXL X 20 LT -- 66186") y presente en el CRM del distribuidor. Va
      después del nombre: a veces el DS carga el código de otra presentación.
-  4. IA: elige entre los candidatos más parecidos. Solo se usa si responde que
+  4. Única del maestro: la descripción nombra una sola marca de Syngenta y esa marca
+     tiene un solo producto posible, aunque la presentación esté escrita distinto.
+  5. IA: elige entre los candidatos más parecidos. Solo se usa si responde que
      está segura; si no, la descripción queda sin equivalencia (a revisar).
 """
 import json
@@ -18,6 +20,7 @@ import unicodedata
 
 from ..ai.claude_client import chat
 from ..core.config import settings
+from .marcas import _VERSIONES
 
 # Palabras que no identifican al producto (origen, envase, etc.)
 _RUIDO = {"ARA", "ARD", "DB", "X", "PC", "LT", "LTS", "L", "KG", "G", "GR", "ML", "CC",
@@ -75,6 +78,51 @@ def marca(texto) -> list:
     return pal
 
 
+def _tramos(texto) -> list:
+    """Palabras del producto separadas por los números de la descripción. La marca puede estar después
+    de un número: "CLETODIM 24 - TRASPECT X 20" → [[CLETODIM], [TRASPECT]]."""
+    out = [[]]
+    for t in normalizar(texto).split():
+        if re.fullmatch(r"[\d.X]*\d[\d.X]*", t):
+            out.append([])
+        elif t not in _RUIDO:
+            out[-1].append(t)
+    return [t for t in out if t]
+
+
+def _ubicar(tramos, palabras_marca):
+    """(tramo, posición) donde aparece la marca completa, o None."""
+    for i, t in enumerate(tramos):
+        p = _contiene(t, palabras_marca)
+        if p is not None:
+            return i, p
+    return None
+
+
+def _unica_del_maestro(desc, candidatos):
+    """El único producto del maestro que puede ser: la descripción nombra una sola marca Syngenta y
+    solo una DH de esa marca es compatible. No decide si la versión (PLUS, XTRA, GOLD...) o el
+    formato pack no coinciden: puede ser otro producto."""
+    palabras = {p for t in _tramos(desc) for p in t}
+    por_marca = {}
+    for c in candidatos:
+        m = marca(c)
+        if m and len(m[0]) > 3 and m[0] in palabras:
+            por_marca.setdefault(m[0], []).append(c)
+    if len(por_marca) != 1:
+        return None
+    de_la_marca = next(iter(por_marca.values()))
+
+    def compatible(c):
+        pc = {p for t in _tramos(c) for p in t}
+        return (pc & _VERSIONES) == (palabras & _VERSIONES) and ("PACK" in pc) == ("PACK" in palabras)
+    if len(de_la_marca) == 1:
+        return de_la_marca[0] if compatible(de_la_marca[0]) else None
+    # Packs: "X 20 DOSIS" no tiene litros ni kilos, igual que la DH "1 PC"
+    posibles = [c for c in de_la_marca if compatible(c) and "PACK" in palabras and _pres(c) is None and _pres(desc) is None]
+    return posibles[0] if len(posibles) == 1 else None
+
+
 def misma_familia(a, b) -> bool:
     """Mismo producto con otra presentación (ENGEO / ENGEO S, AMISTAR 12x1 / AMISTAR 4x5):
     la marca empieza con la misma palabra."""
@@ -115,19 +163,19 @@ def resolver(descripciones, candidatos, guardadas: dict, codigo_a_dh: dict) -> d
         if n in por_norm:
             out[d] = {"dh": por_norm[n], "origen": "exacta"}
             continue
-        md = marca(d)
+        md, tramos = marca(d), _tramos(d)
         segura = [c for c in candidatos
-                  if marca(c) and _contiene(md, marca(c)) is not None and _misma_presentacion(d, c)]
+                  if marca(c) and _ubicar(tramos, marca(c)) is not None and _misma_presentacion(d, c)]
         if segura:
             # La marca que aparece primero (FLONTUS SYNGENTA (DUAL GOLD) → FLONTUS) y,
             # entre esas, la más larga (ENGEO S antes que ENGEO, si la S está escrita).
-            pos = min(_contiene(md, marca(c)) for c in segura)
-            segura = [c for c in segura if _contiene(md, marca(c)) == pos]
+            pos = min(_ubicar(tramos, marca(c)) for c in segura)
+            segura = [c for c in segura if _ubicar(tramos, marca(c)) == pos]
             largo = max(len(marca(c)) for c in segura)
             segura = [c for c in segura if len(marca(c)) == largo]
             # Si después de la marca vienen palabras que la candidata no tiene
             # (DIVIDEND EXTRA vs DIVIDEND) no es segura: la decide la IA.
-            resto = md[pos + largo:]
+            resto = tramos[pos[0]][pos[1] + largo:]
             if resto and resto[0] not in {"SYNGENTA"}:
                 segura = []
             # Si siguen varias es la misma marca con dos presentaciones válidas: preferir
@@ -145,6 +193,10 @@ def resolver(descripciones, candidatos, guardadas: dict, codigo_a_dh: dict) -> d
         if cod and (_contiene(md, marca(codigo_a_dh[cod])) is not None
                     or not (md and marca(codigo_a_dh[cod]) and md[0] == marca(codigo_a_dh[cod])[0])):
             out[d] = {"dh": codigo_a_dh[cod], "origen": "codigo"}
+            continue
+        unica = _unica_del_maestro(d, candidatos)
+        if unica:
+            out[d] = {"dh": unica, "origen": "única del maestro"}
             continue
         dudosas.append(d)
     if dudosas:
