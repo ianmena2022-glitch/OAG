@@ -388,8 +388,12 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
     # Syngenta (ej. "ALFALFA ... CON CRUISER"): la etapa 2, con el maestro completo, decide si de verdad
     # son un producto Syngenta. Así un error de la etapa 1 no hace perder una venta Syngenta, y una semilla
     # peleteada no pasa a ser Syngenta solo por nombrar al curasemilla.
-    # Las semillas no van: a veces la IA contestaba SI por la marca del curasemilla, en toda una tanda.
-    from ..services.marcas import es_semilla
+    # Las semillas no van: a veces la IA contestaba SI por la marca del curasemilla, en toda una tanda,
+    # o porque no conocía la variedad.
+    from ..services.marcas import es_semilla, es_semilla_por_nombre
+    for r in etapa1:
+        if r.get("agroquimico") in ("SI", "REVISAR") and es_semilla_por_nombre(r["producto"]):
+            r.update(agroquimico="NO", justificacion="Es una semilla: no es agroquímico")
     productos_agro = [r["producto"] for r in etapa1 if r.get("agroquimico") == "SI"]
     con_marca = _con_marca_syngenta([r["producto"] for r in etapa1
                                      if r.get("agroquimico") == "NO" and r.get("concepto") is not True
@@ -446,7 +450,7 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
             r["agroquimico"] = "SI"     # producto Syngenta del maestro: es agroquímico
 
     # Mezclar y devolver con la estructura clásica
-    from ..services.marcas import NOTA_NO_SYNGENTA, es_agro_no_syngenta
+    from ..services.marcas import NOTA_NO_AGROQUIMICO, NOTA_NO_SYNGENTA, es_agro_no_syngenta, es_no_agroquimico
     resultados: List[Dict] = []
     for r in etapa1:
         nombre = r.get("producto")
@@ -454,6 +458,10 @@ def clasificar_productos(productos: List[str], maestro_syngenta: List[str] = Non
         if r.get("concepto") is not True and es_agro_no_syngenta(nombre):
             resultados.append({"producto": nombre, "agroquimico": "SI", "syngenta": "NO",
                                "justificacion": NOTA_NO_SYNGENTA})
+            continue
+        if r.get("concepto") is not True and es_no_agroquimico(nombre):
+            resultados.append({"producto": nombre, "agroquimico": "NO", "syngenta": "NO",
+                               "justificacion": NOTA_NO_AGROQUIMICO})
             continue
         if agro == "SI":
             syng = mapa_syngenta.get(nombre, {})

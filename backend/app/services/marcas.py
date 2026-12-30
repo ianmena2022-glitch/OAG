@@ -34,6 +34,19 @@ def es_agro_no_syngenta(producto) -> bool:
     return contiene_marca(producto, compilar_marcas(AGRO_NO_SYNGENTA))
 
 
+def _sin_tilde(t) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", str(t or "").upper()) if not unicodedata.combining(c))
+
+
+# Criterio O&G: productos que definieron como NO agroquímicos. Manda sobre la IA; el auditor puede corregirlo a mano.
+NO_AGROQUIMICO = ("CARBON DRY SEED",)
+NOTA_NO_AGROQUIMICO = "Criterio O&G: no es agroquímico"
+
+
+def es_no_agroquimico(producto) -> bool:
+    return contiene_marca(_sin_tilde(producto), compilar_marcas(NO_AGROQUIMICO))
+
+
 def nombra_marca_de(producto, producto_maestro) -> bool:
     """El nombre facturado incluye la marca (primera palabra) del producto de la DH, también pegada
     a otra palabra o con un error de tipeo ("ONDUTTY" por "ONDUTY")."""
@@ -59,15 +72,23 @@ _CULTIVOS = re.compile(r"^\W*(?:SEMILLAS?|HIBRIDOS?|MAIZ|SOJA|TRIGO|GIRASOL|SORG
                        r"ALFALFA|ALGODON|ARROZ|COLZA|CANOLA|CARINATA|CAMELINA|GARBANZO|ARVEJA|LENTEJA|POROTO|MANI|"
                        r"RAIGRAS|RYEGRASS|FESTUCA|TREBOL|LOTUS|MELILOTUS|VICIA|AGROPIRO|PASTO|MOHA|MIJO)S?\b")
 _DICE_SEMILLA = re.compile(r"\bSEMILLAS?\b")
+# "SOJA INOCULANTE X" es el inoculante; "ALFALFA WL 919 CON INSECTICIDA" es la semilla tratada
+_PARA_APLICAR = re.compile(r"\W*(?:PARA\W+)?(?:HERBICID|FUNGICID|INSECTICID|INOCULANTE|CURASEMILLA|TERAPICO|FERTILIZ|"
+                           r"COADYUVANTE|ADHERENTE|TRATAMIENTO)")
+
+
+def es_semilla_por_nombre(producto) -> bool:
+    """El nombre empieza con el cultivo o con "semilla" y no sigue con el tipo de producto que se le aplica."""
+    n = _sin_tilde(producto)
+    m = _CULTIVOS.match(n)
+    return bool(m) and not _PARA_APLICAR.match(n, m.end())
 
 
 def es_semilla(producto, motivo_ia="") -> bool:
     """Una semilla no es agroquímico aunque venga curada con un producto Syngenta (criterio O&G): el nombre
     empieza con el cultivo o con "semilla", o es lo que dijo la IA al descartarla."""
-    sin_tilde = lambda t: "".join(c for c in unicodedata.normalize("NFD", str(t or "").upper())
-                                  if not unicodedata.combining(c))
-    motivo = sin_tilde(motivo_ia)
-    return bool(_CULTIVOS.match(sin_tilde(producto))
+    motivo = _sin_tilde(motivo_ia)
+    return bool(es_semilla_por_nombre(producto)
                 or (_DICE_SEMILLA.search(motivo) and not re.search(r"CURASEMILLA|TRATAMIENTO|TERAPICO", motivo)))
 
 
