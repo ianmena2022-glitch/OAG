@@ -116,14 +116,14 @@ _RE_DIF_CAMBIO = re.compile(
 )
 # Capa 2 — forma: cita a otro comprobante (tipo de comprobante + PV-NÚMERO de
 # 8 dígitos: "FC 0003-00001234", "S/FACT A 0001-00000045", "RCD 0001-00012725",
-# "ND 0003A00000086") o a un tipo de cambio ("A COT. 963,50", "T/C 1050").
+# "ND 0003A00000086", "FC 0202 00093875") o a un tipo de cambio ("A COT. 963,50", "T/C 1050", "TC:1.452,0").
 # Exige el tipo de comprobante delante: un código de pieza "0802-12200021"
 # tiene la misma forma numérica y es un producto.
 _RE_CITA_COMPROBANTE = re.compile(
     r"(?<![A-Z])(?:F(?:AC?T?|V[A-Z]?\d*)|FC|N\s*/?\s*[CD]|RC[A-Z]?|REC|COMP)\.?\s*"
-    r"(?:[ABCEM]\s+)?\d{4,5}\s*[-A-Z]\s*\d{8}(?!\d)"
+    r"(?:[ABCEM]\s+)?\d{4,5}(?:\s*[-A-Z]\s*|\s+)\d{8}(?!\d)"
 )
-_RE_TIPO_CAMBIO = re.compile(r"(?<![A-Z])(?:T\s*/\s*C|COT\.)\s*\$?\s*\d")
+_RE_TIPO_CAMBIO = re.compile(r"(?<![A-Z])(?:T\s*/\s*C\s*:?|TC\s*:|COT\.)\s*\$?\s*\d")
 
 
 def _texto_articulo(articulo) -> str:

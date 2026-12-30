@@ -261,13 +261,30 @@ def _repreguntar(consigna: str, productos: List[str], contexto: Dict[str, Dict] 
 _SIN_RESPUESTA = "La IA no devolvió este producto: revisarlo a mano"
 
 
+_TANDAS_A_LA_VEZ = 6
+
+
+def _por_tandas(clasificar, productos: List[str], batch_size: int, titulo: str) -> list:
+    """Clasifica de a varias tandas a la vez, en el mismo orden, y muestra por cuál producto va."""
+    from concurrent.futures import ThreadPoolExecutor
+    from ..core.progreso import etapa
+    tandas = [productos[i: i + batch_size] for i in range(0, len(productos), batch_size)]
+    out, hechos = [], 0
+    with ThreadPoolExecutor(_TANDAS_A_LA_VEZ) as ex:
+        for tanda, r in zip(tandas, ex.map(clasificar, tandas)):
+            out.append(r)
+            hechos += len(tanda)
+            if len(tandas) > 1:
+                etapa(f"{titulo}: {hechos:,} de {len(productos):,}".replace(",", "."))
+    return out
+
+
 def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50,
                              contexto: Dict[str, Dict] = None) -> List[Dict]:
     """Etapa 1: clasifica cada producto como agroquímico SI/NO. contexto: lo que se sabe de cada
     producto por la facturación ({producto: {"rubro_erp", "se_vende_en_fracciones"}})."""
-    resultados = []
-    for i in range(0, len(productos), batch_size):
-        batch = productos[i: i + batch_size]
+    def clasificar(batch):
+        resultados = []
         try:
             hechos = _tanda_por_id(SYSTEM_AGROQUIMICO, "Clasificá los siguientes {n} productos:", batch, contexto)
             sin_id = {p for p in batch if hechos.get(p, {}).get("identificado") is False
@@ -285,7 +302,7 @@ def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50,
                               {"producto": p, "agroquimico": "REVISAR", "justificacion": _SIN_RESPUESTA}
                               for p in batch)
         except Exception as e:
-            print(f"[CLASIFICADOR] Etapa1 batch {i}-{i+len(batch)} fallo "
+            print(f"[CLASIFICADOR] Etapa1: una tanda de {len(batch)} fallo "
                   f"({type(e).__name__}: {e}). Productos quedan en REVISAR.")
             for p in batch:
                 resultados.append({
@@ -294,7 +311,10 @@ def _clasificar_agroquimicos(productos: List[str], batch_size: int = 50,
                     "justificacion": f"Error en clasificación automática — {type(e).__name__}: "
                                      f"{str(e)[:100]}",
                 })
-    return resultados
+        return resultados
+
+    return [r for tanda in _por_tandas(clasificar, productos, batch_size, "IA clasificando los productos")
+            for r in tanda]
 
 
 def _clasificar_syngenta(productos_agro: List[str], maestro_syngenta: List[str] = None,
@@ -321,9 +341,8 @@ def _clasificar_syngenta(productos_agro: List[str], maestro_syngenta: List[str] 
             f"tenelos en cuenta):\n{aprendizajes_texto}"
         )
 
-    mapa: Dict[str, Dict] = {}
-    for i in range(0, len(productos_agro), batch_size):
-        batch = productos_agro[i: i + batch_size]
+    def clasificar(batch):
+        mapa: Dict[str, Dict] = {}
         contexto = f"{maestro_context}{aprendizajes_ctx}".replace("{", "{{").replace("}", "}}")
         try:
             hechos = _tanda_por_id(SYSTEM_SYNGENTA, "Decidí si cada uno pertenece a la cartera de Syngenta "
@@ -334,7 +353,7 @@ def _clasificar_syngenta(productos_agro: List[str], maestro_syngenta: List[str] 
                            "otra_marca": item.get("otra_marca"),
                            "justificacion": item.get("justificacion", "")}
         except Exception as e:
-            print(f"[CLASIFICADOR] Etapa2 (Syngenta) batch {i}-{i+len(batch)} fallo "
+            print(f"[CLASIFICADOR] Etapa2 (Syngenta): una tanda de {len(batch)} fallo "
                   f"({type(e).__name__}: {e}). Productos quedan en REVISAR.")
             for p in batch:
                 mapa[p] = {
@@ -342,7 +361,10 @@ def _clasificar_syngenta(productos_agro: List[str], maestro_syngenta: List[str] 
                     "justificacion": f"Error en clasificación Syngenta — {type(e).__name__}: "
                                      f"{str(e)[:100]}",
                 }
-    return mapa
+        return mapa
+
+    return {p: v for tanda in _por_tandas(clasificar, productos_agro, batch_size, "IA buscando los productos Syngenta")
+            for p, v in tanda.items()}
 
 
 # ─── Orquestador público (firma sin cambios para no romper paso2_service) ──────
