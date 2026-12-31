@@ -167,6 +167,18 @@ def _cuit_ok(a, b) -> bool:
     return not a["cuit"] or not b["cuit"] or a["cuit"] == b["cuit"]
 
 
+# Títulos del Cruce CRM definidos por O&G, en orden: (campo, título, tipo). Los usan el informe final y el Excel
+# completo; la pantalla (Paso4.tsx) tiene los mismos.
+COLUMNAS = [
+    ("producto", "ARTÍCULO", ""), ("fecha", "FECHA", ""), ("concatenado", "COMPROBANTE", ""), ("cuit_cliente", "CUIT", ""),
+    ("cantidad_gestion", "VOLUMEN SEGÚN FACTURACIÓN", "num"), ("cantidad_crm", "VOLUMEN SEGÚN REPORTE CRM", "num"),
+    ("diferencia_cantidad", "DIFERENCIA", "num"),
+    ("monto_gestion_usd", "MONTO EN USD SEGÚN FACTURACIÓN", "num"), ("monto_crm_usd", "MONTO EN USD SEGÚN CRM", "num"),
+    ("diferencia_monto", "DIFERENCIA", "num"),
+    ("justificacion", "JUSTIFICACIÓN", "texto"), ("aclaraciones", "DETALLES", "texto"), ("comentarios_ds", "COMENTARIOS DS", "texto"),
+]
+
+
 def _fila(g, c, justif, aclaracion="", estado=None) -> dict:
     base = g or c
     cant_g = round(g["cantidad"], 4) if g else 0.0
@@ -196,6 +208,7 @@ def _fila(g, c, justif, aclaracion="", estado=None) -> dict:
         "diferencia_monto": round(monto_g - monto_c, 2),
         "justificacion": SEPARADOR.join(justif),
         "aclaraciones": " · ".join(aclaraciones),
+        "comentarios_ds": "",          # lo que responde el distribuidor: se carga a mano
         "estado": estado,
         "equivalencia": (g or {}).get("origen_eq", ""),
     }

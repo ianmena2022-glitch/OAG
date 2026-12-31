@@ -1098,7 +1098,10 @@ def resultado_paso3(
     ).all()
     if not res:
         raise HTTPException(404, "Cruce CRM no ejecutado aún")
-    return respuesta_json({r.subtipo: r.datos for r in res})
+    datos = {r.subtipo: r.datos for r in res}
+    # Los cruces anteriores a la columna COMENTARIOS DS no la tienen: sin el campo no se puede escribir
+    datos["conciliacion"] = [{"comentarios_ds": "", **f} for f in datos.get("conciliacion") or []]
+    return respuesta_json(datos)
 
 
 # ── PASO 4 ────────────────────────────────────────────────────────────────────
@@ -1326,8 +1329,7 @@ def exportar_completo(
       - P1 Conciliación ARCA: tipo/número/fecha/cliente/estado/montos
       - P2 Clasificación: tabla de apertura mensual por cliente
       - P2 Productos: ranking de productos con clasificación agro/Syngenta
-      - P3 Cruce CRM: conciliación gestión vs CRM por marca
-      - P4 Compras: detalle por proveedor con totales mensuales
+      - Cruce CRM: con los títulos definidos por O&G
     Diseñado para comparar fácilmente con el Excel del auditor humano.
     """
     from openpyxl import Workbook
@@ -1430,27 +1432,23 @@ def exportar_completo(
         _metric_row(1, "Monto ARCA (USD)",      round(r1.get("monto_total_arca_usd") or 0))
         _metric_row(1, "Monto Gestión (USD)",   round(r1.get("monto_total_gestion_usd") or 0))
     # Análisis Producto Ventas
-    t2 = data.get((2, "totales")) or {}
+    t2 = {**(data.get((PASO_VENTAS, "totales")) or {}), **(data.get((PASO_APERTURA, "totales")) or {})}
     if t2:
-        _metric_row(2, "Total facturado (USD)", round(t2.get("total_facturado_usd") or 0))
-        _metric_row(2, "Total Syngenta (USD)",  round(t2.get("total_syngenta_usd") or 0))
-        _metric_row(2, "Total agroquímicos (USD)", round(t2.get("total_agroquimicos_usd") or 0))
+        _metric_row(PASO_VENTAS, "Total facturado (USD)", round(t2.get("total_facturado_usd") or 0))
+        _metric_row(PASO_APERTURA, "Total Syngenta (USD)",  round(t2.get("total_syngenta_usd") or 0))
+        _metric_row(PASO_APERTURA, "Total agroquímicos (USD)", round(t2.get("total_agro_usd") or 0))
         fac = t2.get("total_facturado_usd") or 0
         syn = t2.get("total_syngenta_usd") or 0
-        _metric_row(2, "% Syngenta",            f"{syn/fac*100:.1f}%" if fac else "—")
+        _metric_row(PASO_APERTURA, "% Syngenta",            f"{syn/fac*100:.1f}%" if fac else "—")
     # Cruce CRM
-    r3 = data.get((3, "resumen")) or {}
+    r3 = data.get((PASO_CRM, "resumen")) or {}
     if r3:
-        _metric_row(3, "Total filas CRM",       r3.get("total"))
-        _metric_row(3, "OK cruzados",           r3.get("ok"))
-        _metric_row(3, "Solo CRM",              r3.get("solo_crm"))
-        _metric_row(3, "Solo Gestión",          r3.get("solo_gestion"))
-        _metric_row(3, "Monto Gestión (USD)",   round(r3.get("monto_gestion_total_usd") or 0))
-        _metric_row(3, "Monto CRM (USD)",       round(r3.get("monto_crm_total_usd") or 0))
-    # Análisis de Compras
-    t4 = data.get((4, "totales")) or {}
-    if t4:
-        _metric_row(4, "Total compras (USD)",   round(t4.get("total_compras_usd") or 0))
+        _metric_row(PASO_CRM, "Total filas CRM",       r3.get("total"))
+        _metric_row(PASO_CRM, "OK cruzados",           r3.get("ok"))
+        _metric_row(PASO_CRM, "Solo CRM",              r3.get("solo_crm"))
+        _metric_row(PASO_CRM, "Solo Gestión",          r3.get("solo_gestion"))
+        _metric_row(PASO_CRM, "Monto Gestión (USD)",   round(r3.get("monto_gestion_total_usd") or 0))
+        _metric_row(PASO_CRM, "Monto CRM (USD)",       round(r3.get("monto_crm_total_usd") or 0))
 
     # ── Hoja: P1 Conciliación ─────────────────────────────────────────────────
     conc1 = data.get((1, "conciliacion")) or []
@@ -1495,7 +1493,7 @@ def exportar_completo(
 
     # ── Hoja: P2 Productos ────────────────────────────────────────────────────
     clas2 = data.get((2, "clasificacion")) or []
-    rank2 = data.get((2, "ranking_productos")) or []
+    rank2 = data.get((PASO_VENTAS, "ranking_productos")) or []
     prods_data = clas2 if clas2 else rank2
     if prods_data:
         ws2p = wb.create_sheet("P2 Productos")
@@ -1509,7 +1507,7 @@ def exportar_completo(
                         else WA_FILL if syng == "REVISAR"
                         else None)
                 _write_row(ws2p, i, [
-                    row_d.get("producto"),
+                    row_d.get("articulo") or row_d.get("producto"),
                     row_d.get("agroquimico"),
                     syng,
                     (row_d.get("justificacion") or "")[:100],
@@ -1523,28 +1521,12 @@ def exportar_completo(
         _autowidth(ws2p)
         ws2p.sheet_properties.tabColor = "1565C0"
 
-    # ── Hoja: P3 Cruce CRM ────────────────────────────────────────────────────
-    conc3 = data.get((3, "conciliacion")) or []
+    # ── Hoja: Cruce CRM ────────────────────────────────────────────────────
+    conc3 = data.get((PASO_CRM, "conciliacion")) or []
     if conc3:
-        ws3 = wb.create_sheet("P3 Cruce CRM")
-        # Detectar columnas disponibles dinámicamente
-        sample = conc3[0] if conc3 else {}
-        PRIORITY3 = ["marca_crm", "marca", "producto_crm", "cliente_crm", "cliente",
-                     "fecha_crm", "numero_crm", "tipo_crm", "estado",
-                     "monto_gestion", "monto_usd_gestion", "monto_crm", "monto_usd_crm",
-                     "diferencia", "diferencia_usd", "justificacion"]
-        cols3 = [c for c in PRIORITY3 if c in sample] or list(sample.keys())[:15]
-        LABELS3 = {
-            "marca_crm": "Marca", "marca": "Marca", "producto_crm": "Producto CRM",
-            "cliente_crm": "Cliente CRM", "cliente": "Cliente",
-            "fecha_crm": "Fecha", "numero_crm": "Número", "tipo_crm": "Tipo",
-            "estado": "Estado",
-            "monto_gestion": "Monto Gestión (USD)", "monto_usd_gestion": "Monto Gestión (USD)",
-            "monto_crm": "Monto CRM (USD)", "monto_usd_crm": "Monto CRM (USD)",
-            "diferencia": "Diferencia (USD)", "diferencia_usd": "Diferencia (USD)",
-            "justificacion": "Justificación IA",
-        }
-        _write_header(ws3, [LABELS3.get(c, c) for c in cols3])
+        from ...services.crm_cruce import COLUMNAS as COLUMNAS_CRM
+        ws3 = wb.create_sheet("Cruce CRM")
+        _write_header(ws3, [t for _, t, _ in COLUMNAS_CRM])
         _freeze(ws3)
         for i, row_d in enumerate(conc3, 2):
             estado = str(row_d.get("estado") or "")
@@ -1552,45 +1534,9 @@ def exportar_completo(
                     else ER_FILL if estado in ("SOLO_CRM", "SOLO_GESTION")
                     else WA_FILL if "DIF" in estado.upper()
                     else None)
-            vals3 = []
-            for c in cols3:
-                v = row_d.get(c)
-                if isinstance(v, float): v = round(v, 2)
-                if isinstance(v, str) and len(v) > 100: v = v[:100]
-                vals3.append(v)
-            _write_row(ws3, i, vals3, fill=fill)
+            _write_row(ws3, i, [row_d.get(c) for c, _, _ in COLUMNAS_CRM], fill=fill)
         _autowidth(ws3)
         ws3.sheet_properties.tabColor = "6A1B9A"
-
-    # ── Hoja: P4 Compras ──────────────────────────────────────────────────────
-    res4 = data.get((4, "resumen")) or []
-    if res4:
-        ws4 = wb.create_sheet("P4 Compras")
-        sample4 = res4[0] if res4 else {}
-        # Columnas fijas primero, luego dinámicas
-        FIXED4 = ["proveedor", "nombre_proveedor", "cuit", "cuit_proveedor",
-                  "Total", "total_usd", "categoria"]
-        avail4 = list(sample4.keys())
-        # Primero las fijas que existan, luego el resto
-        cols4 = [c for c in FIXED4 if c in sample4]
-        cols4 += [c for c in avail4 if c not in cols4]
-        LABELS4 = {
-            "proveedor": "Proveedor", "nombre_proveedor": "Proveedor",
-            "cuit": "CUIT", "cuit_proveedor": "CUIT",
-            "Total": "Total (USD)", "total_usd": "Total (USD)",
-            "categoria": "Categoría",
-        }
-        _write_header(ws4, [LABELS4.get(c, c) for c in cols4])
-        _freeze(ws4)
-        for i, row_d in enumerate(res4, 2):
-            vals4 = []
-            for c in cols4:
-                v = row_d.get(c)
-                if isinstance(v, float): v = round(v, 2)
-                vals4.append(v)
-            _write_row(ws4, i, vals4)
-        _autowidth(ws4)
-        ws4.sheet_properties.tabColor = "E65100"
 
     # ── Serializar ────────────────────────────────────────────────────────────
     buf = io.BytesIO()

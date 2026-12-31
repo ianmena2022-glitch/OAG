@@ -162,15 +162,19 @@ def guardar_cambios(db: Session, exp_id: int, tabla: str, cambios: list, user_id
     claves = claves_filas(filas, TABLAS[tabla]["clave"])
     idx = {k: i for i, k in enumerate(claves)}
 
-    reales = []
+    reales, perdidos = [], 0
     for c in cambios:
         i = idx.get(c["fila_key"])
         if i is None:
+            perdidos += 1
             continue
         actual = filas[i].get(c["columna"])
         if actual == c["valor"] or (actual in (None, "") and c["valor"] in (None, "")):
             continue
         reales.append((i, c))
+    if perdidos:       # nunca descartar en silencio lo que escribió una persona
+        raise ValueError(f"No se guardó: {perdidos} de {len(cambios)} cambios son de filas que ya no están en la tabla. "
+                         "Actualizá la app y la pantalla, y volvé a cargarlos.")
     if not reales:
         return {"guardados": 0, "afecta": []}
 

@@ -5,6 +5,7 @@ Genera el Excel con 2 anexos: Venta Agroquímicos y Cruce CRM.
 import os
 import io
 from typing import List, Dict
+from .crm_cruce import COLUMNAS as COLUMNAS_CRM
 from openpyxl import Workbook
 from openpyxl.styles import (
     Font, PatternFill, Alignment, Border, Side, numbers
@@ -216,13 +217,7 @@ def _hoja_conciliacion_crm(wb: Workbook, conciliacion: List[Dict]):
 
     _titulo_hoja(ws, "ANEXO II — CRUCE CRM", "Comparación gestión vs CRM Syngenta")
 
-    headers = [
-        "Artículo", "Fecha", "Tipo", "Comprobante", "CUIT Cliente",
-        "Cant. Facturada", "Cant. CRM", "Δ Cant.",
-        "Monto Facturado USD", "Monto CRM USD", "Δ Monto USD",
-        "Justificación", "Aclaraciones adicionales",
-    ]
-    _estilo_header(ws, 4, headers)
+    _estilo_header(ws, 4, [t for _, t, _ in COLUMNAS_CRM])
 
     for i, row in enumerate(conciliacion):
         r = i + 5
@@ -239,37 +234,18 @@ def _hoja_conciliacion_crm(wb: Workbook, conciliacion: List[Dict]):
 
         fill = PatternFill(start_color=bg, end_color=bg, fill_type="solid")
 
-        valores = [
-            row.get("producto", ""),
-            row.get("fecha", ""),
-            row.get("tipo_comprobante", ""),
-            row.get("concatenado") or row.get("numero_comprobante", ""),
-            row.get("cuit_cliente", ""),
-            row.get("cantidad_gestion"),
-            row.get("cantidad_crm"),
-            row.get("diferencia_cantidad"),
-            row.get("monto_gestion_usd"),
-            row.get("monto_crm_usd"),
-            row.get("diferencia_monto"),
-            row.get("justificacion", ""),
-            row.get("aclaraciones", ""),
-        ]
-
-        for col_idx, val in enumerate(valores, start=1):
+        for col_idx, (campo, _, tipo) in enumerate(COLUMNAS_CRM, start=1):
+            val = row.get(campo)
+            if campo == "concatenado":
+                val = val or row.get("numero_comprobante", "")
             c = ws.cell(row=r, column=col_idx, value=val)
             c.fill = fill
             c.font = Font(name="Calibri", size=9)
-            if isinstance(val, float):
+            if tipo == "num":
                 c.number_format = '#,##0.00'
-            if col_idx >= 12:
-                c.alignment = Alignment(wrap_text=True)
+            if tipo == "texto":
+                c.alignment = Alignment(wrap_text=True, vertical="top")
 
-    ws.column_dimensions["A"].width = 35
-    ws.column_dimensions["B"].width = 12
-    ws.column_dimensions["C"].width = 8
-    ws.column_dimensions["D"].width = 18
-    ws.column_dimensions["E"].width = 16
-    for col in ["F", "G", "H", "I", "J", "K"]:
-        ws.column_dimensions[col].width = 14
-    ws.column_dimensions["L"].width = 45
-    ws.column_dimensions["M"].width = 45
+    for col_idx, (campo, _, tipo) in enumerate(COLUMNAS_CRM, start=1):
+        ws.column_dimensions[get_column_letter(col_idx)].width = (
+            35 if campo == "producto" else 45 if tipo == "texto" else 12 if campo == "fecha" else 17)

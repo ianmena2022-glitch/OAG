@@ -296,7 +296,7 @@ export default function GrillaEditable({ titulo, tabla, columns, data, claves, e
             return (
               <div key={k} style={{ width: anchos[j] }}
                 className="px-2 py-1.5 border-r border-white/20 flex items-center gap-1.5">
-                <span className={cn('truncate flex-1', !editable(j) && 'opacity-70')}>{c.label}</span>
+                <span title={String(c.label)} className={cn('flex-1 min-w-0 whitespace-normal break-words leading-tight', !editable(j) && 'opacity-70')}>{c.label}</span>
                 <FiltroColumna col={k} label={c.label} numerica={numericas.has(k)}
                   filasParaLista={() => indicesFiltrados(data, filtros, numericas, k).map((i) => data[i])}
                   filtro={filtros[k]} orden={orden} formato={formatoCol(c)}

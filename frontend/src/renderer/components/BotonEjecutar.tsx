@@ -27,6 +27,7 @@ export default function BotonEjecutar({ expId, paso, texto, enviando, disabled, 
           {mia.etapa || 'Preparando'}
           {mia.user_id !== user?.id && mia.usuario ? ` · lo inició ${mia.usuario}` : ''}
           {hayResultado && !conIA ? '. Mientras tanto se ve el resultado anterior' : ''}
+          <span className="block">Podés salir o cerrar la app: sigue en el servidor</span>
         </p>
       )}
       {otra && <p className="text-[11px] text-oag-muted text-right max-w-[260px] leading-snug">Corriendo: {otra.titulo}</p>}

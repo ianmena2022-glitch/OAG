@@ -19,6 +19,7 @@ from .claude_client import chat_opus
 from ..core.pasos import nombre_paso
 from ..core.tabla import leer_tabla
 from ..services import controles_testing as ct
+from ..core import reglas as rg
 
 DESCRIPCION_PASO = {
     1: "Cruce de Base de Datos: cruza comprobante por comprobante la facturación del ERP del distribuidor contra "
@@ -27,8 +28,9 @@ DESCRIPCION_PASO = {
     2: "Tabla de Apertura: la IA clasifica cada producto facturado como agroquímico (SI/NO) y Syngenta (SI/NO), "
        "detecta conceptos que no son productos, y arma la tabla de apertura (facturación por producto agroquímico, "
        "Syngenta vs. competencia) más el stock de competencia.",
-    3: "Análisis Producto Ventas: ranking de clientes y de productos, muestreo de 70 comprobantes, no productos "
-       "y facturas a revisar (bonificaciones, comisiones, conceptos). Excluye los conceptos que no son productos.",
+    3: "Análisis Producto Ventas: ranking de clientes y de productos (incluyen todos los conceptos del ERP y suman el total "
+       "de gestión), muestreo de 70 comprobantes sorteados entre los principales clientes y productos, con todos los conceptos, "
+       "lista de no productos y facturas a revisar (bonificaciones, comisiones, conceptos).",
     4: "Cruce CRM: cruza la facturación Syngenta SI (de la Tabla de Apertura) contra el reporte del CRM de Syngenta, "
        "por artículo (descripción homogénea) + comprobante + CUIT, con tolerancia del 5% sobre lo facturado, y "
        "asigna justificaciones estándar (error de reporte en monto, diferencia T/C, diferencia UM, no reportado, etc.).",
@@ -48,7 +50,7 @@ procesó los mismos datos de entrada. Tu trabajo:
    productos y montos de los dos lados). No te quedes en "los totales difieren": encontrá de dónde sale.
 3. CLASIFICAR cada diferencia:
    - "sistema": el sistema hace algo mal o distinto a la metodología del auditor (hay que corregir el sistema).
-   - "criterio": la regla no está definida o los dos criterios son razonables (hay que definir cuál usar).
+   - "criterio": la regla NO está definida (no figura en CRITERIOS YA DEFINIDOS) y hay que definir cuál usar.
    - "archivo_resuelto": el error está en el archivo del auditor.
    - "informacion": la diferencia viene de datos de entrada distintos o faltantes, no de la lógica.
    Si no hay diferencias relevantes, decilo (coincide = true).
@@ -68,8 +70,10 @@ QUÉ ES UNA DIFERENCIA (cada diferencia se guarda como un problema a corregir: n
   · Conteos distintos que no cambian montos, cuando la causa es la tolerancia, el redondeo o filas de totales.
   · Pedidos de mejora de presentación (agrupar, etiquetar, mostrar más datos): observaciones.
   · Hallazgos de la auditoría que los dos lados tratan igual: observaciones.
-- Los criterios ya definidos del sistema (las reglas de más abajo y la descripción del paso) no son errores del
-  sistema. Si el auditor aplicó otro criterio, clasificalo "criterio" y decí cuál regla del sistema difiere.
+- Lo que está en CRITERIOS YA DEFINIDOS lo decidió O&G: no es "criterio" ni va en "diferencias". Si el sistema lo cumple y
+  el auditor hizo otra cosa, va en "observaciones", con el impacto en USD y el criterio que lo explica. Si es el SISTEMA
+  el que no lo cumple, es una diferencia "sistema".
+- La muestra es un sorteo: no compares qué comprobantes eligió cada uno, solo de qué universo salen y cuántos son.
 - Una diferencia por CAUSA, no una por síntoma: si una causa explica varios números (total, conteo, estados),
   es una sola diferencia con todos sus efectos.
 - coincide = true cuando no queda ninguna diferencia con impacto en un resultado.
@@ -242,6 +246,11 @@ def ubicar_totales(sistema: list, cands: list) -> dict:
 def comparar(db, exp, paso: int, resueltos: list) -> dict:
     datos, fechas = ct.leer_datos(db, exp.id)
     internos = ct.controles_internos(datos, fechas, paso)
+    reglas_nuevas = rg.aviso_reejecutar(fechas, paso)
+    if reglas_nuevas:
+        que = "; ".join(f"en {nombre_paso(c['paso'])}, {', '.join(c['cambios'])}" for c in reglas_nuevas["cambios"])
+        raise ValueError(f"El resultado es anterior a un cambio del sistema ({que}). Volvé a ejecutar, en este orden: "
+                         f"{', '.join(nombre_paso(p) for p in reglas_nuevas['pasos'])}. Después compará.")
     viejo = next((c for c in internos if not c["ok"] and c["desactualizado"]), None)
     if viejo:
         raise ValueError(f"{nombre_paso(paso)} quedó desactualizado: {viejo['contra']} se ejecutó después y los totales ya no "
@@ -274,6 +283,7 @@ def comparar(db, exp, paso: int, resueltos: list) -> dict:
     control = ct.contrastar(tot_sis, auditor)
     msg = (f"Distribuidor: {exp.nombre_distribuidor} · CUIT {exp.cuit_distribuidor} · año auditado {exp.anio_analisis}\n"
            f"Paso: {nombre_paso(paso)}\nQué hace el sistema en este paso: {DESCRIPCION_PASO.get(paso, '')}\n\n"
+           f"CRITERIOS YA DEFINIDOS por O&G:\n" + "\n".join(f"- {c}" for c in rg.CRITERIOS_DEFINIDOS) + "\n\n"
            f"Reglas que sigue el sistema (parámetros de la IA de O&G):\n{reglas}\n\n"
            f"=== (A) ARCHIVO RESUELTO POR EL AUDITOR ===\n{res_txt}\n\n"
            f"=== (B) RESULTADO DEL SISTEMA ===\n{sistema}\n\n"

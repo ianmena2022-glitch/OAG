@@ -54,24 +54,25 @@ export default function Paso4({ expediente }: Props) {
   const conciliacion = resultado?.conciliacion || []
   const resumen = resultado?.resumen || {}
 
+  // Títulos y orden definidos por O&G: los mismos de COLUMNAS en backend/app/services/crm_cruce.py
   const columns: Column<any>[] = [
-    { key: 'producto', label: 'Producto', width: '160px' },
-    { key: 'fecha', label: 'Fecha', type: 'date', width: '90px' },
-    { key: 'tipo_comprobante', label: 'Tipo', width: '55px', align: 'center' },
-    { key: 'concatenado', label: 'Comprobante', width: '120px' },
+    { key: 'producto', label: 'ARTÍCULO', width: '160px' },
+    { key: 'fecha', label: 'FECHA', type: 'date', width: '90px' },
+    { key: 'concatenado', label: 'COMPROBANTE', width: '120px' },
     { key: 'cuit_cliente', label: 'CUIT', width: '120px' },
-    { key: 'cantidad_gestion', label: 'Cant. Gestión', type: 'number', align: 'right', width: '100px' },
-    { key: 'cantidad_crm', label: 'Cant. CRM', type: 'number', align: 'right', width: '90px' },
-    { key: 'diferencia_cantidad', label: 'Δ Cant.', type: 'number', align: 'right', width: '80px',
+    { key: 'cantidad_gestion', label: 'VOLUMEN SEGÚN FACTURACIÓN', type: 'number', align: 'right', width: '120px' },
+    { key: 'cantidad_crm', label: 'VOLUMEN SEGÚN REPORTE CRM', type: 'number', align: 'right', width: '120px' },
+    { key: 'diferencia_cantidad', label: 'DIFERENCIA', type: 'number', align: 'right', width: '100px',
       render: (v) => <span className={cn('font-mono', v !== 0 ? 'text-red-700' : 'text-green-700')}>{v ?? '—'}</span>
     },
-    { key: 'monto_gestion_usd', label: 'Monto Gestión', type: 'usd', align: 'right', width: '120px' },
-    { key: 'monto_crm_usd', label: 'Monto CRM', type: 'usd', align: 'right', width: '110px' },
-    { key: 'diferencia_monto', label: 'Δ Monto', type: 'usd', align: 'right', width: '110px',
+    { key: 'monto_gestion_usd', label: 'MONTO EN USD SEGÚN FACTURACIÓN', type: 'usd', align: 'right', width: '140px' },
+    { key: 'monto_crm_usd', label: 'MONTO EN USD SEGÚN CRM', type: 'usd', align: 'right', width: '130px' },
+    { key: 'diferencia_monto', label: 'DIFERENCIA', type: 'usd', align: 'right', width: '110px',
       render: (v) => <span className={cn('font-mono', Math.abs(v ?? 0) > 1 ? 'text-red-700 font-semibold' : 'text-green-700')}>{formatUSD(v)}</span>
     },
-    { key: 'justificacion', label: 'Justificación', render: (v) => <span className="text-xs text-oag-muted">{v}</span> },
-    { key: 'aclaraciones', label: 'Aclaraciones', render: (v) => <span className="text-xs text-oag-muted">{v}</span> },
+    { key: 'justificacion', label: 'JUSTIFICACIÓN', render: (v) => <span className="text-xs text-oag-muted">{v}</span> },
+    { key: 'aclaraciones', label: 'DETALLES', render: (v) => <span className="text-xs text-oag-muted">{v}</span> },
+    { key: 'comentarios_ds', label: 'COMENTARIOS DS', width: '180px', render: (v) => <span className="text-xs text-oag-muted">{v}</span> },
     { key: 'producto_erp', label: 'Producto en el ERP', width: '180px' },
   ]
 

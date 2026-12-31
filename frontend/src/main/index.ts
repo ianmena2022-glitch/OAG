@@ -1,15 +1,17 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, screen, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { mkdirSync, writeFileSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { autoUpdater } from 'electron-updater'
 
 function createWindow(): void {
+  // En una pantalla chica (o con zoom de Windows) la ventana no puede ser más grande que la pantalla
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize
   const mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1024,
-    minHeight: 700,
+    width: Math.min(1440, width),
+    height: Math.min(900, height),
+    minWidth: Math.min(1024, width),
+    minHeight: Math.min(560, height),
     show: false,
     backgroundColor: '#F5F6F8',
     titleBarStyle: 'default',

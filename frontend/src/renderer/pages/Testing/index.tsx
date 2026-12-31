@@ -241,8 +241,8 @@ function PasoCaso({ caso, paso, comp, control }: { caso: any; paso: number; comp
           {subiendo ? <Loader size={12} className="animate-spin" /> : <Upload size={12} />} Subir archivo resuelto
           <input type="file" multiple className="hidden" accept=".xlsx,.xls,.csv" onChange={(e) => { subir(e.target.files); e.target.value = '' }} />
         </label>
-        <button className="btn-primary !text-xs flex items-center gap-1 ml-auto" disabled={!ejecutado || !resueltos.length || comparando} onClick={comparar}
-          title={!ejecutado ? 'Primero ejecutá el paso en el distribuidor' : !resueltos.length ? 'Subí el archivo resuelto' : ''}>
+        <button className="btn-primary !text-xs flex items-center gap-1 ml-auto" disabled={!ejecutado || !resueltos.length || comparando || !!control?.reglas_nuevas} onClick={comparar}
+          title={control?.reglas_nuevas ? 'Primero volvé a ejecutar los pasos que se indican abajo' : !ejecutado ? 'Primero ejecutá el paso en el distribuidor' : !resueltos.length ? 'Subí el archivo resuelto' : ''}>
           {comparando ? <Loader size={12} className="animate-spin" /> : <Sparkles size={12} />}
           {comparando ? `Comparando… ${reloj}` : comp ? 'Volver a comparar' : 'Comparar con IA'}
         </button>
@@ -263,6 +263,13 @@ function ControlEntrePasos({ control, comparado }: { control: any; comparado: bo
   const cambios: any[] = control.cambios || []
   return (
     <div className="space-y-1.5 text-xs">
+      {control.reglas_nuevas && (
+        <div className="rounded bg-amber-50 text-amber-900 px-2 py-1.5">
+          <p><b>Este resultado es anterior a un cambio del sistema.</b> Volvé a ejecutar, en este orden:{' '}
+            {control.reglas_nuevas.pasos.map((p: number) => PASO_LABELS[p]).join(', ')}. Después compará.</p>
+          {control.reglas_nuevas.cambios.map((c: any) => <p key={c.paso}>{PASO_LABELS[c.paso]}: {c.cambios.join('; ')}.</p>)}
+        </div>
+      )}
       {mal.map((c, i) => (
         <div key={i} className="rounded bg-red-50 text-red-900 px-2 py-1.5 flex gap-1.5">
           <AlertTriangle size={13} className="flex-shrink-0 mt-0.5" />

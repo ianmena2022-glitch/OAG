@@ -8,7 +8,7 @@ export const CLAVES_TABLA: Record<string, string[]> = {
   p2_clasificacion: ['articulo'],
   p3_excluidos: ['articulo', 'motivo'],
   p2_tabla_apertura: ['articulo'],
-  p4_conciliacion: ['tipo_comprobante', 'numero_comprobante', 'producto'],
+  p4_conciliacion: ['concatenado', 'producto', 'cuit_cliente', 'cuit_crm'],
   p4_resumen: ['cuit_proveedor', 'nombre_proveedor'],
 }
 

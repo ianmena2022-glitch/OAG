@@ -286,6 +286,7 @@ def controles(exp_id: int, db: Session = Depends(get_db), u: User = Depends(get_
     """Control de totales con los resultados de ahora, sin IA: si los pasos cierran entre sí y si algo
     cambió desde la última comparación (usa los totales del auditor que ya se ubicaron)."""
     e = _caso(db, u, exp_id)
+    from ...core.reglas import aviso_reejecutar
     from ...services import controles_testing as ct
     datos, fechas = ct.leer_datos(db, e.id)
     ultimas = {}
@@ -297,7 +298,8 @@ def controles(exp_id: int, db: Session = Depends(get_db), u: User = Depends(get_
     out = {}
     for paso in PASOS_ACTIVOS:
         c = ultimas.get(paso)
-        d = {"internos": ct.controles_internos(datos, fechas, paso), "ejecutado_despues": False, "archivo_despues": False, "cambios": []}
+        d = {"internos": ct.controles_internos(datos, fechas, paso), "ejecutado_despues": False, "archivo_despues": False, "cambios": [],
+             "reglas_nuevas": aviso_reejecutar(fechas, paso) if fechas.get(paso) else None}
         if c:
             d["ejecutado_despues"] = bool(fechas.get(paso) and fechas[paso] > c.created_at)
             d["archivo_despues"] = bool(subidos.get(paso) and subidos[paso] > c.created_at)

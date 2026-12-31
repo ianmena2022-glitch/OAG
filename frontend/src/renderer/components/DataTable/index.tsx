@@ -227,8 +227,8 @@ export default function DataTable<T extends Record<string, any>>({
                 return (
                 <th
                   key={k}
-                  className="table-header text-center whitespace-nowrap select-none"
-                  style={{ width: col.width }}
+                  className={cn('table-header text-center select-none', String(col.label).length > 20 ? 'whitespace-normal leading-tight' : 'whitespace-nowrap')}
+                  style={{ width: col.width, minWidth: String(col.label).length > 20 ? col.width : undefined }}
                 >
                   <div className="flex items-center justify-center gap-1.5">
                     <span className={cn(conDatos.has(k) && 'cursor-pointer hover:underline')} title={conDatos.has(k) ? 'Tocá para ordenar' : undefined}

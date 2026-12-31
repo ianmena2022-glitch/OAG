@@ -53,7 +53,8 @@ export default function Sidebar() {
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 px-3 py-4 space-y-0.5">
+      {/* Con scroll propio: en pantallas bajas "Cerrar sesión" quedaba cortado abajo */}
+      <nav className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.25)_transparent] px-3 py-4 space-y-0.5">
         {(admin || esSyngenta(user?.role)) && <NavLink
           to={esSyngenta(user?.role) ? '/syngenta' : '/panel'}
           className={({ isActive }) =>
@@ -217,12 +218,12 @@ export default function Sidebar() {
           <FlaskConical size={15} />
           Testing
         </NavLink>
-        {!esSyngenta(user?.role) && <Avisos />}
       </nav>
 
       {/* User info + logout */}
-      <div className="px-3 py-4 border-t border-white/10">
-        <div className="px-3 mb-3">
+      <div className="px-3 py-3 border-t border-white/10 flex-shrink-0">
+        {!esSyngenta(user?.role) && <Avisos />}
+        <div className="px-3 mt-2 mb-2">
           <div className="text-white text-xs font-medium truncate">{user?.nombre}</div>
           <div className="text-oag-teal/80 text-xs truncate">{user?.email}</div>
           <span className="inline-block mt-1 text-xs bg-white/10 text-white/70 px-2 py-0.5 rounded">
